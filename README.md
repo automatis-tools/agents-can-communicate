@@ -78,6 +78,8 @@ acc install
 The installer connects supported clients it finds. Follow its activation instructions, review
 any required hook or plugin trust, then restart your clients from the project directory. The
 [setup guide](docs/GETTING_STARTED.md) covers client-specific steps.
+For a walkthrough from installation to your first local connection, see
+[Install ACC on getacc.dev](https://getacc.dev/docs/install/?utm_source=github&utm_medium=referral&utm_campaign=readme_install).
 
 Open Claude Code and Codex in the same project and give each one its own part of one feature.
 Ask Codex:
