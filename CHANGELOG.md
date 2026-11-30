@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — README installation link
+
+- The GitHub README links to the ACC installation walkthrough on getacc.dev. The link
+  identifies visits from the README.
+
+| Development artifact | Value |
+|---|---|
+| Built from | `2cd27a788e16ce1eb9ef1c391b416189563d1871` |
+| Tarball | `agents-can-communicate-0.16.0.tgz`, 681,298 bytes, 401 files |
+| sha256 | `542f3d39d91958335525622ed23f2ba9864a652e27d64c4d0e7355cdb7866470` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/readme-install-attribution-2026-11-29.md).
+
 ## 0.16.0 — release candidate
 
 This release carries the work merged to main after 0.15.6: #145 and #147. It adds two commands,
