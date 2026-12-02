@@ -7,6 +7,8 @@ import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { ENDPOINT_VARIABLES, endpointFrom } from "./agentapi.mjs";
 import { isPrintMode } from "./native-delivery.mjs";
 
+export { relayServesConversation } from "./relays.mjs";
+
 /**
  * The command the agent runs once per conversation.
  *

@@ -20,6 +20,27 @@ const RELAY_LOG = /^antigravity_relay_[a-f0-9]{32}\.log$/;
 const defaultAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const psArgv = async pid => await readProcessArgs(pid, { timeoutMs: 1_000 }) ?? [];
 
+/**
+ * Whether this conversation already has its relay.
+ *
+ * A live pid is not enough. Pids are reused, and stopRelays already ignores a
+ * process whose command line does not name the relay. Start uses the same
+ * rule, so a reused pid cannot make start answer "already running" while
+ * nothing is serving the conversation.
+ */
+export async function relayServesConversation({ runtimeDir, conversationId,
+  alive = defaultAlive, argvOf = psArgv, list = listRegistrations }) {
+  let records = [];
+  try { records = await list({ runtimeDir }); } catch { return false; }
+  for (const record of records) {
+    if (record?.conversationId !== conversationId || !alive(record.relayPid)) continue;
+    let argv = [];
+    try { argv = await argvOf(record.relayPid); } catch { continue; }
+    if (argv?.some(arg => typeof arg === "string" && arg.includes(RELAY_MARK))) return true;
+  }
+  return false;
+}
+
 // Windows runs no `sh`: there the shim is a Node script, started with node on a
 // forward-slash path that PowerShell, cmd and Git Bash read alike.
 export const relayShimName = platform => (isWindowsPlatform(platform) ? "acc-relay.mjs" : "acc-relay.sh");
