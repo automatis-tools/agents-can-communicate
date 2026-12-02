@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -114,6 +115,19 @@ test("a relay that reads the endpoint and says it is ready is started", async ()
   const result = await spawnRelay({ ...node("let s='';process.stdin.on('data',c=>s+=c)"
     + ".on('end',()=>process.stdout.write(JSON.stringify({ok:JSON.parse(s).conversationId==='c1'})+'\\n'))"),
   env: process.env, payload: { conversationId: "c1" } });
+  assert.deepEqual(result, { ok: true });
+});
+
+test("an injected spawn stays on the caller's path", async () => {
+  let options;
+  const injected = (command, args, opts) => {
+    options = opts;
+    return spawn(command, args, opts);
+  };
+  const result = await spawnRelay({ ...node("let s='';process.stdin.on('data',c=>s+=c)"
+    + ".on('end',()=>process.stdout.write(JSON.stringify({ok:JSON.parse(s).conversationId==='c1'})+'\\n'))"),
+  env: process.env, payload: { conversationId: "c1" }, spawn: injected });
+  assert.equal(options.detached, true);
   assert.deepEqual(result, { ok: true });
 });
 
