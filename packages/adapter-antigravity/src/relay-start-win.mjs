@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("./relay-start-win.ps1", import.meta.url));
-// The helper compiles its spawn code and waits out the child's own ready budget.
-// This only stops a helper that never answers.
+// Room for the helper to leave the caller's job, compile its spawn code, and
+// acknowledge the ready line. Every wait in that handshake ends at one deadline.
 const OVERHEAD_MS = 25_000;
 
 function resultFrom(text, final) {
@@ -28,9 +28,11 @@ function resultFrom(text, final) {
  * accept it and the child still dies when the outer job closes.
  * Win32_Process.Create starts the helper outside the caller's job, and the
  * helper starts the relay. The endpoint travels on stdin and one private
- * pipe. It is not a command-line argument and it is not a file.
+ * pipe. It is not a command-line argument and it is not a file. The helper
+ * keeps the relay only after this process has accepted the ready line.
  */
-export function spawnRelayOutsideJob({ command, args, env, payload, readyMs }) {
+export function spawnRelayOutsideJob({ command, args, env, payload, readyMs,
+  overheadMs = OVERHEAD_MS }) {
   const powershell = path.join(process.env.SystemRoot || "C:\\Windows",
     "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   return new Promise(resolve => {
@@ -44,6 +46,9 @@ export function spawnRelayOutsideJob({ command, args, env, payload, readyMs }) {
     }
     let buffer = "";
     let settled = false;
+    const budgetMs = readyMs + overheadMs;
+    const deadlineAt = Date.now() + budgetMs;
+    let timer;
     const finish = result => {
       if (settled) return;
       settled = true;
@@ -53,8 +58,7 @@ export function spawnRelayOutsideJob({ command, args, env, payload, readyMs }) {
       try { child.kill(); } catch { /* the helper has already exited */ }
       resolve(result);
     };
-    const timer = setTimeout(() => finish({ ok: false, reason: "could not start" }),
-      readyMs + OVERHEAD_MS);
+    timer = setTimeout(() => finish({ ok: false, reason: "could not start" }), budgetMs);
     child.stdout.on("data", chunk => {
       buffer += chunk;
       const parsed = resultFrom(buffer, false);
@@ -67,7 +71,7 @@ export function spawnRelayOutsideJob({ command, args, env, payload, readyMs }) {
     let request;
     try {
       request = JSON.stringify({ command, args, env, payloadJson: JSON.stringify(payload), readyMs,
-        timeoutReason: `no ready line within ${readyMs / 1000} seconds` });
+        deadlineAt });
     } catch {
       finish({ ok: false, reason: "could not start" });
       return;

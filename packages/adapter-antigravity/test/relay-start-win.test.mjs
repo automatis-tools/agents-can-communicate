@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { spawnRelay } from "../src/relay-start.mjs";
+import { spawnRelayOutsideJob } from "../src/relay-start-win.mjs";
+
+const execFileAsync = promisify(execFile);
 
 const windows = process.platform === "win32" ? false : "this job restriction exists only on Windows";
 const powershell = path.join(process.env.SystemRoot || "C:\\Windows",
   "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const driver = fileURLToPath(new URL("./relay-job.ps1", import.meta.url));
+const helperScript = fileURLToPath(new URL("../src/relay-start-win.ps1", import.meta.url));
 const relayStart = pathToFileURL(fileURLToPath(new URL("../src/relay-start.mjs", import.meta.url))).href;
 const childCode = "process.stdout.write(JSON.stringify({ok:true,pid:process.pid})+'\\n');setInterval(()=>{},1000)";
 
@@ -64,8 +70,16 @@ async function runInJob(t, mode) {
   const code = await new Promise(resolve => child.on("close", resolve));
   const reported = JSON.parse(await readFile(result, "utf8"));
   t.after(async () => {
-    if (Number.isInteger(reported.pid) && reported.pid > 0) {
-      try { process.kill(reported.pid); } catch { /* already gone */ }
+    // A pid the driver already saw dead must not be signalled: Windows may have
+    // given that number to someone else. A live one is signalled only while its
+    // creation time is still the one captured before the job closed.
+    if (reported.alive === true && reported.pid > 0 && reported.start) {
+      try {
+        const { stdout } = await execFileAsync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+          `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(reported.pid)}" -Property CreationDate; if ($null -eq $p -or $null -eq $p.CreationDate) { '' } else { $p.CreationDate.ToFileTimeUtc().ToString() }`],
+        { windowsHide: true });
+        if (String(stdout).trim() === String(reported.start)) process.kill(reported.pid);
+      } catch { /* already gone, or no longer the process the driver measured */ }
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -102,4 +116,140 @@ test("the endpoint is on the relay's stdin and on no command line", { skip: wind
   assert.equal(result.ok, true, result.reason);
   assert.equal(result.onStdin, true);
   assert.equal(result.onCommandLine, false);
+});
+
+function encodeFrame(text) {
+  const body = Buffer.from(text, "utf8");
+  const out = Buffer.alloc(4 + body.length);
+  out.writeInt32LE(body.length, 0);
+  body.copy(out, 4);
+  return out;
+}
+
+function readFrame(socket) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let length = null;
+    const timer = setTimeout(() => reject(new Error("frame timeout")), 20_000);
+    const onData = chunk => {
+      chunks.push(chunk);
+      const buf = Buffer.concat(chunks);
+      if (length === null) {
+        if (buf.length < 4) return;
+        length = buf.readInt32LE(0);
+        if (length < 2 || length > 8_388_608) {
+          clearTimeout(timer);
+          reject(new Error("bad frame"));
+          return;
+        }
+      }
+      if (buf.length >= 4 + length) {
+        clearTimeout(timer);
+        socket.off("data", onData);
+        resolve(buf.subarray(4, 4 + length).toString("utf8"));
+      }
+    };
+    socket.on("data", onData);
+    socket.on("error", error => { clearTimeout(timer); reject(error); });
+  });
+}
+
+async function bootPipe() {
+  const name = `acc-boot-${randomBytes(16).toString("hex")}`;
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(`\\\\.\\pipe\\${name}`, () => resolve());
+  });
+  return { name, server };
+}
+
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+test("a start that gives up does not leave its child running", { skip: windows }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "acc-relay-give-up-"));
+  const pidFile = path.join(dir, "pid.txt");
+  const code = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`
+    + "setInterval(()=>{},1000)";
+  try {
+    const result = await spawnRelayOutsideJob({ command: process.execPath, args: ["-e", code],
+      env: process.env, payload: {}, readyMs: 400, overheadMs: 12_000 });
+    assert.equal(result.ok, false, result.reason);
+    let pidText = "";
+    for (let attempt = 0; attempt < 40 && pidText === ""; attempt += 1) {
+      pidText = await readFile(pidFile, "utf8").catch(() => "");
+      if (pidText === "") await delay(100);
+    }
+    assert.match(pidText, /^\d+$/);
+    const pid = Number(pidText);
+    let alive = true;
+    for (let attempt = 0; attempt < 50 && alive; attempt += 1) {
+      try { process.kill(pid, 0); } catch { alive = false; }
+      if (alive) await delay(100);
+    }
+    assert.equal(alive, false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the helper stops the relay when the start pipe closes without an acknowledgement", {
+  skip: windows,
+}, async t => {
+  const { name, server } = await bootPipe();
+  const deadlineAt = Date.now() + 20_000;
+  const connected = new Promise(resolve => server.once("connection", resolve));
+  const helper = spawn(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-File", helperScript, "-Helper", "-Pipe", name, "-ServerPid", String(process.pid),
+    "-DeadlineAt", String(deadlineAt)], { windowsHide: true, stdio: "ignore" });
+  t.after(() => {
+    try { helper.kill(); } catch { /* already gone */ }
+    server.close();
+  });
+  const socket = await connected;
+  const code = "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{"
+    + "process.stdout.write(JSON.stringify({ok:true,pid:process.pid})+'\\n');setInterval(()=>{},1000)})";
+  socket.write(encodeFrame(JSON.stringify({
+    command: process.execPath, args: ["-e", code],
+    env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH },
+    payloadJson: JSON.stringify({ token: "sample" }), readyMs: 8_000,
+  })));
+  const reported = JSON.parse(await readFrame(socket));
+  assert.equal(reported.ok, true);
+  socket.destroy();
+  let alive = true;
+  for (let attempt = 0; attempt < 50 && alive; attempt += 1) {
+    try { process.kill(reported.pid, 0); } catch { alive = false; }
+    if (alive) await delay(100);
+  }
+  assert.equal(alive, false);
+});
+
+test("the helper does not run a command offered by someone else's pipe", { skip: windows }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "acc-relay-stranger-"));
+  const marker = path.join(dir, "ran.txt");
+  const { name, server } = await bootPipe();
+  const deadlineAt = Date.now() + 8_000;
+  const helper = spawn(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-File", helperScript, "-Helper", "-Pipe", name, "-ServerPid", "4",
+    "-DeadlineAt", String(deadlineAt)], { windowsHide: true, stdio: "ignore" });
+  t.after(async () => {
+    try { helper.kill(); } catch { /* already gone */ }
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const socket = await new Promise(resolve => server.once("connection", resolve));
+  const code = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`;
+  socket.write(encodeFrame(JSON.stringify({
+    command: process.execPath, args: ["-e", code], env: { PATH: process.env.PATH },
+    payloadJson: "{}", readyMs: 5_000,
+  })));
+  const status = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve("timeout"), 15_000);
+    helper.on("close", code => { clearTimeout(timer); resolve(code); });
+  });
+  assert.equal(status, 0);
+  assert.equal(await readFile(marker, "utf8").catch(() => ""), "");
 });

@@ -6,7 +6,9 @@
 # It is never a command-line argument and never a file.
 param(
   [switch]$Helper,
-  [string]$Pipe
+  [string]$Pipe,
+  [int]$ServerPid = 0,
+  [int64]$DeadlineAt = 0
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,6 +45,42 @@ function Emit([string]$line) {
 
 function Failure([string]$reason) {
   '{"ok":false,"reason":"' + $reason + '"}'
+}
+
+function Format-ReadyReason([int]$readyMs) {
+  $seconds = [decimal]$readyMs / 1000
+  $text = $seconds.ToString("0.###", [Globalization.CultureInfo]::InvariantCulture)
+  return "no ready line within $text seconds"
+}
+
+function Get-Remaining([int64]$Deadline) {
+  $left = $Deadline - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  if ($left -lt 1) { return 0 }
+  if ($left -gt 2147483647) { return 2147483647 }
+  return [int]$left
+}
+
+function Initialize-PipePeer {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class AccPipePeer {
+  [DllImport("kernel32.dll", SetLastError=true)]
+  static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out int client);
+  [DllImport("kernel32.dll", SetLastError=true)]
+  static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out int server);
+  public static int ClientPid(IntPtr pipe) {
+    int pid;
+    if (!GetNamedPipeClientProcessId(pipe, out pid)) return 0;
+    return pid;
+  }
+  public static int ServerPid(IntPtr pipe) {
+    int pid;
+    if (!GetNamedPipeServerProcessId(pipe, out pid)) return 0;
+    return pid;
+  }
+}
+"@
 }
 
 function Read-Exact($stream, [byte[]]$buffer, [int]$count, [int]$timeoutMs) {
@@ -106,7 +144,6 @@ function ConvertTo-EnvMap($envObject) {
 }
 
 function Initialize-SpawnType {
-  if ([type]::GetType("AccRelaySpawn")) { return }
   Add-Type -TypeDefinition @"
 using System;
 using System.Collections;
@@ -143,8 +180,6 @@ public static class AccRelaySpawn {
   public static extern bool CloseHandle(IntPtr handle);
   [DllImport("kernel32.dll", SetLastError=true)]
   public static extern bool TerminateProcess(IntPtr handle, uint code);
-  [DllImport("kernel32.dll", SetLastError=true)]
-  public static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
   [DllImport("kernel32.dll", SetLastError=true)]
   static extern bool GetExitCodeProcess(IntPtr process, out uint code);
   [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
@@ -207,29 +242,32 @@ public static class AccRelaySpawn {
 "@
 }
 
+function Stopped([string]$line) {
+  return [pscustomobject]@{ line = $line; process = [IntPtr]::Zero; thread = [IntPtr]::Zero; running = $false }
+}
+
 function Start-RelayProcess([string]$command, [string[]]$argList, $envMap, [string]$payloadJson,
-    [int]$readyMs, [string]$timeoutReason) {
+    [int]$readyMs, [int64]$deadlineAt) {
   $commandLine = (@(ConvertTo-WinArg $command) + @($argList | ForEach-Object { ConvertTo-WinArg $_ })) -join " "
-  if ($commandLine.Length -gt 30000) { return Failure "could not start" }
-  $stdinServer = New-Object System.IO.Pipes.AnonymousPipeServerStream(
-    [System.IO.Pipes.PipeDirection]::Out, [System.IO.HandleInheritability]::Inheritable)
-  $stdoutServer = New-Object System.IO.Pipes.AnonymousPipeServerStream(
-    [System.IO.Pipes.PipeDirection]::In, [System.IO.HandleInheritability]::Inheritable)
+  if ($commandLine.Length -gt 30000) { return Stopped (Failure "could not start") }
+  $stdinServer = $null
+  $stdoutServer = $null
   $envBlock = [IntPtr]::Zero
   $nul = [IntPtr]::Zero
   $started = $null
-  $kill = $true
+  # Success hands the process back. Every other exit kills it here.
+  $release = $true
   try {
-    [AccRelaySpawn]::SetHandleInformation($stdinServer.SafePipeHandle.DangerousGetHandle(), 1, 0) | Out-Null
-    [AccRelaySpawn]::SetHandleInformation($stdoutServer.SafePipeHandle.DangerousGetHandle(), 1, 0) | Out-Null
-    [AccRelaySpawn]::SetHandleInformation($stdinServer.ClientSafePipeHandle.DangerousGetHandle(), 1, 1) | Out-Null
-    [AccRelaySpawn]::SetHandleInformation($stdoutServer.ClientSafePipeHandle.DangerousGetHandle(), 1, 1) | Out-Null
+    $stdinServer = New-Object System.IO.Pipes.AnonymousPipeServerStream(
+      [System.IO.Pipes.PipeDirection]::Out, [System.IO.HandleInheritability]::Inheritable)
+    $stdoutServer = New-Object System.IO.Pipes.AnonymousPipeServerStream(
+      [System.IO.Pipes.PipeDirection]::In, [System.IO.HandleInheritability]::Inheritable)
     $nul = [AccRelaySpawn]::OpenNul()
     $envBlock = [AccRelaySpawn]::EnvironmentBlock($envMap)
     $started = [AccRelaySpawn]::Start($command, $commandLine, $envBlock,
       $stdinServer.ClientSafePipeHandle.DangerousGetHandle(),
       $stdoutServer.ClientSafePipeHandle.DangerousGetHandle(), $nul)
-    if ($started.error -ne 0 -or $started.process -eq [IntPtr]::Zero) { return Failure "could not start" }
+    if ($started.error -ne 0 -or $started.process -eq [IntPtr]::Zero) { return Stopped (Failure "could not start") }
     $stdinServer.ClientSafePipeHandle.Dispose()
     $stdoutServer.ClientSafePipeHandle.Dispose()
     try {
@@ -237,24 +275,28 @@ function Start-RelayProcess([string]$command, [string[]]$argList, $envMap, [stri
       $stdinServer.Write($payloadBytes, 0, $payloadBytes.Length)
       $stdinServer.Flush()
     } catch {
-      return Failure "the relay closed its input before reading it"
+      return Stopped (Failure "the relay closed its input before reading it")
     } finally {
       if ($stdinServer) { $stdinServer.Dispose(); $stdinServer = $null }
     }
-    $read = Read-ReadyLine $stdoutServer $readyMs
+    # Leave the last second of the one deadline for the caller to accept the ready line.
+    $left = [Math]::Min($readyMs, (Get-Remaining $deadlineAt) - 1000)
+    if ($left -lt 1) { return Stopped (Failure "could not start") }
+    $read = Read-ReadyLine $stdoutServer $left
     if ($read.Kind -eq "line") {
       $text = $read.Text.Trim()
-      if (-not $text.StartsWith("{")) { return Failure "unreadable ready line" }
-      try { $null = $text | ConvertFrom-Json } catch { return Failure "unreadable ready line" }
-      $kill = $false
-      return $text
+      if (-not $text.StartsWith("{")) { return Stopped (Failure "unreadable ready line") }
+      try { $parsed = $text | ConvertFrom-Json } catch { return Stopped (Failure "unreadable ready line") }
+      if ($parsed.ok -ne $true) { return Stopped $text }
+      $release = $false
+      return [pscustomobject]@{ line = $text; process = $started.process; thread = $started.thread; running = $true }
     }
     if ($read.Kind -eq "eof" -or [AccRelaySpawn]::Exited($started.process)) {
-      return Failure "the relay exited before it was ready"
+      return Stopped (Failure "the relay exited before it was ready")
     }
-    return Failure $timeoutReason
+    return Stopped (Failure (Format-ReadyReason $readyMs))
   } finally {
-    if ($started) { [AccRelaySpawn]::End($started.process, $started.thread, $kill) }
+    if ($release -and $null -ne $started) { [AccRelaySpawn]::End($started.process, $started.thread, $true) }
     [AccRelaySpawn]::FreeBlock($envBlock)
     if ($nul -ne [IntPtr]::Zero) { [AccRelaySpawn]::CloseHandle($nul) | Out-Null }
     if ($stdinServer) { $stdinServer.Dispose() }
@@ -279,7 +321,7 @@ function New-BootPipe([string]$pipeName) {
     $security)
 }
 
-function Start-ViaWmi([string]$rawRequest, [int]$readyMs) {
+function Start-ViaWmi([string]$rawRequest, [int64]$deadlineAt) {
   $bytes = New-Object byte[] 16
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   $rng.GetBytes($bytes)
@@ -292,43 +334,67 @@ function Start-ViaWmi([string]$rawRequest, [int]$readyMs) {
       (ConvertTo-WinArg $powershell),
       "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File",
       (ConvertTo-WinArg $PSCommandPath),
-      "-Helper", "-Pipe", $pipeName
+      "-Helper", "-Pipe", $pipeName, "-ServerPid", $PID, "-DeadlineAt", $deadlineAt
     ) -join " "
     # Not a service. WMI creates the helper outside the caller's job, which a
     # nested kill-on-close job would otherwise take with it when the command ends.
     $created = ([wmiclass]"\\.\root\cimv2:Win32_Process").Create($commandLine)
     if ($created.ReturnValue -ne 0) { throw "wmi $($created.ReturnValue)" }
-    if (-not $wait.AsyncWaitHandle.WaitOne(20000)) { throw "helper did not connect" }
+    $helperPid = [int]$created.ProcessId
+    $left = Get-Remaining $deadlineAt
+    if ($helperPid -le 0 -or $left -lt 1 -or -not $wait.AsyncWaitHandle.WaitOne($left)) {
+      throw "helper did not connect"
+    }
     $pipe.EndWaitForConnection($wait)
+    Initialize-PipePeer
+    # The request carries the endpoint. Only the helper just created may read it.
+    $clientPid = [AccPipePeer]::ClientPid($pipe.SafePipeHandle.DangerousGetHandle())
+    if ($clientPid -ne $helperPid) { throw "unexpected client" }
     Write-Frame $pipe $rawRequest
-    return Read-Frame $pipe ($readyMs + 20000)
+    $line = Read-Frame $pipe (Get-Remaining $deadlineAt)
+    $parsed = $line | ConvertFrom-Json
+    if ($parsed.ok -eq $true) { Write-Frame $pipe '{"ack":true}' }
+    return $line
   } finally {
     $pipe.Dispose()
   }
 }
 
-function Invoke-Helper([string]$PipeName) {
-  if ($PipeName -notmatch "^acc-boot-[0-9a-f]{32}$") { return }
+function Invoke-Helper([string]$PipeName, [int]$ExpectedServer, [int64]$deadlineAt) {
+  if ($PipeName -notmatch "^acc-boot-[0-9a-f]{32}$" -or $ExpectedServer -le 0) { return }
+  $left = Get-Remaining $deadlineAt
+  if ($left -lt 1) { return }
+  Initialize-PipePeer
   $client = New-Object System.IO.Pipes.NamedPipeClientStream ".", $PipeName, ([System.IO.Pipes.PipeDirection]::InOut)
-  $client.Connect(20000)
+  try { $client.Connect($left) } catch { return }
   try {
-    # The relay must not inherit the boot pipe and hold it open.
-    # SetHandleInformation arrives with the spawn type, after the request is in memory.
-    $raw = Read-Frame $client 20000
+    # A replacement server that took the name after the caller exited must not
+    # choose the command. Read nothing from it.
+    $server = [AccPipePeer]::ServerPid($client.SafePipeHandle.DangerousGetHandle())
+    if ($server -ne $ExpectedServer) { return }
+    $raw = Read-Frame $client (Get-Remaining $deadlineAt)
     Initialize-SpawnType
-    [AccRelaySpawn]::SetHandleInformation($client.SafePipeHandle.DangerousGetHandle(), 1, 0) | Out-Null
     $request = $raw | ConvertFrom-Json
     $readyMs = 10000
     if ([int]$request.readyMs -gt 0) { $readyMs = [Math]::Min([int]$request.readyMs, 60000) }
-    $timeoutReason = [string]$request.timeoutReason
-    if ($timeoutReason -notmatch "^no ready line within [0-9]+(\.[0-9]+)? seconds$") {
-      $timeoutReason = "no ready line within $(([double]$readyMs) / 1000) seconds"
-    }
     $argList = @()
     if ($null -ne $request.args) { $argList = @($request.args | ForEach-Object { [string]$_ }) }
-    $line = Start-RelayProcess ([string]$request.command) $argList (ConvertTo-EnvMap $request.env) `
-      ([string]$request.payloadJson) $readyMs $timeoutReason
-    Write-Frame $client $line
+    $held = Start-RelayProcess ([string]$request.command) $argList (ConvertTo-EnvMap $request.env) `
+      ([string]$request.payloadJson) $readyMs $deadlineAt
+    if ($held.running) {
+      $released = $false
+      try {
+        Write-Frame $client $held.line
+        $ack = Read-Frame $client (Get-Remaining $deadlineAt)
+        if ($ack -eq '{"ack":true}') {
+          [AccRelaySpawn]::End($held.process, $held.thread, $false)
+          $released = $true
+        }
+      } catch {}
+      if (-not $released) { [AccRelaySpawn]::End($held.process, $held.thread, $true) }
+    } else {
+      try { Write-Frame $client $held.line } catch {}
+    }
   } catch {
     try { Write-Frame $client (Failure "could not start") } catch {}
   } finally {
@@ -337,19 +403,16 @@ function Invoke-Helper([string]$PipeName) {
 }
 
 if ($Helper) {
-  Invoke-Helper $Pipe
+  Invoke-Helper $Pipe $ServerPid $DeadlineAt
   exit 0
 }
 
 try {
   [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
-  [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
   $raw = [Console]::In.ReadToEnd()
   if ([string]::IsNullOrWhiteSpace($raw)) { throw "empty request" }
   $request = $raw | ConvertFrom-Json
-  $readyMs = 10000
-  if ([int]$request.readyMs -gt 0) { $readyMs = [Math]::Min([int]$request.readyMs, 60000) }
-  $line = Start-ViaWmi $raw $readyMs
+  $line = Start-ViaWmi $raw ([int64]$request.deadlineAt)
   if ([string]::IsNullOrWhiteSpace($line)) { throw "empty ready line" }
   Emit $line.Trim()
 } catch {

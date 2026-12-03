@@ -88,17 +88,12 @@ export async function startRelay(ports) {
  * On Windows the default spawn is not this detached child. The agent's tool
  * shell runs inside a job that kills its members when the command returns, and
  * a detached Node child stays in that job: it prints the ready line and then
- * dies. An injected `spawn` keeps this path so a test can still drive it.
+ * dies. An injected `spawn` keeps the body below so a test can still drive it.
  */
-export function spawnRelay({ command, args, env, payload, readyMs = 10_000, spawn = nodeSpawn,
-  platform = process.platform }) {
-  if (platform === "win32" && spawn === nodeSpawn) {
+export function spawnRelay({ command, args, env, payload, readyMs = 10_000, spawn = nodeSpawn }) {
+  if (process.platform === "win32" && spawn === nodeSpawn) {
     return spawnRelayOutsideJob({ command, args, env, payload, readyMs });
   }
-  return spawnRelayAttached({ command, args, env, payload, readyMs, spawn });
-}
-
-function spawnRelayAttached({ command, args, env, payload, readyMs, spawn }) {
   return new Promise(resolve => {
     let child;
     try {

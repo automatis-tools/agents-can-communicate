@@ -142,10 +142,15 @@ try {
   $reported = [IO.File]::ReadAllText($OutFile) | ConvertFrom-Json
   $relayPid = [int]$reported.pid
   $inJob = [AccJob]::InJob($relayPid, $job)
+  $start = ""
+  if ($relayPid -gt 0) {
+    $found = Get-CimInstance Win32_Process -Filter "ProcessId=$relayPid" -Property CreationDate -ErrorAction SilentlyContinue
+    if ($null -ne $found -and $null -ne $found.CreationDate) { $start = $found.CreationDate.ToFileTimeUtc().ToString() }
+  }
   [AccJob]::CloseHandle($job) | Out-Null
   $job = [IntPtr]::Zero
   Start-Sleep -Milliseconds 400
-  Write-Result @{ ok = [bool]$reported.ok; pid = $relayPid; inJob = [bool]$inJob
+  Write-Result @{ ok = [bool]$reported.ok; pid = $relayPid; inJob = [bool]$inJob; start = $start
     alive = [bool]([AccJob]::Alive($relayPid)); reason = [string]$reported.reason }
 } catch {
   if ($job -ne [IntPtr]::Zero) { [AccJob]::CloseHandle($job) | Out-Null }
