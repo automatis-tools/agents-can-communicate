@@ -1,4 +1,5 @@
 import { readdir, rm } from "node:fs/promises";
+import net from "node:net";
 import path from "node:path";
 
 import { isWindowsPlatform, readProcessArgs, shellQuote, windowsHookCommand }
@@ -20,23 +21,70 @@ const RELAY_LOG = /^antigravity_relay_[a-f0-9]{32}\.log$/;
 const defaultAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const psArgv = async pid => await readProcessArgs(pid, { timeoutMs: 1_000 }) ?? [];
 
+const PROBE_MS = 1_000;
+
+/**
+ * Whether this registration's own endpoint still answers.
+ *
+ * The command line only names the program. Another conversation's relay can
+ * reuse the pid and carry the same mark. The nonce and the pipe belong to
+ * this registration; a ping that it does not answer is not this relay.
+ */
+function answersRegistration(record, timeoutMs = PROBE_MS) {
+  if (typeof record?.socketPath !== "string" || typeof record?.nonce !== "string") {
+    return Promise.resolve(false);
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    let socket;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { socket?.destroy(); } catch { /* already closed */ }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    try { socket = net.createConnection(record.socketPath); }
+    catch { finish(false); return; }
+    let buffer = "";
+    socket.on("connect", () => {
+      try { socket.write(`${JSON.stringify({ nonce: record.nonce, ping: true })}\n`); }
+      catch { finish(false); }
+    });
+    socket.on("data", chunk => {
+      buffer += chunk.toString("utf8");
+      const newline = buffer.indexOf("\n");
+      if (newline === -1) return;
+      try {
+        const answer = JSON.parse(buffer.slice(0, newline));
+        finish(answer?.accepted === true && answer?.ping === true);
+      } catch { finish(false); }
+    });
+    socket.on("error", () => finish(false));
+    socket.on("close", () => finish(false));
+  });
+}
+
 /**
  * Whether this conversation already has its relay.
  *
  * A live pid is not enough. Pids are reused, and stopRelays already ignores a
- * process whose command line does not name the relay. Start uses the same
- * rule, so a reused pid cannot make start answer "already running" while
- * nothing is serving the conversation.
+ * process whose command line does not name the relay. Start uses that rule
+ * and then asks the registered endpoint. A reused pid, even one that now
+ * belongs to another relay, cannot make start answer "already running".
  */
 export async function relayServesConversation({ runtimeDir, conversationId,
-  alive = defaultAlive, argvOf = psArgv, list = listRegistrations }) {
+  alive = defaultAlive, argvOf = psArgv, probe = answersRegistration,
+  list = listRegistrations }) {
   let records = [];
   try { records = await list({ runtimeDir }); } catch { return false; }
   for (const record of records) {
     if (record?.conversationId !== conversationId || !alive(record.relayPid)) continue;
     let argv = [];
     try { argv = await argvOf(record.relayPid); } catch { continue; }
-    if (argv?.some(arg => typeof arg === "string" && arg.includes(RELAY_MARK))) return true;
+    if (!argv?.some(arg => typeof arg === "string" && arg.includes(RELAY_MARK))) continue;
+    try { if (await probe(record)) return true; } catch { /* this record does not answer */ }
   }
   return false;
 }

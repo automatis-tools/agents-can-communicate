@@ -9,8 +9,8 @@ const relayArgv = ["C:\\Program Files\\nodejs\\node.exe",
   "C:\\acc\\runtime\\bin\\acc-antigravity-relay.mjs", "run"];
 const reusedArgv = ["C:\\Program Files\\Git\\usr\\bin\\tail.exe", "-n", "1"];
 
-function serves({ records, argvOf, alive = () => true }) {
-  return relayServesConversation({ runtimeDir, conversationId, alive, argvOf,
+function serves({ records, argvOf, alive = () => true, probe = async () => true }) {
+  return relayServesConversation({ runtimeDir, conversationId, alive, argvOf, probe,
     list: async () => records });
 }
 
@@ -27,6 +27,20 @@ test("a live pid serves the conversation only when its command names the relay",
     "a reused pid is not a running relay");
   assert.equal(await serves({ records, argvOf: async () => relayArgv,
     alive: () => false }), false, "a dead relay pid does not serve");
+});
+
+test("a reused pid that belongs to another relay does not serve this conversation", async () => {
+  const records = [{ conversationId, relayPid: 11736, socketPath: "\\\\.\\pipe\\acc-relay-" + "a".repeat(32),
+    nonce: "ab".repeat(32) }];
+  let probed = 0;
+  const probe = async record => {
+    probed += 1;
+    assert.equal(record.socketPath, records[0].socketPath);
+    return false;
+  };
+
+  assert.equal(await serves({ records, argvOf: async () => relayArgv, probe }), false);
+  assert.equal(probed, 1, "the registered endpoint is asked even though the command names a relay");
 });
 
 test("a dead pid is not inspected, and an unreadable command line is not a relay", async () => {
