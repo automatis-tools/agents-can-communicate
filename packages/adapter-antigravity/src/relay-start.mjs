@@ -6,6 +6,9 @@ import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { ENDPOINT_VARIABLES, endpointFrom } from "./agentapi.mjs";
 import { isPrintMode } from "./native-delivery.mjs";
+import { spawnRelayOutsideJob } from "./relay-start-win.mjs";
+
+export { relayServesConversation } from "./relays.mjs";
 
 /**
  * The command the agent runs once per conversation.
@@ -81,8 +84,16 @@ export async function startRelay(ports) {
  * within the budget is a closed failure. Every stream gets an error listener,
  * because a write to a child that already exited fails with EPIPE, and an
  * unheard stream error would crash `start` inside the agent's turn.
+ *
+ * On Windows the default spawn is not this detached child. The agent's tool
+ * shell runs inside a job that kills its members when the command returns, and
+ * a detached Node child stays in that job: it prints the ready line and then
+ * dies. An injected `spawn` keeps the body below so a test can still drive it.
  */
 export function spawnRelay({ command, args, env, payload, readyMs = 10_000, spawn = nodeSpawn }) {
+  if (process.platform === "win32" && spawn === nodeSpawn) {
+    return spawnRelayOutsideJob({ command, args, env, payload, readyMs });
+  }
   return new Promise(resolve => {
     let child;
     try {
