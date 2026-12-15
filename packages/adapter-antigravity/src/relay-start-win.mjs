@@ -35,19 +35,19 @@ export function spawnRelayOutsideJob({ command, args, env, payload, readyMs,
   overheadMs = OVERHEAD_MS }) {
   const powershell = path.join(process.env.SystemRoot || "C:\\Windows",
     "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const budgetMs = readyMs + overheadMs;
+  const deadlineAt = Date.now() + budgetMs;
   return new Promise(resolve => {
     let child;
     try {
       child = spawn(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-        "-File", script], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+        "-File", script, "-DeadlineAt", String(deadlineAt)], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
     } catch {
       resolve({ ok: false, reason: "could not start" });
       return;
     }
     let buffer = "";
     let settled = false;
-    const budgetMs = readyMs + overheadMs;
-    const deadlineAt = Date.now() + budgetMs;
     let timer;
     const finish = result => {
       if (settled) return;
@@ -70,8 +70,7 @@ export function spawnRelayOutsideJob({ command, args, env, payload, readyMs,
     child.on("close", () => finish(resultFrom(buffer, true) ?? { ok: false, reason: "could not start" }));
     let request;
     try {
-      request = JSON.stringify({ command, args, env, payloadJson: JSON.stringify(payload), readyMs,
-        deadlineAt });
+      request = JSON.stringify({ command, args, env, payloadJson: JSON.stringify(payload), readyMs });
     } catch {
       finish({ ok: false, reason: "could not start" });
       return;

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 
-import { relayServesConversation } from "../src/relays.mjs";
+import { createRelay } from "../src/relay.mjs";
+import { listRegistrations } from "../src/relay-endpoint.mjs";
+import { relayServesConversation } from "../src/relay-start.mjs";
 
 const runtimeDir = "C:\\acc\\workspaces\\w1";
 const conversationId = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
@@ -48,4 +53,39 @@ test("a dead pid is not inspected, and an unreadable command line is not a relay
   assert.equal(await serves({ records, alive: () => false,
     argvOf: async () => { throw new Error("dead pid"); } }), false);
   assert.equal(await serves({ records, argvOf: async () => { throw new Error("no process"); } }), false);
+});
+
+const asRelay = async () => relayArgv;
+
+async function listeningRelay(t) {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-relay-serves-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const relay = createRelay({ runtimeDir: dir, conversationId, agyPid: process.pid, clientVersion: "1.2.7",
+    isAlive: () => true, api: { sendMessage: async () => ({ ok: true }),
+      conversationMetadata: async () => ({ ok: true }) } });
+  t.after(() => relay.close("test"));
+  const { socketPath } = await relay.listen();
+  const [record] = await listRegistrations({ runtimeDir: dir });
+  return { dir, socketPath, record };
+}
+
+test("a listening relay serves its conversation, and only its own registration", async t => {
+  const { dir, record } = await listeningRelay(t);
+  const ask = list => relayServesConversation({ runtimeDir: dir, conversationId, alive: () => true,
+    argvOf: asRelay, ...list && { list: async () => list } });
+
+  assert.equal(await ask(), true);
+  assert.equal(await ask([{ ...record, nonce: "e".repeat(64) }]), false,
+    "a relay that answers someone else's nonce is not this registration's relay");
+});
+
+test("a shell that may not connect does not take the relay for dead", {
+  skip: process.platform === "win32" || process.getuid?.() === 0
+    ? "file modes do not refuse a connection here" : false,
+}, async t => {
+  const { dir, socketPath } = await listeningRelay(t);
+  await chmod(socketPath, 0o000);
+
+  assert.equal(await relayServesConversation({ runtimeDir: dir, conversationId, alive: () => true,
+    argvOf: asRelay }), true);
 });

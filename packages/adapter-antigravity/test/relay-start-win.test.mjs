@@ -164,6 +164,20 @@ async function bootPipe() {
   return { name, server };
 }
 
+/**
+ * The helper's connection. A helper that exits or never connects fails the test
+ * at once; otherwise the listening server would hold the test process open.
+ */
+function connectionFrom(server, helper, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("the helper did not connect")), timeoutMs);
+    const settle = (done, value) => { clearTimeout(timer); done(value); };
+    server.once("connection", socket => settle(resolve, socket));
+    helper.once("error", error => settle(reject, error));
+    helper.once("close", code => settle(reject, new Error(`the helper exited with ${code} before connecting`)));
+  });
+}
+
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -200,7 +214,6 @@ test("the helper stops the relay when the start pipe closes without an acknowled
 }, async t => {
   const { name, server } = await bootPipe();
   const deadlineAt = Date.now() + 20_000;
-  const connected = new Promise(resolve => server.once("connection", resolve));
   const helper = spawn(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
     "-File", helperScript, "-Helper", "-Pipe", name, "-ServerPid", String(process.pid),
     "-DeadlineAt", String(deadlineAt)], { windowsHide: true, stdio: "ignore" });
@@ -208,7 +221,7 @@ test("the helper stops the relay when the start pipe closes without an acknowled
     try { helper.kill(); } catch { /* already gone */ }
     server.close();
   });
-  const socket = await connected;
+  const socket = await connectionFrom(server, helper);
   const code = "let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{"
     + "process.stdout.write(JSON.stringify({ok:true,pid:process.pid})+'\\n');setInterval(()=>{},1000)})";
   socket.write(encodeFrame(JSON.stringify({
@@ -231,7 +244,7 @@ test("the helper does not run a command offered by someone else's pipe", { skip:
   const dir = await mkdtemp(path.join(tmpdir(), "acc-relay-stranger-"));
   const marker = path.join(dir, "ran.txt");
   const { name, server } = await bootPipe();
-  const deadlineAt = Date.now() + 8_000;
+  const deadlineAt = Date.now() + 30_000;
   const helper = spawn(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
     "-File", helperScript, "-Helper", "-Pipe", name, "-ServerPid", "4",
     "-DeadlineAt", String(deadlineAt)], { windowsHide: true, stdio: "ignore" });
@@ -240,16 +253,17 @@ test("the helper does not run a command offered by someone else's pipe", { skip:
     server.close();
     await rm(dir, { recursive: true, force: true });
   });
-  const socket = await new Promise(resolve => server.once("connection", resolve));
+  const exited = new Promise(resolve => helper.once("close", resolve));
+  const socket = await connectionFrom(server, helper);
+  // The helper hangs up as soon as it sees whose pipe this is, so the write
+  // below may find a broken pipe. Its exit and the marker decide the test.
+  socket.on("error", () => {});
   const code = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`;
   socket.write(encodeFrame(JSON.stringify({
     command: process.execPath, args: ["-e", code], env: { PATH: process.env.PATH },
     payloadJson: "{}", readyMs: 5_000,
   })));
-  const status = await new Promise(resolve => {
-    const timer = setTimeout(() => resolve("timeout"), 15_000);
-    helper.on("close", code => { clearTimeout(timer); resolve(code); });
-  });
-  assert.equal(status, 0);
+  const timeout = new Promise(resolve => setTimeout(resolve, 15_000, "timeout").unref());
+  assert.equal(await Promise.race([exited, timeout]), 0);
   assert.equal(await readFile(marker, "utf8").catch(() => ""), "");
 });

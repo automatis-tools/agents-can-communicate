@@ -382,16 +382,14 @@ function Invoke-Helper([string]$PipeName, [int]$ExpectedServer, [int64]$deadline
     $held = Start-RelayProcess ([string]$request.command) $argList (ConvertTo-EnvMap $request.env) `
       ([string]$request.payloadJson) $readyMs $deadlineAt
     if ($held.running) {
-      $released = $false
+      $acknowledged = $false
       try {
         Write-Frame $client $held.line
-        $ack = Read-Frame $client (Get-Remaining $deadlineAt)
-        if ($ack -eq '{"ack":true}') {
-          [AccRelaySpawn]::End($held.process, $held.thread, $false)
-          $released = $true
-        }
-      } catch {}
-      if (-not $released) { [AccRelaySpawn]::End($held.process, $held.thread, $true) }
+        $acknowledged = (Read-Frame $client (Get-Remaining $deadlineAt)) -eq '{"ack":true}'
+      } catch {
+      } finally {
+        [AccRelaySpawn]::End($held.process, $held.thread, -not $acknowledged)
+      }
     } else {
       try { Write-Frame $client $held.line } catch {}
     }
@@ -411,8 +409,7 @@ try {
   [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
   $raw = [Console]::In.ReadToEnd()
   if ([string]::IsNullOrWhiteSpace($raw)) { throw "empty request" }
-  $request = $raw | ConvertFrom-Json
-  $line = Start-ViaWmi $raw ([int64]$request.deadlineAt)
+  $line = Start-ViaWmi $raw $DeadlineAt
   if ([string]::IsNullOrWhiteSpace($line)) { throw "empty ready line" }
   Emit $line.Trim()
 } catch {

@@ -5,10 +5,10 @@ import path from "node:path";
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { ENDPOINT_VARIABLES, endpointFrom } from "./agentapi.mjs";
-import { isPrintMode } from "./native-delivery.mjs";
+import { askRelay, isPrintMode, isSocketSafe } from "./native-delivery.mjs";
+import { listRegistrations } from "./relay-endpoint.mjs";
 import { spawnRelayOutsideJob } from "./relay-start-win.mjs";
-
-export { relayServesConversation } from "./relays.mjs";
+import { RELAY_MARK } from "./relays.mjs";
 
 /**
  * The command the agent runs once per conversation.
@@ -51,6 +51,38 @@ export async function findConversation({ dataHome, conversationId, agyPid,
     if (binding !== null && binding.clientPid === agyPid) found.push({ runtimeDir, workspaceId, binding });
   }
   return found.length === 1 ? found[0] : null;
+}
+
+const PROBE_MS = 1_000;
+
+/** Whether the relay that wrote this registration still answers on its own endpoint. */
+async function answersRegistration(record) {
+  if (!await isSocketSafe(record.socketPath)) return false;
+  try {
+    const pong = await askRelay(record.socketPath, { nonce: record.nonce, ping: true }, PROBE_MS);
+    return pong?.accepted === true && pong.ping === true;
+  } catch (error) {
+    // A sandbox around this shell refuses connect(2). That says nothing about
+    // the relay, and a second one beside it would be worse than none started.
+    return ["EPERM", "EACCES"].includes(error?.code);
+  }
+}
+
+/**
+ * Whether this conversation already has its relay.
+ *
+ * A live pid is not enough: pids are reused, also by another conversation's
+ * relay, whose command line carries the same mark. The nonce and the endpoint
+ * belong to one registration, so only its own relay answers the ping.
+ */
+export async function relayServesConversation({ runtimeDir, conversationId, alive, argvOf,
+  probe = answersRegistration, list = listRegistrations }) {
+  for (const record of await list({ runtimeDir })) {
+    if (record.conversationId !== conversationId || !alive(record.relayPid)) continue;
+    const argv = await argvOf(record.relayPid).catch(() => []);
+    if (argv.some(arg => arg.includes(RELAY_MARK)) && await probe(record)) return true;
+  }
+  return false;
 }
 
 export async function startRelay(ports) {
