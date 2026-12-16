@@ -98,14 +98,15 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     return { connected, closed };
   });
   await Promise.all(silent.map(socket => socket.connected));
+  assert.equal(await silent[0].closed, "", "the oldest connection over the cap is dropped, not left to time out");
   slow.end(body);
   assert.equal((await answered).statusCode, 202, "newer connections must not cut off an authenticated wake");
   assert.equal(prompts.splice(0).length, 1);
   const health = await fetch(new URL("/health", endpoint.url),
     { headers: { authorization: `Bearer ${endpoint.token}` } });
   assert.equal(health.status, 200, "silent connections must not crowd out a peer");
-  const answers = await Promise.all(silent.map(socket => socket.closed));
-  assert.equal(answers[0], "", "the oldest connection over the cap is dropped, not left to time out");
+  assert.equal(health.headers.get("connection"), "close");
+  await Promise.all(silent.map(socket => socket.closed));
   const discover = () => discoverNativeSessions({ timeoutMs: 30_000 });
   assert.deepEqual(await discover(), [{ sessionId, cwd: project, clientPid,
     instance: launch.file, wakeDir: path.dirname(file) }]);

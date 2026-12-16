@@ -61,7 +61,9 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 	const wokenMessages = new Set<string>();
 	const unauthenticated = new Set<Socket>();
 	const server = createServer({ headersTimeout: REQUEST_MS, requestTimeout: REQUEST_MS,
-		connectionsCheckingInterval: 500, keepAliveTimeout: REQUEST_MS }, (request, response) => {
+		connectionsCheckingInterval: 500 }, (request, response) => {
+		// ACC opens a connection for each request, so none outlives its answer.
+		response.shouldKeepAlive = false;
 		if (request.socket.remoteAddress !== "127.0.0.1") { response.writeHead(403).end(); return; }
 		const health = request.method === "GET" && request.url === "/health";
 		const wake = request.method === "POST" && request.url === "/wake";
