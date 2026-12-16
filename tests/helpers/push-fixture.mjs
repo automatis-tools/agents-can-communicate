@@ -15,14 +15,20 @@ export async function waitForOwnedProcessExit(pids) {
   if (!ids.length) return;
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const { stdout } = await run("ps", ["-p", ids.join(","), "-o", "pid=,stat="]).catch(error => {
-      if (error.code === 1) return { stdout: error.stdout ?? "" };
-      throw error;
-    });
-    if (!stdout.trim() || stdout.trim().split("\n").every(line => /Z/.test(line.trim().split(/\s+/)[1]))) return;
+    if ((await liveProcesses(ids)).length === 0) return;
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   throw Error("owned fixture process teardown remained live");
+}
+// The PIDs that still run now. A killed process that its parent has not reaped
+// yet still answers signal 0, so `process.kill(pid, 0)` cannot tell it apart.
+export async function liveProcesses(pids) {
+  const { stdout } = await run("ps", ["-p", pids.join(","), "-o", "pid=,stat="]).catch(error => {
+    if (error.code === 1) return { stdout: error.stdout ?? "" };
+    throw error;
+  });
+  return stdout.trim().split("\n").map(line => line.trim().split(/\s+/))
+    .filter(([pid, state]) => pid && !/Z/.test(state)).map(([pid]) => Number(pid));
 }
 export const repo = path.resolve(import.meta.dirname, "../..");
 export const pushScript = process.env.ACC_PUSH_TEST_DRIVER ?? path.join(repo, "scripts/validate-push.mjs");

@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { chmod, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { fixture, invokePush, refLine, waitForOwnedProcessExit } from "../helpers/push-fixture.mjs";
+import { fixture, invokePush, liveProcesses, refLine, waitForOwnedProcessExit } from "../helpers/push-fixture.mjs";
 import { parsePushRefs, resolvePushTrees, runPushCommand, withPushCheckout } from "../../scripts/push-targets.mjs";
 import { checkoutMatchesCommit } from "../../scripts/push-tree-check.mjs";
 
@@ -167,7 +167,7 @@ test("interruption stops visible target children and retains its owned checkout"
     assert.notEqual(await closed, 0, "interruption was falsely successful");
     assert.match(stderr, /interrupted/);
     clearInterval(ownershipMonitor);
-    for (const ownedPid of [pid, descendant]) assert.throws(() => process.kill(ownedPid, 0), /ESRCH/, "owned child/descendant survived cancellation");
+    assert.deepEqual(await liveProcesses([pid, descendant]), [], "owned child/descendant survived cancellation");
     assert.equal(removedWhileAlive, false, "checkout was removed under a live owned descendant");
     assert.equal(await f.exists(owned), true, "visible termination cannot prove historical worker ownership");
     assert.equal((await f.git(["worktree", "list", "--porcelain"])).stdout.match(/^worktree /gm).length, 2);
