@@ -2,9 +2,9 @@
 
 ## Development candidate
 
-- Source commit `fc8bde2b357e6419c26f34b859a61647e4bf7dba`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 702,216 bytes, 413 entries.
-- SHA-256 `53593da563278c68411f349e80c5ccfbb2725a0de994fef3d0adf4e222cea85c`.
+- Source commit `a0b9c6243ae6ca676d9144efa7f2f1d6a7ac03db`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 702,223 bytes, 413 entries.
+- SHA-256 `96d8d4b5ce70f46b3dae7e1fe4ca96a23921b4b777256c78b508b5ca46fa1e30`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
   Pi 1.10.0, each from an empty home and ACC store. Pi ran in RPC mode against a scripted
