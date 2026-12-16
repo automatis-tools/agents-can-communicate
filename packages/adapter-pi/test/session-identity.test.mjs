@@ -28,8 +28,9 @@ async function fixture(t) {
 
 test("interrupted publication leaves the official identity available for retry", async t => {
   const { dataHome, identity, publish } = await fixture(t);
+  const hardLink = fs.link;
   const link = t.mock.method(fs, "link", async (temporary, destination) => {
-    assert.equal(destination, identity);
+    if (destination !== identity) return hardLink(temporary, destination);
     assert.equal(path.dirname(temporary), path.dirname(identity));
     assert.equal(JSON.parse(await readFile(temporary, "utf8")).sessionFile, path.join(dataHome, "saved.jsonl"));
     await assert.rejects(stat(destination), { code: "ENOENT" });
@@ -38,7 +39,7 @@ test("interrupted publication leaves the official identity available for retry",
   syncBuiltinESMExports();
   try {
     await assert.rejects(publish("saved.jsonl"), /interrupted before publication/);
-    assert.equal(link.mock.callCount(), 1);
+    assert.equal(link.mock.callCount(), 2, "the ID is held before the workspace");
   } finally {
     link.mock.restore();
     syncBuiltinESMExports();
@@ -103,18 +104,19 @@ test("each workspace keeps its own identity for one Pi session ID", async t => {
     await storeSessionBinding({ runtimeDir, harnessSessionId: `native:pi:${sessionId}`,
       accSessionId: "session_saved", generation: "generation_saved" });
   };
-  await (await publish("copied.jsonl"))();
-  // An inbox restored elsewhere, with its binding, is not proof for this file.
+  await (await publish("saved.jsonl"))();
+  await assert.rejects(publish("copied.jsonl", "resume", elsewhere), /identity is not owned/,
+    "a copy may not take the address where the original has not been yet");
+  // An inbox restored elsewhere, with its binding, is not proof of an enrollment.
   await restoreInbox();
-  await assert.rejects(publish("copied.jsonl", "resume", elsewhere), /identity is not owned/);
+  await assert.rejects(publish("saved.jsonl", "resume", elsewhere), /identity is not owned/);
 
   await rm(runtimeDir, { recursive: true });
   await (await publish("saved.jsonl", "resume", elsewhere))();
-  await mkdir(path.join(runtimeDir, "state", "participant"), { recursive: true });
-  await writeFile(path.join(runtimeDir, "state", "participant", `pi-${sessionId}.json`), "{}");
+  await restoreInbox();
   await (await publish("saved.jsonl", "resume", elsewhere))();
   await assert.rejects(publish("copied.jsonl", "resume", elsewhere), /identity is not owned/);
-  await assert.rejects(publish("saved.jsonl", "resume"), /identity is not owned/);
+  await (await publish("saved.jsonl", "resume"))();
 });
 
 test("an invalid official identity stays reserved for explicit recovery", async t => {

@@ -201,32 +201,34 @@ export async function sessionOwnerStillRegistered(dataHome, instance, sessionId,
     return true;
   } catch (error) { return error.code !== "ENOENT"; }
 }
-const sessionIdentityFile = (dataHome, sessionId, workspaceId) => path.join(dataHome, "acc",
-  "pi-session-identities", `${createHash("sha256").update(JSON.stringify([sessionId, workspaceId])).digest("hex")}.json`);
+const identityFile = (dataHome, key) => path.join(dataHome, "acc", "pi-session-identities",
+  `${createHash("sha256").update(JSON.stringify(key)).digest("hex")}.json`);
 
-// An inbox belongs to one workspace, and so does the identity that owns it: the
-// session file that enrolled there. Once it is on record nothing else at the
-// address matters. Without it, an inbox that already exists has no proven owner.
-async function claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionFile, reason }) {
-  const file = sessionIdentityFile(dataHome, sessionId, workspaceId);
-  const dir = path.dirname(file);
-  await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
+// The first launch to publish a record holds it; every later one has to match.
+async function holdIdentity(file, identity, reason) {
+  const record = { version: 1, ...identity };
   if (!await exists(file)) {
-    if (await hasLocalInbox({ dataHome, sessionId, workspaceId })) return false;
-    const temporary = path.join(dir, `.identity-${randomUUID()}.tmp`);
-    try {
-      await writePrivateRecord(temporary, { version: 1, sessionId, workspaceId, sessionFile }, file);
-      return true;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
+    const temporary = path.join(path.dirname(file), `.identity-${randomUUID()}.tmp`);
+    try { await writePrivateRecord(temporary, record, file); return true; }
+    catch (error) { if (error.code !== "EEXIST") throw error; }
   }
   if (reason === "new" || reason === "fork") return false;
   // An invalid official record may be the only remaining ownership evidence.
   // Leave it reserved for explicit recovery, just like a mismatched valid one.
-  const existing = await readPrivateJson(dir, file);
-  return existing?.version === 1 && existing.sessionId === sessionId
-    && existing.workspaceId === workspaceId && existing.sessionFile === sessionFile;
+  const existing = await readPrivateJson(path.dirname(file), file);
+  return Object.entries(record).every(([key, value]) => existing?.[key] === value);
+}
+
+// Two records own an inbox. One names the session file behind a Pi session ID
+// everywhere, so a copy cannot take the address in a workspace the original has
+// not joined. The other says that file enrolled in this workspace: an inbox that
+// was here before it has no proven owner, whoever holds the ID.
+async function claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionFile, reason }) {
+  const enrolled = identityFile(dataHome, [sessionId, workspaceId]);
+  await mkdir(path.join(dataHome, "acc"), { recursive: true, mode: 0o700 });
+  if (!await exists(enrolled) && await hasLocalInbox({ dataHome, sessionId, workspaceId })) return false;
+  return await holdIdentity(identityFile(dataHome, [sessionId]), { sessionId, sessionFile }, reason)
+    && await holdIdentity(enrolled, { sessionId, workspaceId, sessionFile }, reason);
 }
 
 export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd, wakeDir,

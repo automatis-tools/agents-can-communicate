@@ -22,7 +22,7 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
-import { isNativeOwnerRetired, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
+import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
   from "./owner-context.mjs";
 
@@ -1008,24 +1008,23 @@ function migrationNotice(adapter, kind) {
  * binding that should name it. The binding is only an index: when it is lost,
  * the store still knows the exact generation, its claims and its launch.
  */
-export async function ownedSession({ store, workspaceId, adapterId, participantId, lifecycle }) {
+export async function ownedSession({ store, workspaceId, adapterId, participantId, lifecycle, deadline }) {
   if (await store.stateRecord(workspaceId, "participant", participantId) === null
     && await store.ephemeral.get("participant", participantId) === null) return null;
   // Promotion writes the durable record before it removes the ephemeral one, so
   // this order sees a session that moves between the two reads.
   const ephemeral = await store.ephemeral.list("session");
   const { sessions } = await store.snapshot(workspaceId, { kinds: ["session"] });
-  const owned = [];
-  for (const item of [...sessions, ...ephemeral]) {
-    if (item.harness !== adapterId || item.participantId !== participantId
-      || item.extensions?.ownerToken === undefined) continue;
-    owned.push({ item, retired: await isNativeOwnerRetired({ ...lifecycle, instance: item.extensions.ownerToken }) });
-  }
+  const isRetired = await retiredNativeOwners(lifecycle);
+  assertHookBudget(deadline);
+  const owned = [...sessions, ...ephemeral].filter(item => item.harness === adapterId
+    && item.participantId === participantId && item.extensions?.ownerToken !== undefined);
   // A launch is retired before its successor opens, so the one not retired is
   // current whatever the clock says. Time only orders what that leaves equal.
-  const [latest] = owned.sort((a, b) => Number(a.retired) - Number(b.retired)
-    || Number(b.item.state === "open") - Number(a.item.state === "open")
-    || Date.parse(b.item.startedAt) - Date.parse(a.item.startedAt)).map(entry => entry.item);
+  const latest = owned.sort((a, b) =>
+    Number(isRetired(a.extensions.ownerToken)) - Number(isRetired(b.extensions.ownerToken))
+    || Number(b.state === "open") - Number(a.state === "open")
+    || Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
   return latest === undefined ? null : { accSessionId: latest.sessionId, generation: latest.generation,
     clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };
 }
@@ -1087,7 +1086,8 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       let binding = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
       if (binding !== null && !shared) return skipped("known");
       if (binding === null && shared) {
-        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId, lifecycle });
+        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId, lifecycle,
+          deadline });
         if (binding !== null) {
           await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,
             deadlineAt: deadline, ...binding, ...await runtimeFacts(import.meta.url) });

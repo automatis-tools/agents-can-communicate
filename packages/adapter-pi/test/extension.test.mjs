@@ -183,7 +183,7 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   await handlers.get("session_shutdown")();
 
   const workspaces = path.join(dataHome, "acc", "workspaces");
-  const [workspace] = await readdir(workspaces);
+  const [workspace] = (await readdir(workspaces)).filter(name => name !== "workspace_another_room");
   const clearNative = () => clearSessionBinding({ runtimeDir: path.join(workspaces, workspace),
     harnessSessionId: `native:pi:${sessionId}` });
   // The identity still names the original file, so losing only the native

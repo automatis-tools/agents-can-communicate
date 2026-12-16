@@ -353,8 +353,11 @@ test("a session promoted to durable storage during recovery is still found", asy
     ephemeral: { get: async () => ({}), list: async () => read(promoted ? [] : [record]) },
     snapshot: async () => read({ sessions: promoted ? [record] : [] }) };
   const found = await ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
-    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" } });
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() + 5_000 });
   assert.equal(found?.accSessionId, "session_1");
+  await assert.rejects(ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() - 1 }),
+  /deadline|budget/, "recovery stops at the registration deadline");
 });
 
 test("the caller's own participant name never names the chat", async t => {
