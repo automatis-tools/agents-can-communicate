@@ -1066,7 +1066,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
     assertHookBudget(deadline);
     const normalized = normalizedEvent({ kind: "sessionStart", sessionId: owner?.event.sessionId ?? target?.sessionId,
       cwd: owner?.event.cwd ?? target?.cwd });
-    const event = owner ? { ...owner.event, ...normalized } : normalized;
+    const event = owner ? { ...owner.event, instance: owner.instance, ...normalized } : normalized;
     const clientInstance = owner?.instance;
     const participantId = shared ? adapter.participantForSession?.(event) : null;
     if (shared && (participantId == null || owner.participantId !== participantId)) {
@@ -1160,8 +1160,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
         } else if (!incumbent && previousPid && !clientGone({ clientPid: previousPid })) {
           const previousOwnerActive = typeof adapter.isMcpSessionOwnerActive === "function"
             ? await adapter.isMcpSessionOwnerActive({ dataHome: resolvedDataHome,
-              instance: previousInstance, sessionId: event.sessionId, clientPid: previousPid,
-              timeoutMs: Math.max(1, Math.min(1_000, deadline - Date.now())) })
+              instance: previousInstance, sessionId: event.sessionId, clientPid: previousPid })
             : previousPid !== clientPid;
           if (previousOwnerActive) return skipped("owner_still_running");
           assertHookBudget(deadline);

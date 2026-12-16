@@ -78,15 +78,23 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     assert.equal(discovered?.event.sessionId, sessionId,
       "equivalent Windows directory casing resolves to the verified owner");
   }
-  // The endpoint answers a silent connection with a request timeout, and drops
-  // one over its cap without a word. How many depends on the machine's pace.
-  const silent = await Promise.all(Array.from({ length: 100 }, () => new Promise(resolve => {
-    const socket = connect(Number(new URL(endpoint.url).port), "127.0.0.1");
+  // Silent connections over the cap give way to newer ones, so the health check
+  // that comes after them is answered.
+  const { port } = new URL(endpoint.url);
+  const silent = Array.from({ length: 100 }, () => {
+    const socket = connect(Number(port), "127.0.0.1");
     let answer = "";
-    socket.on("data", chunk => { answer += chunk; }).on("error", () => {}).on("close", () => resolve(answer));
-  })));
-  assert.equal(silent.some(answer => answer.startsWith("HTTP/1.1 408")), true);
-  assert.equal(silent.includes(""), true, "connections over the cap must be dropped");
+    const connected = new Promise(resolve => socket.once("connect", resolve).once("error", resolve));
+    const closed = new Promise(resolve => socket.on("data", chunk => { answer += chunk; })
+      .on("error", () => {}).on("close", () => resolve(answer)));
+    return { connected, closed };
+  });
+  await Promise.all(silent.map(socket => socket.connected));
+  const health = await fetch(new URL("/health", endpoint.url),
+    { headers: { authorization: `Bearer ${endpoint.token}` } });
+  assert.equal(health.status, 200, "silent connections must not crowd out a peer");
+  const answers = await Promise.all(silent.map(socket => socket.closed));
+  assert.equal(answers[0], "", "the oldest connection over the cap is dropped, not left to time out");
   const discover = () => discoverNativeSessions({ timeoutMs: 30_000 });
   assert.deepEqual(await discover(), [{ sessionId, cwd: project, clientPid,
     instance: launch.file, wakeDir: path.dirname(file) }]);

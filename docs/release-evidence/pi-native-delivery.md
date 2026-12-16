@@ -14,7 +14,7 @@
   native binding file then deleted, the resumed session kept its address, read the queued
   question and replied, and the next question woke it again. This is a development check, not a
   certification capture.
-- The archive before it, from `a0b9c6243ae6ca676d9144efa7f2f1d6a7ac03db`, passed 21 of 22 such
+- An earlier archive, from `a0b9c6243ae6ca676d9144efa7f2f1d6a7ac03db`, passed 21 of 22 such
   runs. One, made while a full test suite loaded the machine, timed out waiting for the reply to
   the first wake. Its log was not kept, so the cause is not proven. 138 more first wakes, 22 of
   them beside the full suite, and 400 wakes sent at random moments of a Pi turn all arrived.

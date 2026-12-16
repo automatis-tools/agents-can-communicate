@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
+import type { Socket } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -24,8 +25,9 @@ const wakeDir = join(profileDir, "acc-wake");
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_BODY = 8_192;
 const REQUEST_MS = 2_000;
-// Any local account can connect before it authenticates. Peers send one wake at
-// a time, so a small cap leaves the descriptors of Pi's own work alone.
+// Any local account can connect before it authenticates, so the endpoint holds
+// only this many connections and gives up the oldest for a new one: a wake takes
+// milliseconds, and one that arrives last always gets its turn.
 const MAX_CONNECTIONS = 32;
 
 // Pi creates the file, and a project's whole session directory, only when it
@@ -108,7 +110,16 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 			} catch { response.writeHead(503).end(); }
 		});
 	});
-	server.maxConnections = MAX_CONNECTIONS;
+	const open = new Set<Socket>();
+	server.on("connection", socket => {
+		open.add(socket);
+		socket.once("close", () => open.delete(socket));
+		if (open.size > MAX_CONNECTIONS) {
+			const [oldest] = open;
+			open.delete(oldest);
+			oldest.destroy();
+		}
+	});
 	try {
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);

@@ -162,11 +162,14 @@ export async function readSmallJson(file, expected) {
 
 // What these owner-only files hold, read from the files that were checked.
 async function readPrivateFiles(dir, files, { timeoutMs = 1_500 } = {}) {
+  if (files.length === 0) return [];
   const directory = await infoFor(dir);
-  if (files.length === 0 || !directory?.isDirectory()) return [];
+  if (!directory?.isDirectory()) return [];
   const names = new Map(await Promise.all(files.map(async file => [file, await infoFor(file)])));
-  const verified = await privateEntries(dir, files.filter(file => path.dirname(file) === dir
-    && names.get(file)?.isFile()), timeoutMs);
+  const present = files.filter(file => path.dirname(file) === dir && names.get(file)?.isFile());
+  // On Windows the check below starts PowerShell.
+  if (present.length === 0) return [];
+  const verified = await privateEntries(dir, present, timeoutMs);
   if (!sameFile(directory, await infoFor(dir))) return [];
   return Promise.all(verified.map(async file => ({ file, record: await readSmallJson(file, names.get(file)) })));
 }
@@ -248,7 +251,7 @@ export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd,
   const dir = sessionOwnersRoot(dataHome);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
   return writePrivateEndpoint(path.join(dir, file), { version: 1, sessionId, pid, cwd, workspaceId, wakeDir,
-    sessionFile, credentialHash: wakeIdentity(credential) });
+    credentialHash: wakeIdentity(credential) });
 }
 
 export async function readSessionOwner(dataHome, file, timeoutMs) {
@@ -257,9 +260,7 @@ export async function readSessionOwner(dataHome, file, timeoutMs) {
   const [entry] = await readPrivateRecords(dir, [path.join(dir, file)], { timeoutMs });
   const record = entry?.record;
   return record && TOKEN.test(record.credentialHash ?? "") && typeof record.wakeDir === "string"
-    && path.isAbsolute(record.wakeDir) && typeof record.workspaceId === "string"
-    && typeof record.sessionFile === "string"
-    && path.isAbsolute(record.sessionFile) ? record : null;
+    && path.isAbsolute(record.wakeDir) && typeof record.workspaceId === "string" ? record : null;
 }
 
 // A dedicated node:http agent without proxyEnv is independent of fetch's

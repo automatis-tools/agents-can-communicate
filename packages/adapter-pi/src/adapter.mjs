@@ -50,7 +50,7 @@ async function authorizeMcpSession({ launch, target, clientPid, dataHome, timeou
     if (target.sessionId !== key.sessionId || !await sameDirectory(target.wakeDir, record.wakeDir)) return null;
   } else if (!timingSafeEqual(Buffer.from(record.credentialHash, "hex"),
     Buffer.from(wakeIdentity(launch.credential), "hex"))) return null;
-  return { event: { sessionId: key.sessionId, cwd: record.cwd, wakeDir: record.wakeDir, instance: file },
+  return { event: { sessionId: key.sessionId, cwd: record.cwd, wakeDir: record.wakeDir },
     participantId: participantForSession(key), instance: file, workspaceId: record.workspaceId };
 }
 
