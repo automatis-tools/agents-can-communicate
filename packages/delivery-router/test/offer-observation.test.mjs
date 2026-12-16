@@ -87,28 +87,39 @@ for (const [mode, firstOutcome, firstState, reasonCode, eventType] of [
 ]) test(`${mode}: a held diagnostic mutex cannot block the next recipient or offer result`,
   { timeout: 10_000 }, async t => {
     const f = await fixture(t, mode);
+    const history = async () => (await f.store.eventsSince(WORKSPACE, null, 100)).events;
+    const before = await history();
+    // The SDK gives a diagnostic 1.5 seconds: a timer here and a deadline in the
+    // worker. A loaded machine spends that on the offers, so both move away. The
+    // worker still gives up on the mutex after 2.5 seconds, which is how a router
+    // that waits for it shows, and why the other checks come after the release.
+    const realNow = Date.now, realSetTimeout = setTimeout;
+    const limits = [t.mock.method(Date, "now", () => realNow() + 30_000),
+      t.mock.method(globalThis, "setTimeout", (run, delay, ...args) =>
+        realSetTimeout(run, delay === 1_500 ? 30_000 : delay, ...args))];
     const offered = f.router.offer(f.message);
     const worker = await f.worker;
     const outcomes = await offered;
+    for (const limit of limits) limit.mock.restore();
     assert.equal(worker.completed, false, "delivery waited for the diagnostic worker to finish");
+    assert.equal(await loadOfferObservation({ runtimeDir: f.root, ...owner(f.sessions.first) }), null);
+    await f.release();
+    assert.equal(await worker.done, true, "the optional diagnostic must still publish after delivery returns");
+
     assert.equal(outcomes[0].outcome, firstOutcome);
     assert.equal(outcomes[1].outcome, mode === "wake" ? "woken" : "offered");
     assert.equal((await f.service.readReceipt({ messageId: f.message.messageId,
       recipientParticipantId: "first" })).state, firstState);
     assert.equal((await f.service.readReceipt({ messageId: f.message.messageId,
       recipientParticipantId: "second" })).state, mode === "wake" ? "queued" : "offered");
-    const eventsBefore = (await f.store.eventsSince(WORKSPACE, null, 100)).events;
-    const deliveryEvents = eventsBefore.filter(event => event.payload.recipientParticipantId === "first"
-      && ["message.offer_succeeded", "message.offer_failed"].includes(event.type));
-    assert.deepEqual(deliveryEvents.map(event => event.type), eventType === null ? [] : [eventType]);
-    assert.equal(await loadOfferObservation({ runtimeDir: f.root, ...owner(f.sessions.first) }), null);
-
-    await f.release();
-    assert.equal(await worker.done, true, "the optional diagnostic must still publish after delivery returns");
     const observation = await loadOfferObservation({ runtimeDir: f.root, ...owner(f.sessions.first) });
     assert.equal(observation.state, reasonCode === null ? "active" : "degraded");
     assert.equal(observation.reasonCode, reasonCode);
-    assert.deepEqual((await f.store.eventsSince(WORKSPACE, null, 100)).events, eventsBefore,
+    const after = await history();
+    assert.deepEqual(after.slice(0, before.length), before);
+    assert.deepEqual(after.slice(before.length).map(event => [event.payload.recipientParticipantId, event.type]),
+      [...(eventType === null ? [] : [["first", eventType]]),
+        ...(mode === "wake" ? [] : [["second", "message.offer_succeeded"]])],
       "publishing a UI diagnostic must not create delivery history");
   });
 

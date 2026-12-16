@@ -184,7 +184,9 @@ export const PUBLIC_TOOLS = Object.freeze([
   {
     name: "acc_finish",
     description: `Record a handoff describing what was completed and what remains, and `
-      + `release the claims this session owns and close its ACC presence. `
+      + `release the claims this session owns and close its ACC presence, so peers can no longer `
+      + `wake it. Use it to hand work over or to leave, not each time one task ends: then use `
+      + `acc_release and clear acc_work. `
       + `Status describes the original goal, not peer acceptance. Call it while still working, not after: `
       + `nothing else writes the summary for you. ${OUTGOING} ${MUTATION_POLL}`,
     inputSchema: object({

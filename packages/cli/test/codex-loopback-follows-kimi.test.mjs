@@ -27,6 +27,9 @@ test("the loopback declaration follows Kimi's recorded live policy", () => {
   assert.equal(at({}), false);
   assert.equal(at({ codex: "all", claude_code: "all" }), false);
   assert.equal(at({ kimi: "off" }), false);
+  // Pi listens there too, but the rule would not let a sandboxed sender wake it.
+  assert.equal(at({ pi: "actionable" }), false);
+  assert.equal(at({ pi: "all", codex: "actionable" }), false);
   assert.equal(at({ kimi: "actionable" }), true);
   assert.equal(at({ kimi: "all" }), true);
 });

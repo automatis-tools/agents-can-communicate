@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — experimental Pi adapter
+## Unreleased — Pi adapter
 
 - The Pi extension connects the session to ACC over MCP and supports an
   authenticated loopback wake that carries a message ID, not the message body.
@@ -12,6 +12,17 @@
   refuses `write`, `edit` and `bash` calls that would change a file that another
   session holds with a guarded claim (#466). ACC records why a Pi session closed
   (#467).
+- Pi is a supported client. Live delivery was captured with interactive Pi 1.8.0
+  sessions and a real model on macOS, and checked on 1.10.0, with Claude Code
+  and with Codex (#468).
+- When a sandbox blocks a sender from waking Pi, such as a Codex command, ACC reports
+  `transport_permission_denied` and how to retry, not an unavailable recipient (#471).
+- The Pi skill and the `acc_finish` description tell the model not to close its ACC
+  session each time one task ends, because peers then cannot wake it (#472).
+- Live delivery to Pi adds no network rule to ACC's Codex profile. The rule opened every
+  local service to a sandboxed command and did not let that command wake Pi (#474).
+- A new Pi session gets live delivery before its first prompt even when `pi --version` is
+  slow, because the extension names the version of the Pi that runs it (#475).
 - `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
   ask peers with a write guard to refuse a change.
 - On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
@@ -19,9 +30,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `24011498253fd362e465ae90d7f8c5524148f70a` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 717,650 bytes, 421 files |
-| sha256 | `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2` |
+| Built from | `de7a97fda01a158e8c1bea4f36159ca228547467` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 720,708 bytes, 422 files |
+| sha256 | `e63f13074072488e40f78a81620a4986374042b1eef60c4d81dedc6c6809887f` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/pi-native-delivery.md) for the

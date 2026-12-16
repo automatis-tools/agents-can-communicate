@@ -354,8 +354,8 @@ that resolves inside a workspace.
 ACC writes each client's integration where that client reads its configuration. The order is:
 
 1. The client's own variable: `CODEX_HOME` or `GROK_HOME` when set and not empty, and
-   `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME` or `KIMI_CODE_HOME` when it holds an absolute path. A
-   relative value of the last three is ignored.
+   `CLAUDE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `KIMI_CODE_HOME` or `PI_CODING_AGENT_DIR` when it
+   holds an absolute path. A relative value of the last four is ignored.
 2. Otherwise, the client's default directory under `HOME`.
 
 `XDG_CONFIG_HOME` is not in the order: none of the supported clients reads it for its own
@@ -385,5 +385,6 @@ the uninstall to run with the environment used at install.
 | `CLAUDE_CONFIG_DIR` | Claude Code's own configuration directory, `~/.claude` by default. `acc install`, `acc doctor` and `acc uninstall` use it for the Claude Code plugin, and ACC reads the session registry `sessions/<pid>.json` under it to verify a session's inbox. ACC reads the value and never sets it |
 | `GEMINI_CLI_HOME` | The directory that holds Gemini CLI's `.gemini`, the user's home by default. Used for the Gemini CLI integration |
 | `KIMI_CODE_HOME` | Kimi Code's own directory, `~/.kimi-code` by default. Used for the Kimi Code integration |
+| `PI_CODING_AGENT_DIR` | Pi's own agent directory, `~/.pi/agent` by default. Used for the Pi integration. ACC does not read Pi's `--agent-dir` option |
 | `GROK_HOME` | Grok's own directory, `~/.grok` by default. Used for the Grok integration |
 | `CLAUDE_CODE_MESSAGING_SOCKET` | The inbox socket of one Claude Code session, which Claude Code exports to that session's hooks. ACC reads it in the hook environment and checks it against the session registry. ACC never reads `CLAUDE_CODE_MESSAGING_TOKEN` |

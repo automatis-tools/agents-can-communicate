@@ -230,10 +230,14 @@ export default function accPiNative(pi: ExtensionAPI) {
 				// the name alone proves nothing.
 				const credential = randomBytes(32).toString("hex");
 				const file = `${process.pid}-${endpointStore.wakeIdentity(credential).slice(0, 32)}_${sessionId}.json`;
+				// Starting `pi --version` can take longer than ACC's hook may wait, and live
+				// delivery needs the version. This code runs in that Pi, so it can say it.
+				const clientVersion = await import("@earendil-works/pi-coding-agent")
+					.then(pi => pi.VERSION, () => undefined);
 				try {
 					disposeOwner = await endpointStore.publishSessionOwner({ dataHome: launcher.dataHome, sessionId,
 						pid: process.pid, file, cwd, wakeDir, sessionFile: canonicalFile,
-						reason: event.reason ?? "startup", credential });
+						reason: event.reason ?? "startup", credential, clientVersion });
 					launch = { file, credential };
 				} catch { /* A copied or unowned session file does not inherit inbox ownership. */ }
 				if (launch) {

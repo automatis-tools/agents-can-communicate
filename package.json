@@ -18,6 +18,7 @@
     "cross-vendor",
     "kimi",
     "grok",
+    "pi",
     "multi-agent",
     "cli"
   ],
