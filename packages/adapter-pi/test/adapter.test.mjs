@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { chmod, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -76,6 +76,10 @@ test("a sender whose sandbox blocks the connection learns that it lacks permissi
   for (const code of ["EPERM", "EACCES"]) {
     const denied = await offer(refusing(code));
     assert.deepEqual([denied.accepted, denied.safeErrorCode], [false, "transport_permission_denied"]);
+    const refusedWake = await offer((options, answer) => (options.path === "/wake"
+      ? refusing(code) : request)(options, answer));
+    assert.deepEqual([refusedWake.accepted, refusedWake.safeErrorCode],
+      [false, "transport_permission_denied"], "the wake itself can be refused after a health check");
     const lease = await adapter.refreshNativeSession({ binding, runtimeDir, send: refusing(code) });
     assert.deepEqual([lease.supported, lease.reasonCode], [false, "transport_permission_denied"]);
   }

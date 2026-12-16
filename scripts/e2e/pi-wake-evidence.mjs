@@ -2,23 +2,24 @@
 // Observations are derived from real client and ACC outcomes, never transcripts,
 // paths, peer bodies, tokens, or credentials.
 
+// The observations that each case requires.
 export const PI_WAKE_PRODUCT_CASES = Object.freeze({
-  C01: Object.freeze({ branch: "idle", requires: Object.freeze({ delivery: "woken",
-    wake: "started-turn", projection: "body-shown", offer: "next-turn" }) }),
-  // Pi queues the wake behind the running turn, so no hook adds the body: the
-  // model reads it from the inbox.
-  C02: Object.freeze({ branch: "busy", requires: Object.freeze({ delivery: "woken",
-    "running-turn": "answered-first", body: "read-by-model" }) }),
-  C03: Object.freeze({ branch: "reply", requires: Object.freeze({ answer: "recorded",
-    receipt: "acknowledged" }) }),
-  C04: Object.freeze({ branch: "duplicate", requires: Object.freeze({
-    "logical-message": "same-message-id", wake: "delivered-once" }) }),
-  C05: Object.freeze({ branch: "fallback", requires: Object.freeze({ client: "exited",
-    delivery: "queued" }) }),
-  C06: Object.freeze({ branch: "exact-binding", requires: Object.freeze({ delivery: "woken",
-    wake: "started-turn", "other-session": "not-woken" }) }),
-  C07: Object.freeze({ branch: "resume", requires: Object.freeze({ address: "kept",
-    "queued-message": "answered", delivery: "woken" }) }),
+  // Idle session.
+  C01: Object.freeze({ delivery: "woken", wake: "started-turn", projection: "body-shown",
+    offer: "next-turn" }),
+  // Busy session. Pi queues the wake behind the running turn, so no hook adds
+  // the body: the model reads it from the inbox.
+  C02: Object.freeze({ delivery: "woken", "running-turn": "answered-first", body: "read-by-model" }),
+  // Reply.
+  C03: Object.freeze({ answer: "recorded", receipt: "acknowledged" }),
+  // Duplicate send.
+  C04: Object.freeze({ "logical-message": "same-message-id", wake: "delivered-once" }),
+  // Closed client.
+  C05: Object.freeze({ client: "exited", delivery: "queued" }),
+  // Exact session of two.
+  C06: Object.freeze({ delivery: "woken", wake: "started-turn", "other-session": "not-woken" }),
+  // Resumed session.
+  C07: Object.freeze({ address: "kept", "queued-message": "answered", delivery: "woken" }),
 });
 
 const RUN_FIELDS = ["schemaVersion", "source", "client", "phase", "clientVersion", "platform",
@@ -44,7 +45,7 @@ function closed(value, fields, label) {
 const timestamp = value => typeof value === "string" && UTC.test(value) && Number.isFinite(Date.parse(value));
 
 export function scenarioPasses(caseId, observations) {
-  const requires = PI_WAKE_PRODUCT_CASES[caseId]?.requires;
+  const requires = PI_WAKE_PRODUCT_CASES[caseId];
   if (requires === undefined) return false;
   return Object.entries(requires).every(([kind, outcome]) =>
     observations.some(item => item.kind === kind && item.outcome === outcome));
@@ -74,13 +75,16 @@ export function assertPiWakeRunEvidence(value) {
     expect(MESSAGE_ID.test(scenario.messageId), "scenario messageId is an ACC message id");
     expect(timestamp(scenario.startedAt) && timestamp(scenario.finishedAt)
       && Date.parse(value.startedAt) <= Date.parse(scenario.startedAt)
+      && Date.parse(scenario.startedAt) <= Date.parse(scenario.finishedAt)
       && Date.parse(scenario.finishedAt) <= Date.parse(value.finishedAt),
-    "scenario timestamps are within run bounds");
+    "scenario timestamps are ordered and within run bounds");
     expect(Array.isArray(scenario.observations), "scenario observations is an array");
     for (const item of scenario.observations) {
       closed(item, OBSERVATION_FIELDS, "observation");
       expect(IDENTIFIER.test(item.kind) && IDENTIFIER.test(item.outcome) && timestamp(item.at),
         "observation is a closed kind, outcome and timestamp");
+      expect(Date.parse(scenario.startedAt) <= Date.parse(item.at)
+        && Date.parse(item.at) <= Date.parse(scenario.finishedAt), "observation is within its scenario");
     }
     expect((scenario.outcome === "passed") === scenarioPasses(scenario.caseId, scenario.observations),
       `${scenario.caseId} outcome does not match its observations`);

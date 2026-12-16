@@ -6,9 +6,9 @@ import { PI_WAKE_PRODUCT_CASES, assertPiWakeRunEvidence, scenarioPasses }
 
 const AT = "2026-10-30T18:00:00.000Z";
 const messageId = "message_test";
-const scenarios = Object.entries(PI_WAKE_PRODUCT_CASES).map(([caseId, definition]) => ({
+const scenarios = Object.entries(PI_WAKE_PRODUCT_CASES).map(([caseId, requires]) => ({
   caseId, outcome: "passed", startedAt: AT, finishedAt: AT, messageId,
-  observations: Object.entries(definition.requires).map(([kind, outcome]) => ({ kind, outcome, at: AT })) }));
+  observations: Object.entries(requires).map(([kind, outcome]) => ({ kind, outcome, at: AT })) }));
 const run = { schemaVersion: 1, source: "real-client-capture", client: "pi", phase: "product",
   clientVersion: "1.8.0", platform: "darwin-arm64", packageSha256: "a".repeat(64),
   startedAt: AT, finishedAt: AT, scenarioCount: 7, passedCount: 7, failedCount: 0,
@@ -32,6 +32,18 @@ test("evidence rejects false passes, foreign fields, and transcript-shaped addit
   assert.throws(() => assertPiWakeRunEvidence({ ...run,
     scenarios: [{ ...scenarios[0], observations: [...scenarios[0].observations,
       { kind: "body", outcome: "raw transcript", at: AT }] }, ...scenarios.slice(1)] }), /closed kind/);
+});
+
+test("a scenario and its observations keep the order of time", () => {
+  const LATER = "2026-10-30T18:05:00.000Z", AFTER = "2026-10-30T18:10:00.000Z";
+  const within = change => ({ ...run, finishedAt: AFTER,
+    scenarios: [{ ...scenarios[0], ...change }, ...scenarios.slice(1)] });
+  assert.doesNotThrow(() => assertPiWakeRunEvidence(within({ finishedAt: LATER })));
+  assert.throws(() => assertPiWakeRunEvidence(within({ startedAt: LATER, finishedAt: AT })), /ordered/);
+  assert.throws(() => assertPiWakeRunEvidence(within({ observations: scenarios[0].observations
+    .map(item => ({ ...item, at: LATER })) })), /within its scenario/);
+  assert.throws(() => assertPiWakeRunEvidence(within({ startedAt: LATER, finishedAt: LATER })),
+    /within its scenario/);
 });
 
 test("cleanup and package identity cannot be omitted", () => {

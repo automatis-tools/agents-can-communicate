@@ -190,6 +190,7 @@ export async function offerMessage({ binding, message, runtimeDir, timeoutMs = 1
   const response = await loopback(endpoint, "/wake", {
     body: JSON.stringify({ messageId: message.messageId }), timeoutMs: remaining(), send,
   });
+  if (response?.denied) return refused("transport_permission_denied");
   if (response?.status !== 202) return refused(response?.status === 401 ? "delivery_disabled" : "transport_rejected");
   return { accepted: true, transport: TRANSPORT, clientVersion: endpoint.clientVersion };
 }

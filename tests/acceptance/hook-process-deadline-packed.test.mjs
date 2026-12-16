@@ -68,9 +68,9 @@ async function stalled(t, command) {
     }
     await rm(shim, { force: true });
   }
-  if (probePids.length === 0) return false;
   assert.equal(watchdogFired, false, `the hook needed its 8-second watchdog (${elapsedMs}ms)`);
   assert.deepEqual(result, [0, null]);
+  if (probePids.length === 0) return false;
   assert.ok(Buffer.byteLength(stderr) <= 512);
   const binding = await packed.findBinding(sessionId);
   const roster = (await packed.acc(["status"])).participants;
