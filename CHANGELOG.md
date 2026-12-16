@@ -19,6 +19,52 @@ The exact archive passed package verification. See
 [development evidence](docs/release-evidence/pi-native-delivery.md) for the
 real-client observations and their limits.
 
+## 0.16.1 — release candidate
+
+This release carries the work merged to main after 0.16.0: #462 and the README link to the
+installation walkthrough (#459). It is a fix release. It keeps store contract 8, adds no data
+migration, and Codex keeps trusting ACC's hooks across it. See
+[Upgrading](docs/UPGRADING.md#from-0160-to-0161).
+
+- **Live delivery into Antigravity works on Windows.** Antigravity runs the relay's start command
+  inside a job that ends every process in it when the command returns, so the relay printed its
+  ready line and then died. ACC now starts the relay outside that job. The session endpoint
+  travels on stdin and a private pipe, never on a command line or in a file (#461, thanks to
+  @schmiereck).
+- **The relay's start command no longer trusts a reused process id.** On every platform it asks
+  the registered relay before it answers "already running". In a shell whose sandbox refuses that
+  connection it says that it could not check, and starts nothing.
+
+| Candidate artifact | Value |
+|---|---|
+| Built from | `841ef85f776b7685801635fdc6cbfc987b7f597d` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 688,415 bytes, 403 files |
+| sha256 | `cbc673c07a3c36e76b4515e7dbb7fa126fff59064f907e392d4ddec04afba5ca` |
+
+The exact archive passed package verification, 25 managed-update checks and an upgrade from
+published 0.16.0 with real Claude Code, Codex, Kimi Code and Antigravity executables. A real
+Antigravity CLI session on macOS started its relay from the archive, was woken by a question and
+answered it. See [release evidence](docs/release-evidence/v0.16.1.md). This candidate is not
+published.
+
+## Unreleased — the Antigravity relay on Windows outlives its start command
+
+- On Windows, Antigravity runs the relay's start command inside a job that ends every process
+  in it when the command returns, so the relay printed its ready line and then died. ACC now
+  starts the relay outside that job. The session endpoint travels on stdin and a private pipe,
+  never on a command line or in a file (#461, thanks to @schmiereck).
+- Starting the relay asks the registered endpoint before it answers "already running", so a
+  reused process id no longer stands in for a relay.
+
+| Development artifact | Value |
+|---|---|
+| Built from | `aac3152111f4f3ad3d7a4d61b0dcb589678be019` |
+| Tarball | `agents-can-communicate-0.16.0.tgz`, 688,216 bytes, 403 files |
+| sha256 | `aff792d459248b78f48e86cddc676f7c0b3085b4f9a7786604f63b863a3cf634` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/windows-antigravity-relay-job-2026-12-15.md).
+
 ## Unreleased — README installation link
 
 - The GitHub README links to the ACC installation walkthrough on getacc.dev. The link
