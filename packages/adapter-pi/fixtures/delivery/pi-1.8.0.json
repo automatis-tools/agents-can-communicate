@@ -1,0 +1,24 @@
+{
+  "client": "pi",
+  "version": "1.8.0",
+  "platform": "darwin-arm64",
+  "observedAt": "2026-12-16T17:40:56.316Z",
+  "capability": "native_delivery",
+  "result": "pass",
+  "fixture": "pi-1.8.0",
+  "launchMode": "ordinary-command-with-installed-hooks",
+  "protocolContract": "pi-loopback-wake-v1",
+  "idle": "offered",
+  "busy": "queued_after_turn",
+  "reply": "routed",
+  "duplicate": "same_message_id",
+  "fallback": "queued",
+  "limitations": [
+    "captured with interactive Pi 1.8.0 sessions on darwin-arm64 and one model, GPT-6.2 Sol through a ChatGPT plan",
+    "the wake carries only a message id; a message that arrives during a run waits until that run ends, and the model then reads the body from the ACC inbox",
+    "the observed replies use ACC's MCP tools; native delivery.replyRoute remains false",
+    "a sender whose sandbox blocks 127.0.0.1, such as a Codex command, needs approved execution to wake Pi",
+    "a repeated send with the same key reports a wake again, and Pi shows the message once"
+  ],
+  "packageSha256": "d768b7cbdb58e450378b43ad831182141cb378d84ee7d27a20cc8ed971247e56"
+}

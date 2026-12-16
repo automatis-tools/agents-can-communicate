@@ -11,6 +11,7 @@ import { createCodexAdapter } from "@agents-can-communicate/adapter-codex";
 import { createGeminiCliAdapter } from "@agents-can-communicate/adapter-gemini-cli";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
+import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 import { CAPABILITY_SHAPE } from "@agents-can-communicate/adapter-sdk";
 import { INSTALLED_HOOKS_LAUNCH_MODE, INSTALLED_PRODUCT_EVIDENCE, PASSING_LAUNCH_MODE, validateCapture }
   from "../../scripts/spikes/delivery-capture.mjs";
@@ -24,6 +25,7 @@ const ADAPTERS = [
   ["adapter-gemini-cli", createGeminiCliAdapter],
   ["adapter-grok", createGrokAdapter],
   ["adapter-kimi", createKimiAdapter],
+  ["adapter-pi", createPiAdapter],
 ];
 
 const comparable = item => ({ client: item.client, version: item.version,
