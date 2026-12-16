@@ -1,26 +1,32 @@
-import { existsSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { clientCommands } from "../../scripts/client-free-path.mjs";
+import { CLIENT_COMMANDS, clientFreePath, holdsClient, nodeOnlyDirectory }
+  from "../../scripts/client-free-path.mjs";
 
-const CLIENTS = await clientCommands();
-const holdsClient = dir => CLIENTS.some(client =>
-  [client, `${client}.cmd`, `${client}.exe`].some(name => existsSync(path.join(dir, name))));
-const directoriesOf = env => (env.PATH ?? "").split(path.delimiter).filter(dir => dir !== "");
+// A test started without the suite's runner can have clients on its PATH. What
+// stands in for their directories is made when needed and lasts as long as this
+// process.
+const links = path.join(tmpdir(), `acc-test-path-${randomUUID()}`);
+process.once("exit", () => rmSync(links, { recursive: true, force: true }));
 
-/**
- * A PATH directory that runs this Node and holds no client. An npm install puts
- * a client beside node, so this Node's own directory can hold one; the suite's
- * runner puts a directory without it on PATH. Only a test started without the
- * runner can fall back to the directory that holds one.
- */
+// Windows runs a client through an extension, and a link there needs a privilege:
+// a directory with a client is left out whole.
+const windows = process.platform === "win32";
+const windowsCommands = CLIENT_COMMANDS.flatMap(command => [command, `${command}.cmd`, `${command}.exe`]);
+
+/** A directory that runs this Node and holds no client, although an npm install
+ * puts a client beside node. Windows has only Node's own. */
 export function nodeDirectory(env = process.env, { execPath = process.execPath } = {}) {
   const own = path.dirname(execPath);
-  if (!holdsClient(own)) return own;
-  const runsThisNode = dir => {
-    try { return realpathSync(path.join(dir, "node")) === realpathSync(execPath); } catch { return false; }
+  if (windows || !holdsClient(own)) return own;
+  const runsThisNode = directory => {
+    try { return realpathSync(path.join(directory, "node")) === realpathSync(execPath); } catch { return false; }
   };
-  return directoriesOf(env).find(dir => !holdsClient(dir) && runsThisNode(dir)) ?? own;
+  return (env.PATH ?? "").split(path.delimiter).find(directory => path.isAbsolute(directory)
+    && !holdsClient(directory) && runsThisNode(directory)) ?? nodeOnlyDirectory(links, execPath);
 }
 
 /**
@@ -31,5 +37,9 @@ export function nodeDirectory(env = process.env, { execPath = process.execPath }
  * home it is removing. CI has no clients; this makes a developer machine match.
  */
 export function pathWithoutClients(env = process.env) {
-  return [nodeDirectory(env), ...directoriesOf(env).filter(dir => !holdsClient(dir))].join(path.delimiter);
+  const searchPath = env.PATH ?? "";
+  const kept = windows ? searchPath.split(path.delimiter)
+    .filter(directory => path.isAbsolute(directory) && !holdsClient(directory, windowsCommands))
+    : [clientFreePath(searchPath, { links })].filter(Boolean);
+  return [nodeDirectory(env), ...kept].join(path.delimiter);
 }

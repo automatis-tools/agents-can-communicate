@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -24,7 +24,6 @@ test("a PATH for a throwaway home hides real clients and keeps this Node first",
   assert.equal(entries.includes(tools), true);
 });
 
-// The suite's runner supplies such a directory when a client sits beside node.
 test("this Node is taken from a directory with no client when its own has one",
   { skip: process.platform === "win32" && "a link needs a privilege there" }, async t => {
     const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-node-directory-")));
@@ -40,5 +39,21 @@ test("this Node is taken from a directory with no client when its own has one",
     assert.equal(nodeDirectory(env, { execPath }), own, "no client beside it");
     await writeFile(path.join(own, "codex"), "");
     assert.equal(nodeDirectory(env, { execPath }), links);
-    assert.equal(nodeDirectory({ PATH: own }, { execPath }), own, "nothing else runs this Node");
+    // Started without the runner, with no such directory on PATH.
+    for (const PATH of [own, "", undefined]) {
+      const made = nodeDirectory({ PATH }, { execPath });
+      assert.deepEqual(await readdir(made), ["node"]);
+      assert.equal(await realpath(path.join(made, "node")), execPath);
+    }
   });
+
+test("a PATH for a throwaway home keeps the tools beside a client", async t => {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-path-tools-")));
+  t.after(() => removeFixture(base));
+  for (const name of ["codex", "git"]) await writeFile(path.join(base, name), "");
+  const entries = pathWithoutClients({ PATH: ["", base, "relative"].join(path.delimiter) }).split(path.delimiter);
+  assert.equal(entries.every(entry => path.isAbsolute(entry)), true);
+  assert.equal(entries.includes(base), false);
+  // Windows cannot link what is left, and leaves the directory out.
+  if (process.platform !== "win32") assert.deepEqual(await readdir(entries[1]), ["git"]);
+});

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, realpath, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { clientCommands, clientFreePath, withoutClients } from "../scripts/client-free-path.mjs";
+import { ADAPTER_IDS, loadAdapters } from "../packages/cli/src/adapter-catalog.mjs";
+import { CLIENT_COMMANDS, clientFreePath, holdsClient, withoutClients } from "../scripts/client-free-path.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
+import { nodeDirectory } from "./helpers/path-without-clients.mjs";
 
 const run = promisify(execFile);
 const skip = process.platform === "win32" && "Windows keeps its PATH: a link needs a privilege there";
@@ -25,8 +27,9 @@ async function fixture(t) {
 }
 
 test("the clients are the commands the adapters start", async () => {
-  assert.deepEqual((await clientCommands()).sort(),
-    ["agy", "claude", "codex", "gemini", "grok", "kimi", "pi"]);
+  const adapters = Object.values(await loadAdapters(ADAPTER_IDS));
+  assert.equal(adapters.length, ADAPTER_IDS.length);
+  assert.deepEqual([...CLIENT_COMMANDS].sort(), adapters.map(adapter => adapter.client.command).sort());
 });
 
 test("a directory loses its client and keeps its other commands, in its place", { skip }, async t => {
@@ -37,10 +40,10 @@ test("a directory loses its client and keeps its other commands, in its place", 
   const last = await f.command("last", "tool", "printf shadowed");
   const missing = path.join(f.root, "missing");
 
-  const entries = (await clientFreePath(join(first, shared, missing, "", last, shared),
-    { commands: ["claude", "codex"], links: f.links })).split(path.delimiter);
+  const entries = clientFreePath(join(first, shared, missing, last, shared),
+    { commands: ["claude", "codex"], links: f.links }).split(path.delimiter);
 
-  assert.deepEqual(entries, [first, entries[1], missing, "", last, entries[1]]);
+  assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
   assert.equal(path.dirname(entries[1]), f.links);
   assert.deepEqual(await readdir(entries[1]), ["tool"]);
   const env = { PATH: entries.join(path.delimiter) };
@@ -52,8 +55,69 @@ test("a directory loses its client and keeps its other commands, in its place", 
 test("a PATH without a client stays as it is, and nothing is created for it", { skip }, async t => {
   const f = await fixture(t);
   const searchPath = join(await f.command("one", "node"), await f.command("two", "git"));
-  assert.equal(await clientFreePath(searchPath, { commands: ["codex"], links: f.links }), searchPath);
+  assert.equal(clientFreePath(searchPath, { links: f.links }), searchPath);
   assert.equal((await readdir(f.root)).includes("links"), false);
+});
+
+test("a process started in a client's directory does not find it through PATH", { skip }, async t => {
+  const f = await fixture(t);
+  const cwd = await f.command("elsewhere", "codex");
+  await f.command("elsewhere/bin", "codex");
+  const tools = await f.command("tools", "tool");
+  const searchPath = join("", tools, ".", "bin", "./bin", "");
+  const start = (command, PATH) => run("/bin/sh", ["-c", command], { cwd, env: { PATH } });
+  assert.equal((await start("codex", searchPath)).stdout, "codex", "the client is within reach");
+
+  const filtered = clientFreePath(searchPath, { links: f.links });
+
+  assert.equal(filtered, tools);
+  assert.equal((await start("tool", filtered)).stdout, "tool");
+  await assert.rejects(start("codex", filtered), { code: 127 });
+});
+
+// Such a directory cannot be copied, and what it holds can still be started.
+test("a client in a directory that cannot be listed is reported, not passed over", {
+  skip: skip || process.getuid() === 0 && "root lists every directory",
+}, async t => {
+  const f = await fixture(t);
+  const hidden = await f.command("hidden", "codex");
+  await chmod(hidden, 0o111);
+  try {
+    assert.throws(() => clientFreePath(hidden, { links: f.links }), { code: "EACCES" });
+  } finally { await chmod(hidden, 0o755); }
+});
+
+test("a shell tool still loads files relative to its directory, and gets its arguments", { skip }, async t => {
+  const f = await fixture(t);
+  const bin = await f.command("it's a $(dir) with \"quotes\"/bin", "codex");
+  await mkdir(path.join(bin, "../lib"));
+  await writeFile(path.join(bin, "part.sh"), "beside=beside\n");
+  await writeFile(path.join(bin, "../lib/part.sh"), "above=above\n");
+  await writeFile(path.join(bin, "tool"),
+    '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n. "$(dirname "$0")/../lib/part.sh"\nprintf "%s|" "$beside" "$above" "$(basename "$0")" "$@"\nexit 3\n', { mode: 0o755 });
+
+  const filtered = clientFreePath(bin, { links: f.links });
+
+  const failed = await run("tool", ["two words", "", "$HOME '*'"],
+    { env: { PATH: join(filtered, "/usr/bin", "/bin") } }).catch(error => error);
+  assert.equal(failed.stdout, "beside|above|tool|two words||$HOME '*'|");
+  assert.equal(failed.code, 3);
+});
+
+test("what is not a script that runs is linked, so it acts as it did", { skip }, async t => {
+  const f = await fixture(t);
+  const bin = await f.command("bin", "codex");
+  await writeFile(path.join(bin, "notes"), "#!/bin/sh\n", { mode: 0o644 });
+  await symlink("/bin/ls", path.join(bin, "program"));
+  await symlink("nowhere", path.join(bin, "broken"));
+  await mkdir(path.join(bin, "directory"));
+  await run("mkfifo", [path.join(bin, "pipe")]);
+
+  const filtered = clientFreePath(bin, { links: f.links });
+
+  const names = ["broken", "directory", "notes", "pipe", "program"];
+  assert.deepEqual((await readdir(filtered)).sort(), names);
+  for (const name of names) assert.equal(await readlink(path.join(filtered, name)), path.join(bin, name));
 });
 
 // npm's layout: bin/npm is a relative link to a script that loads its neighbours.
@@ -68,7 +132,7 @@ test("a command that is itself a relative link still finds its own files", { ski
   await symlink("../lib/node_modules/npm/bin/npm-cli.js", path.join(bin, "npm"));
   await symlink(process.execPath, path.join(bin, "node"));
 
-  const searchPath = await clientFreePath(bin, { commands: ["codex"], links: f.links });
+  const searchPath = clientFreePath(bin, { links: f.links });
 
   assert.notEqual(searchPath, bin);
   const env = { PATH: join(searchPath, "/usr/bin", "/bin") };
@@ -78,9 +142,29 @@ test("a command that is itself a relative link still finds its own files", { ski
 test("only PATH changes, and Windows and a run that asks for real clients keep theirs", { skip }, async t => {
   const f = await fixture(t);
   const env = { PATH: await f.command("bin", "claude"), KEEP: "1" };
-  const changed = await withoutClients(env, { links: f.links });
-  assert.deepEqual(changed, { KEEP: "1", PATH: path.join(f.links, "0") });
-  assert.equal(await withoutClients(env, { links: f.links, platform: "win32" }), env);
+  const { PATH, ...rest } = withoutClients(env, { links: f.links });
+  assert.deepEqual(rest, { KEEP: "1" });
+  assert.equal(PATH.split(path.delimiter).some(directory => holdsClient(directory)), false);
+  assert.equal(withoutClients(env, { links: f.links, platform: "win32" }), env);
   const asked = { ...env, ACC_REAL_CLIENTS: "1" };
-  assert.equal(await withoutClients(asked, { links: f.links }), asked);
+  assert.equal(withoutClients(asked, { links: f.links }), asked);
+});
+
+test("the test processes can always run this Node, from a directory with no client", { skip }, async t => {
+  const f = await fixture(t);
+  const own = await f.command("own", "codex");
+  const execPath = path.join(own, "node");
+  await symlink(process.execPath, execPath);
+  const tools = await f.command("tools", "tool");
+  for (const PATH of [tools, "", undefined]) {
+    const env = withoutClients({ PATH }, { links: f.links, execPath });
+    const last = env.PATH.split(path.delimiter).at(-1);
+    assert.deepEqual(await readdir(last), ["node"]);
+    assert.equal(await realpath(path.join(last, "node")), process.execPath);
+    assert.equal((await run("/usr/bin/env", ["node", "-p", "1 + 1"], { env })).stdout, "2\n");
+    // What a test that needs this Node on its PATH takes.
+    assert.equal(nodeDirectory(env, { execPath }), last);
+  }
+  assert.ok(withoutClients({}, { links: f.links }).PATH.startsWith(`/usr/bin${path.delimiter}/bin`),
+    "what exec searches when PATH is not set stays");
 });

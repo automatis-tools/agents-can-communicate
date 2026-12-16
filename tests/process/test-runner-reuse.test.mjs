@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { resolveExecutable } from "@agents-can-communicate/adapter-sdk";
 import { writeFakeClient } from "../helpers/fake-client.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
@@ -97,15 +98,21 @@ test("the suite cannot start an installed client, and its receipt still hits", {
   await writeFile(path.join(f.root, "tests/clients.test.mjs"), `
     import assert from "node:assert/strict";
     import { execFileSync } from "node:child_process";
-    import { writeFileSync } from "node:fs";
+    import { existsSync, realpathSync, writeFileSync } from "node:fs";
+    import path from "node:path";
     import test from "node:test";
     test("no client on PATH", () => {
       assert.equal(execFileSync("acc-probe-tool", { encoding: "utf8" }), "kept\\n");
       assert.throws(() => execFileSync("codex"), { code: "ENOENT" });
-      writeFileSync(${JSON.stringify(seen)}, process.env.PATH.split(":")[0]);
+      const entries = process.env.PATH.split(path.delimiter);
+      assert.ok(entries.map(entry => path.join(entry, "node")).some(file =>
+        existsSync(file) && realpathSync(file) === realpathSync(process.execPath)), "this Node is not on PATH");
+      writeFileSync(${JSON.stringify(seen)}, entries[0]);
     });
   `);
-  const env = { PATH: [bin, process.env.PATH].join(path.delimiter) };
+  // The runner is started by Node's own path, which this PATH does not name.
+  await symlink(await resolveExecutable("git"), path.join(bin, "git"));
+  const env = { PATH: [bin, "/usr/bin", "/bin"].join(path.delimiter) };
   const first = await f.invoke([], env);
   assert.equal(first.code, 0, first.stdout);
   assert.match(first.stdout, /test gate receipt after run: saved/);
