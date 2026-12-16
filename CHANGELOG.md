@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.16.1 — release candidate
+
+This release carries the work merged to main after 0.16.0: #462 and the README link to the
+installation walkthrough (#459). It is a fix release. It keeps store contract 8, adds no data
+migration, and Codex keeps trusting ACC's hooks across it. See
+[Upgrading](docs/UPGRADING.md#from-0160-to-0161).
+
+- **Live delivery into Antigravity works on Windows.** Antigravity runs the relay's start command
+  inside a job that ends every process in it when the command returns, so the relay printed its
+  ready line and then died. ACC now starts the relay outside that job. The session endpoint
+  travels on stdin and a private pipe, never on a command line or in a file (#461, thanks to
+  @schmiereck).
+- **The relay's start command no longer trusts a reused process id.** On every platform it asks
+  the registered relay before it answers "already running". In a shell whose sandbox refuses that
+  connection it says that it could not check, and starts nothing.
+
+| Candidate artifact | Value |
+|---|---|
+| Built from | `841ef85f776b7685801635fdc6cbfc987b7f597d` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 688,415 bytes, 403 files |
+| sha256 | `cbc673c07a3c36e76b4515e7dbb7fa126fff59064f907e392d4ddec04afba5ca` |
+
+The exact archive passed package verification, 25 managed-update checks and an upgrade from
+published 0.16.0 with real Claude Code, Codex, Kimi Code and Antigravity executables. A real
+Antigravity CLI session on macOS started its relay from the archive, was woken by a question and
+answered it. See [release evidence](docs/release-evidence/v0.16.1.md). This candidate is not
+published.
+
 ## Unreleased — the Antigravity relay on Windows outlives its start command
 
 - On Windows, Antigravity runs the relay's start command inside a job that ends every process

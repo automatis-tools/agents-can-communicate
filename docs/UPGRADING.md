@@ -1,5 +1,20 @@
 # Upgrading
 
+## From 0.16.0 to 0.16.1
+
+Update as usual with `acc update`, or let the automatic update run. Version 0.16.1 keeps store
+contract 8 and adds no data migration. Codex keeps trusting ACC's hooks: their plugin's files are
+unchanged, so this update asks nothing.
+
+Live delivery into Antigravity now works on Windows after the relay's start command returns. The
+relay used to end together with that command, and `acc doctor` then reported the session as
+unbound. In a conversation that is already open, run the start command again after the update
+(#461).
+
+On every platform, the start command now asks a registered relay before it answers that live
+delivery is already running. If the shell's sandbox does not allow that connection, the command
+says so and starts nothing. Run it again with approval to connect outside the sandbox.
+
 ## From 0.15.6 to 0.16.0
 
 Update as usual with `acc update`, or let the automatic update run. Version 0.16.0 keeps store
