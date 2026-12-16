@@ -52,7 +52,8 @@ async function authorizeMcpSession({ launch, target, clientPid, dataHome, timeou
   } else if (!timingSafeEqual(Buffer.from(record.credentialHash, "hex"),
     Buffer.from(wakeIdentity(launch.credential), "hex"))) return null;
   return { event: { sessionId: key.sessionId, cwd: record.cwd, wakeDir: record.wakeDir },
-    participantId: participantForSession(key), instance: file, workspaceId: record.workspaceId };
+    participantId: participantForSession(key), instance: file, workspaceId: record.workspaceId,
+    ...(stableVersion(record.clientVersion) ? { clientVersion: record.clientVersion } : {}) };
 }
 
 function isMcpSessionOwnerActive({ dataHome, instance, sessionId, clientPid }) {

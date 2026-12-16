@@ -15,15 +15,22 @@ const bin = name => path.join(import.meta.dirname, "..", "..", "bin", name);
 
 // Runs the installed extension against a Pi stand-in, with ACC's real hook and
 // MCP processes. Pi's own message queue is the `wakes` list.
-export async function openPi(t, { deliveryPolicy } = {}) {
+export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVersion = true } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
   const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
     path: process.env.PATH };
-  // ACC asks the installed Pi for its version, whatever this machine has.
+  // The installed Pi, whatever this machine has. Pi gives an extension its own
+  // package; a `pi --version` that misses ACC's limit answers nothing.
   const clients = path.join(root, "bin");
   await mkdir(clients);
-  await writeFile(path.join(clients, "pi"), "#!/bin/sh\necho 1.8.0\n", { mode: 0o755 });
-  await writeFile(path.join(clients, "pi.cmd"), "@echo 1.8.0\r\n");
+  await writeFile(path.join(clients, "pi"), slowVersion ? "#!/bin/sh\nexit 1\n" : "#!/bin/sh\necho 1.8.0\n",
+    { mode: 0o755 });
+  await writeFile(path.join(clients, "pi.cmd"), slowVersion ? "@exit /b 1\r\n" : "@echo 1.8.0\r\n");
+  const own = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent");
+  await mkdir(own, { recursive: true });
+  await writeFile(path.join(own, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent",
+    version: "1.8.0", type: "module", exports: "./index.js" }));
+  await writeFile(path.join(own, "index.js"), namesVersion ? 'export const VERSION = "1.8.0";\n' : "export {};\n");
   process.env.PATH = `${clients}${path.delimiter}${previous.path}`;
   process.env.PI_CODING_AGENT_DIR = root;
   process.env.ACC_NO_UPDATE_CHECK = "1";
@@ -73,7 +80,7 @@ export async function openPi(t, { deliveryPolicy } = {}) {
     child.stdin.end(JSON.stringify(payload));
   });
   const peer = (name, args) => call({ ACC_MCP_PARTICIPANT: "peer" }, name, args);
-  const own = (session, name, args) => call(session.mcp.env, name, args);
+  const ownCall = (session, name, args) => call(session.mcp.env, name, args);
   const status = async participant => (await peer("acc_status")).participants
     .filter(item => item.participantId === participant);
   const opened = [];
@@ -86,7 +93,7 @@ export async function openPi(t, { deliveryPolicy } = {}) {
     else process.env.ACC_NO_UPDATE_CHECK = previous.update;
     await removeFixture(root);
   });
-  return { extension, project, dataHome, peer, own, status, hook,
+  return { extension, project, dataHome, peer, own: ownCall, status, hook,
     load: async (...args) => { const session = await load(...args); opened.push(session); return session; } };
 }
 

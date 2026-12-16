@@ -237,7 +237,7 @@ async function claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionF
 }
 
 export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd, wakeDir,
-  sessionFile, reason, credential }) {
+  sessionFile, reason, credential, clientVersion }) {
   if (!path.isAbsolute(dataHome) || !TOKEN.test(credential) || !path.isAbsolute(wakeDir)
     || !path.isAbsolute(sessionFile) || !["startup", "reload", "new", "resume", "fork"].includes(reason)) {
     throw new Error("invalid Pi owner registration");
@@ -251,7 +251,8 @@ export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd,
   const dir = sessionOwnersRoot(dataHome);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
   return writePrivateEndpoint(path.join(dir, file), { version: 1, sessionId, pid, cwd, workspaceId, wakeDir,
-    credentialHash: wakeIdentity(credential) });
+    credentialHash: wakeIdentity(credential),
+    ...(typeof clientVersion === "string" ? { clientVersion } : {}) });
 }
 
 export async function readSessionOwner(dataHome, file, timeoutMs) {

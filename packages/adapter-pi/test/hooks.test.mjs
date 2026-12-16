@@ -81,7 +81,7 @@ test("Pi's context names only tools that Pi has", () => {
 });
 
 test("a session whose first version probe failed gets its version later, once", async t => {
-  const { project, dataHome, load, peer } = await openPi(t);
+  const { project, dataHome, load, peer } = await openPi(t, { namesVersion: false });
   const session = await load("pi-hook-version-session", "startup", { hooks: false });
   const launch = JSON.parse(session.mcp.env.ACC_PI_LAUNCH);
   const adapters = { pi: createPiAdapter() };

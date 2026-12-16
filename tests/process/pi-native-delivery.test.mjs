@@ -44,3 +44,12 @@ test("a note waits for the next turn, and a closed session keeps a question in i
   assert.equal(late.delivery[0].outcome, "queued");
   assert.deepEqual(session.wakes, []);
 });
+
+test("a Pi that is slow to print its version is still woken before its first prompt", async t => {
+  const place = await openPi(t, { deliveryPolicy: "actionable", slowVersion: true });
+  const session = await place.load("slow-session-000001");
+  await ready(place, session);
+  const { delivery } = await ask(place, session, "early");
+  assert.equal(delivery[0].outcome, "woken");
+  assert.equal(session.wakes.length, 1);
+});

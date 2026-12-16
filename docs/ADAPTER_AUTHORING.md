@@ -48,7 +48,8 @@ proves them. Return `{ instance, clientPid, ... }` for a payload that carries th
 own launch, and `null` for any other payload. A hook without a proof adds nothing and blocks
 nothing. ACC registers the session with the same proof that `authorizeMcpSession()` checks, so
 the adapter needs that method and `participantForSession()` too. A launch that another launch
-replaced can no longer change the session.
+replaced can no longer change the session. `authorizeMcpSession()` can also return the version of
+the running client as `clientVersion`. ACC then does not start the client to ask for it.
 
 `ownerArguments: false` leaves the CLI owner arguments out of a turn's context. Set it only when
 the client's own ACC tools already act as the session. `contextReads` then replaces the CLI
