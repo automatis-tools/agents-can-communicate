@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { serviceAfterHook } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 // Installed runner and real filesystem locks; controlled probes expose ordering.
 async function fixture(t) {
@@ -152,6 +153,8 @@ test("missing owners recover while stale generations and heartbeats cannot alloc
 });
 
 test("a replacement turn retains its client PID and performs one native handshake", async t => {
+  // How many handshakes run, not how long one may take (750 ms).
+  slowClock(t);
   const f = await fixture(t);
   const platform = `${process.platform}-${process.arch}`;
   const calls = [];

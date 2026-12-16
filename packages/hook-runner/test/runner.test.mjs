@@ -11,6 +11,7 @@ import { canonicalTarget, covers, resourceFor, runHook as runHookOnBudget }
   from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 // Kept cohesive above 300 lines because these tests share one real hook/store
 // harness and jointly prove its fail-open lifecycle, guard, and turn-delivery
@@ -610,6 +611,8 @@ test("an exported live policy alone no longer binds a session", async t => {
 });
 
 test("a native adapter binds at start and retries on a later turn under a live policy", async t => {
+  // Not about the handshake's own limit, 750 ms, which no hook budget extends.
+  slowClock(t);
   const place = await workspace(t);
   const handshakes = [];
   const native = nativeHookAdapter(input => { handshakes.push(input.event.kind); });
@@ -655,6 +658,7 @@ test("a native adapter binds at start and retries on a later turn under a live p
 });
 
 test("recorded off retires an existing binding despite a stale live environment", async t => {
+  slowClock(t);
   const place = await workspace(t);
   const handshakes = [];
   const native = nativeHookAdapter(input => { handshakes.push(input.event.kind); },
@@ -851,9 +855,9 @@ test("an uncertified client drops an optional count before an exact inbox recove
 test("SessionEnd retires core binding before adapter endpoint cleanup", async t => {
   // This case checks retirement order, not wall-clock I/O speed under the full
   // suite. Deadline behavior is exercised by the focused retirement fixtures.
-  // Retirement measures its 200 ms budget with Date.now(), so the clock is held
-  // too: a slow runner once spent it before cleanup and cleaned nothing.
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  // Retirement has 200 ms, and the store lock it takes measures them as well: a
+  // slow runner once spent them before cleanup and cleaned nothing.
+  slowClock(t, { times: 200 });
   const place = await workspace(t);
   const cleaned = [];
   let service;

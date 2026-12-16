@@ -14,6 +14,7 @@ import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 const SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5Q9";
 const META_SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5QA";
@@ -26,6 +27,9 @@ const envelope = data => JSON.stringify({ code: 0, msg: "success", data, request
 
 async function place(t) {
   waitForWorkers(t);
+  // Neither case is about a limit of the handshake (750 ms), the store lock or
+  // the offer. The HTTP client keeps its limit inside Node, so it is passed below.
+  slowClock(t);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-kimi-native-")));
   const home = path.join(root, "kimi"), dataHome = path.join(root, "data"), project = path.join(root, "project");
   await mkdir(path.join(home, "server", "instances"), { recursive: true });
@@ -77,7 +81,10 @@ async function place(t) {
     clientDisplayName: "Kimi Code Web" }), { mode: 0o600 });
   await recordInstall({ dataHome, adapterId: "kimi", version: "2.4.0", artifacts: [],
     deliveryPolicy: "actionable" });
-  const kimi = createKimiAdapter();
+  const installed = createKimiAdapter();
+  const patient = call => input => call({ ...input, timeoutMs: 30_000 });
+  const kimi = { ...installed, bindNativeSession: patient(installed.bindNativeSession),
+    offerMessage: patient(installed.offerMessage) };
   const table = new Map([[process.pid, { ppid: PID, comm: "node" }],
     [PID, { ppid: 1, comm: "kimi-code" }]]);
   const hook = (hookEventName, extra = {}) => runHook({ adapterId: "kimi", adapters: { kimi },

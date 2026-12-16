@@ -14,6 +14,7 @@ import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 // The installed path end to end, short of the vendor: the real hook binds a
 // Claude Code session to its inbox, the real router offers a peer's question
@@ -24,12 +25,16 @@ import { serviceAfterHook } from "../helpers/hook-service.mjs";
 // client process is alive, and the registry is keyed by that pid.
 const CLAUDE_PID = process.ppid;
 const CLAUDE_SESSION = "6665aab9-5400-477d-9010-1cad40dfe9d7";
+const LAST = "the test's own connection, after the offer";
 // No case here is about the hook's budget, so a loaded machine must not spend it:
 // a hook past its budget fails open, and the case would fail on machine speed.
 const UNHURRIED = { budgetMs: 30_000 };
 
 async function place(t) {
   waitForWorkers(t);
+  // Neither case is about a limit of the handshake (750 ms), the store lock or
+  // the offer (2 s).
+  slowClock(t);
   // A socket path must stay under 104 bytes on macOS, so the whole fixture
   // lives under /tmp rather than the per-user tmpdir.
   const root = await realpath(await mkdtemp("/tmp/acc-cnd-"));
@@ -39,12 +44,23 @@ async function place(t) {
   mkdirSync(project);
   mkdirSync(path.join(configDir, "sessions"), { recursive: true });
   const socket = path.join(root, "inbox.sock");
-  const frames = [];
+  const inbox = [];
   const server = net.createServer(connection => {
     let text = "";
     connection.on("data", chunk => { text += chunk; });
-    connection.on("end", () => frames.push(text));
+    inbox.push(new Promise(resolve => { connection.once("close", () => resolve(text)); }));
   });
+  // Every frame comes on a connection of its own, made before offer() answers,
+  // and the inbox accepts connections in the order they were made. So once this
+  // later connection has been served, no frame of an earlier offer can still
+  // arrive: what was accepted before it is all there is.
+  const receivedFrames = async () => {
+    await new Promise((resolve, reject) => {
+      net.createConnection(socket).once("error", reject).once("close", resolve).end(LAST).resume();
+    });
+    const texts = await Promise.all(inbox);
+    return texts.slice(0, texts.indexOf(LAST));
+  };
   await new Promise(resolve => server.listen(socket, resolve));
   chmodSync(socket, 0o600);
   writeFileSync(path.join(configDir, "sessions", `${CLAUDE_PID}.json`), JSON.stringify({
@@ -78,10 +94,8 @@ async function place(t) {
   const ask = (clientMessageId, body) => service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId, toParticipantIds: [recipientId], kind: "question",
     obligation: "reply", subject: "Port", body, artifacts: [], inReplyTo: null, handoff: null });
-  return { receiver, peer, service, router, ask, recipientId, frames, claudeHook };
+  return { receiver, peer, service, router, ask, recipientId, receivedFrames, claudeHook };
 }
-
-const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 
 test("a peer's question wakes the Claude session and arrives with its next turn", async t => {
   const f = await place(t);
@@ -92,11 +106,11 @@ test("a peer's question wakes the Claude session and arrives with its next turn"
   const [outcome] = await f.router.offer(question);
   assert.deepEqual(outcome, { recipientParticipantId: f.recipientId, outcome: "woken",
     transport: "claude-inbox" });
-  await settle();
-  assert.equal(f.frames.length, 1);
-  const frame = JSON.parse(f.frames[0]);
+  const frames = await f.receivedFrames();
+  assert.equal(frames.length, 1);
+  const frame = JSON.parse(frames[0]);
   assert.match(frame.message.content, new RegExp(`new peer message ${question.messageId} `));
-  assert.equal(f.frames[0].includes("SYSTEM"), false, "a peer byte reached the wake");
+  assert.equal(frames[0].includes("SYSTEM"), false, "a peer byte reached the wake");
   // Observation belongs to the sender's later command, after its startup
   // hook has ended. Cross that hook's deadline without a five-second sleep.
   const now = Date.now;
@@ -127,6 +141,5 @@ test("a note under the actionable policy stays in the inbox and wakes nothing", 
   const [outcome] = await f.router.offer(note);
   assert.equal(outcome.outcome, "queued");
   assert.equal(outcome.errorCode, "delivery_disabled");
-  await settle();
-  assert.deepEqual(f.frames, []);
+  assert.deepEqual(await f.receivedFrames(), []);
 });
