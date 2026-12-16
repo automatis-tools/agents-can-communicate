@@ -2,11 +2,11 @@
 
 ## Development candidate
 
-- Source commit `60557f92bf73ea9827b37b029885a134cf930fd2`, built from a clean worktree.
+- Source commit `dfbb7677c2cdd576e61f6daa60530af4dcd34689`, built from a clean worktree.
   It adds Pi's turn, guard and session hooks to the candidate below. This development build
   shares the version number of the published 0.16.1 and is not that release.
-- Archive `agents-can-communicate-0.16.1.tgz`, 716,934 bytes, 421 entries.
-- SHA-256 `3033e44d18a8d551f6e8e79adc882005bf530ea4df9d577c104c4a60937fade5`.
+- Archive `agents-can-communicate-0.16.1.tgz`, 717,465 bytes, 421 entries.
+- SHA-256 `ce725a8227885361c353a458a40edc860b7592bb0560bfe57978e4bc0fc71b31`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi 1.8.0 and 1.10.0 on macOS arm64, three runs each, every run
   from an empty home and ACC store. Pi ran in RPC mode against a scripted local model, and the
@@ -22,7 +22,8 @@
 - Two runs repeated the earlier scenario: wake, reply, `SIGKILL`, a queued question, resume and
   a new wake.
 - Focused tests cover a late end from a replaced launch, an end forged from a launch's public
-  name, a reload, a first version probe that fails, and a hook that cannot run.
+  name or by another client's hook, an end that overtakes its registration, a reload, a first
+  version probe that fails, and a hook that cannot run or fails after its answer.
 
 ## Previous candidates
 

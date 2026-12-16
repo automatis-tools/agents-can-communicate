@@ -14,12 +14,14 @@
   (#467).
 - `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
   ask peers with a write guard to refuse a change.
+- On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
+  checkout no longer runs in its place.
 
 | Development artifact | Value |
 |---|---|
-| Built from | `60557f92bf73ea9827b37b029885a134cf930fd2` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 716,934 bytes, 421 files |
-| sha256 | `3033e44d18a8d551f6e8e79adc882005bf530ea4df9d577c104c4a60937fade5` |
+| Built from | `dfbb7677c2cdd576e61f6daa60530af4dcd34689` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 717,465 bytes, 421 files |
+| sha256 | `ce725a8227885361c353a458a40edc860b7592bb0560bfe57978e4bc0fc71b31` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/pi-native-delivery.md) for the
