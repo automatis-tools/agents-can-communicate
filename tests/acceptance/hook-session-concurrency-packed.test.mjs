@@ -2,19 +2,23 @@ import assert from "node:assert/strict";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { UNHURRIED } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
+import { nobodyQueued, queuedForSession } from "../helpers/session-lock.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 // Installed hook processes and filesystem state, not model/capability evidence.
-// The in-process cases additionally control a slow client-version probe.
+// The in-process cases additionally control a slow client-version probe, and run on a
+// clock on which a loaded machine cannot run out the 2.5 s a lock is waited for.
 test("installed lifecycle hooks keep one ACC owner per native session", async t => {
+  const clock = slowClock(t);
   const packed = await createPackedAcc(t);
   const load = (name, file = "index.mjs") => import(pathToFileURL(path.join(packed.installed,
     "node_modules", "@agents-can-communicate", name, "src", file)).href);
   const { runHook } = await load("hook-runner", "runner.mjs");
+  const { withSessionLifecycle } = await load("hook-runner", "session-lifecycle.mjs");
   const { loadSessionBinding } = await load("adapter-sdk");
   const adapter = { id: "fixture", normalizeHook: payload => payload,
     capabilities: {}, client: { command: "fixture", versionArgs: ["--version"] } };
@@ -22,12 +26,25 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     adapters: { [adapter.id]: adapter }, dataHome: packed.dataHome, env: packed.env,
     payload: { kind: "sessionStart", sessionId, cwd: packed.project },
     readProcessTable: async () => new Map(),
-    probeClientVersion: async () => { await delay(100); return null; },
+    probeClientVersion: async () => null,
     // Only the case that passes its own budget is about it.
     ...UNHURRIED, ...extra });
 
+  // The first of these starts to get to its probe stays there until the others wait.
+  const startTogether = count => {
+    let probes = 0, second;
+    const passed = new Promise(resolve => { second = resolve; });
+    return Promise.all(Array.from({ length: count }, () => start("same-native", {
+      probeClientVersion: async () => {
+        probes += 1;
+        if (probes > 1) second();
+        else await queuedForSession(packed.dataHome, "same-native", { waiters: count - 1, passed });
+        return null;
+      } })));
+  };
+
   await t.test("concurrent first starts and reattachments share a usable binding", async () => {
-    const starts = await Promise.all(Array.from({ length: 3 }, () => start("same-native")));
+    const starts = await startTogether(3);
     for (const result of starts) assert.equal(result.failed, undefined, result.reason);
     assert.equal(new Set(starts.map(r => r.accSessionId)).size, 1);
     assert.equal(new Set(starts.map(r => r.generation)).size, 1);
@@ -40,7 +57,7 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     assert.equal(binding.generation, original.generation);
     await packed.acc(["heartbeat", "--session", binding.accSessionId,
       "--generation", binding.generation]);
-    const resumed = await Promise.all([start("same-native"), start("same-native")]);
+    const resumed = await startTogether(2);
     for (const result of resumed) {
       assert.equal(result.failed, undefined, result.reason);
       assert.equal(result.accSessionId, binding.accSessionId);
@@ -73,8 +90,9 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     await reached;
     const ending = start("ending-native", { payload: { kind: "sessionEnd",
       sessionId: "ending-native", cwd: packed.project } });
-    // Let an unlocked end finish its no-op while the first start is still paused.
-    try { await Promise.race([ending, delay(100)]); } finally { release(); }
+    // An unlocked end would finish its no-op while the first start is still paused.
+    try { await queuedForSession(packed.dataHome, "ending-native", { passed: ending }); }
+    finally { release(); }
     const [opened, ended] = await Promise.all([starting, ending]);
     assert.equal(ended.failed, undefined, ended.reason);
     assert.equal(await loadSessionBinding({ runtimeDir: opened.service.store.root,
@@ -93,12 +111,18 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     await reached;
     let expired;
     try {
-      expired = await start("deadline-native", { budgetMs: 30,
+      // Shorter than the 2.5 s the lock itself is waited for.
+      const waiting = start("deadline-native", { budgetMs: 1_000,
         probeClientVersion: async () => { expiredProbes += 1; return null; } });
+      await queuedForSession(packed.dataHome, "deadline-native", { passed: waiting });
+      await clock.advance(1_000);
+      expired = await waiting;
     } finally { release(); }
     const original = await starting;
     assert.equal(expired.exitCode, 0);
-    assert.equal(expired.failed === true || expired.timedOut === true, true);
+    assert.equal(expired.timedOut, true);
+    assert.equal(expired.phase, "waiting for the session lock");
+    await nobodyQueued(packed.dataHome, "deadline-native");
     const retry = await start("deadline-native");
     assert.equal(retry.failed, undefined, retry.reason);
     assert.equal(retry.accSessionId, original.accSessionId);
@@ -135,8 +159,18 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
   await t.test("separate executable starts leave one session and detach it cleanly", async () => {
     const payload = { hook_event_name: "SessionStart", session_id: "native-process",
       cwd: packed.project, source: "startup" };
-    await Promise.all(Array.from({ length: 4 }, () => packed.hook("claude_code", payload,
-      { ACC_PARTICIPANT: "process-writer" })));
+    const workspaces = path.join(packed.dataHome, "acc", "workspaces");
+    const [workspace] = await readdir(workspaces);
+    let starts;
+    // Held here until all four wait for it: otherwise each could start after the last.
+    await withSessionLifecycle({ root: path.join(workspaces, workspace), sessionId: "native-process",
+      clock: { now: () => new Date().toISOString() } }, async () => {
+      starts = Array.from({ length: 4 }, () => packed.hook("claude_code", payload,
+        { ACC_PARTICIPANT: "process-writer" }));
+      await queuedForSession(packed.dataHome, "native-process",
+        { waiters: starts.length, passed: Promise.race(starts) });
+    });
+    await Promise.all(starts);
     const rows = (await packed.acc(["status"])).participants
       .filter(p => p.participantId === "process-writer");
     assert.equal(rows.length, 1);
