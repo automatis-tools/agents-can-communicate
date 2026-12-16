@@ -92,6 +92,27 @@ for (const [kind, leave] of [
   });
 }
 
+test("two launches of one saved file can enroll it at the same time", async t => {
+  const { dataHome, identity, publish, sessionId, workspaceId } = await fixture(t);
+  const inbox = path.join(dataHome, "acc", "workspaces", workspaceId, "state", "participant", `pi-${sessionId}.json`);
+  // The other launch enrolls and opens the inbox right after this one found no identity.
+  const look = fs.lstat;
+  let raced = false;
+  const lstat = t.mock.method(fs, "lstat", async (file, ...rest) => {
+    if (raced || file !== identity) return look(file, ...rest);
+    raced = true;
+    await assert.rejects(look(file, ...rest), { code: "ENOENT" });
+    await publish("saved.jsonl", "resume");
+    await mkdir(path.dirname(inbox), { recursive: true });
+    await writeFile(inbox, "{}");
+    return look(`${file}.absent`);
+  });
+  syncBuiltinESMExports();
+  try { await (await publish("saved.jsonl", "resume"))(); }
+  finally { lstat.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(raced, true);
+});
+
 test("each workspace keeps its own identity for one Pi session ID", async t => {
   const { dataHome, publish, sessionId, workspaceOf } = await fixture(t);
   const elsewhere = path.join(dataHome, "other-project");

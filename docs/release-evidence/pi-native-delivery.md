@@ -22,8 +22,9 @@
   - an inbox that exists before the enrollment, and one restored with its binding in another
     workspace, which stay closed;
   - one session ID enrolled in two workspaces, a copied session file that tries the second
-    workspace first, and a checkout that declares another workspace
-    after its launch was authorized;
+    workspace first, and a checkout that declares another workspace after its launch was
+    authorized;
+  - two launches that enroll one saved file at the same time;
   - a finish retry while a successor is stopped before its session opens, and after a clock
     rollback;
   - recovery that stops at the registration deadline;

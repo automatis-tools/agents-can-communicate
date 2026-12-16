@@ -10,6 +10,7 @@ import { createCoordinationService } from "@agents-can-communicate/core";
 import { recordInstall } from "@agents-can-communicate/installer";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
+import { retireNativeOwner } from "../src/session-lifecycle.mjs";
 import { ownedSession, participantFor, registerDiscoveredSessions, registerNativeSession, runHook }
   from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
@@ -358,6 +359,30 @@ test("a session promoted to durable storage during recovery is still found", asy
   await assert.rejects(ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
     participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() - 1 }),
   /deadline|budget/, "recovery stops at the registration deadline");
+});
+
+test("recovery picks the same session in whatever order the store lists them", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-owned-")));
+  t.after(() => removeFixture(root));
+  const lifecycle = { root, sessionId: "native:hosted:thread-1" };
+  await retireNativeOwner({ ...lifecycle, instance: "retired" });
+  const session = (sessionId, ownerToken, state, startedAt) => ({ sessionId, generation: `generation_${sessionId}`,
+    harness: "hosted", participantId: "pi_thread-1", state, startedAt, pid: 42, extensions: { ownerToken } });
+  const pick = async sessions => (await ownedSession({ store: { stateRecord: async () => ({}),
+    ephemeral: { get: async () => null, list: async () => [] }, snapshot: async () => ({ sessions }) },
+  workspaceId: "workspace_1", adapterId: "hosted", participantId: "pi_thread-1", lifecycle,
+  deadline: Date.now() + 5_000 })).accSessionId;
+  for (const [expected, other] of [
+    [session("current", "current", "closed", "2026-10-01T00:00:00.000Z"),
+      session("past", "retired", "open", "2026-10-03T00:00:00.000Z")],
+    [session("running", "current", "open", "2026-10-01T00:00:00.000Z"),
+      session("finished", "other", "closed", "2026-10-03T00:00:00.000Z")],
+    [session("later", "current", "open", "2026-10-03T00:00:00.000Z"),
+      session("earlier", "other", "open", "2026-10-01T00:00:00.000Z")],
+  ]) {
+    assert.equal(await pick([expected, other]), expected.sessionId);
+    assert.equal(await pick([other, expected]), expected.sessionId);
+  }
 });
 
 test("the caller's own participant name never names the chat", async t => {

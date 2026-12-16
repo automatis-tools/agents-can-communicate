@@ -226,7 +226,9 @@ async function holdIdentity(file, identity, reason) {
 async function claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionFile, reason }) {
   const enrolled = identityFile(dataHome, [sessionId, workspaceId]);
   await mkdir(path.join(dataHome, "acc"), { recursive: true, mode: 0o700 });
-  if (!await exists(enrolled) && await hasLocalInbox({ dataHome, sessionId, workspaceId })) return false;
+  // A launch publishes its identity before it opens the inbox, so looking in the
+  // opposite order never takes an inbox of this same file for an unowned one.
+  if (await hasLocalInbox({ dataHome, sessionId, workspaceId }) && !await exists(enrolled)) return false;
   return await holdIdentity(identityFile(dataHome, [sessionId]), { sessionId, sessionFile }, reason)
     && await holdIdentity(enrolled, { sessionId, workspaceId, sessionFile }, reason);
 }

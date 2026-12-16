@@ -1017,15 +1017,19 @@ export async function ownedSession({ store, workspaceId, adapterId, participantI
   const { sessions } = await store.snapshot(workspaceId, { kinds: ["session"] });
   const isRetired = await retiredNativeOwners(lifecycle);
   assertHookBudget(deadline);
-  const owned = [...sessions, ...ephemeral].filter(item => item.harness === adapterId
-    && item.participantId === participantId && item.extensions?.ownerToken !== undefined);
   // A launch is retired before its successor opens, so the one not retired is
   // current whatever the clock says. Time only orders what that leaves equal.
-  const latest = owned.sort((a, b) =>
-    Number(isRetired(a.extensions.ownerToken)) - Number(isRetired(b.extensions.ownerToken))
-    || Number(b.state === "open") - Number(a.state === "open")
-    || Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
-  return latest === undefined ? null : { accSessionId: latest.sessionId, generation: latest.generation,
+  let latest = null;
+  let best = null;
+  for (const item of [...sessions, ...ephemeral]) {
+    if (item.harness !== adapterId || item.participantId !== participantId
+      || item.extensions?.ownerToken === undefined) continue;
+    const rank = [Number(!isRetired(item.extensions.ownerToken)), Number(item.state === "open"),
+      Date.parse(item.startedAt)];
+    const differs = best === null ? 0 : rank.findIndex((value, index) => value !== best[index]);
+    if (best === null || differs !== -1 && rank[differs] > best[differs]) { latest = item; best = rank; }
+  }
+  return latest === null ? null : { accSessionId: latest.sessionId, generation: latest.generation,
     clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };
 }
 

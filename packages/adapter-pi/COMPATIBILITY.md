@@ -28,5 +28,6 @@ fallback, not a native Codex-to-Pi wake or a run of the packed candidate.
 
 - Native delivery is experimental and applies only to Pi sessions that load the ACC extension.
 - Offline sessions keep messages in the durable ACC inbox.
+- The first enrollment of a session ID is trusted as it comes. A local process of the same user that knows the ID of a session ACC has never seen can enroll another file with it first. The original session then gets a separate inbox without live delivery, and no existing inbox becomes readable. Same-user local processes are outside ACC's trust boundary, and a session started with the extension enrolls at once.
 - `delivery.replyRoute` is false; replies are ordinary ACC messages.
 - This capture does not establish delivery latency, remote-machine transport, or support for Pi versions below 1.8.0.
