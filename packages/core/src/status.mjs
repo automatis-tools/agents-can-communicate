@@ -60,6 +60,18 @@ export function createGuardStateService(ports) {
   };
 }
 
+/** The sessions still present and where each was opened, without the rest of a status. */
+export function createPresentSessionsService({ store, clock, pidIsAlive }) {
+  return async function presentSessions(input = {}) {
+    const workspaceId = input.workspaceId ?? store.workspaceId;
+    const now = clock.now();
+    const snapshot = await store.snapshot(workspaceId, { kinds: ["workspace", "session"] });
+    const sessions = snapshot.workspace !== null ? snapshot.sessions : await store.ephemeral.list("session");
+    return sessions.filter(session => classifySessionPresence(session, now, pidIsAlive) !== "offline")
+      .map(session => ({ sessionId: session.sessionId, checkoutRoot: session.checkoutRoot ?? null }));
+  };
+}
+
 export function createStatusService(ports, sessions, deliveryBindings) {
   const { store, clock, pidIsAlive } = ports;
 

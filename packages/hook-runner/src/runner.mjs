@@ -12,8 +12,8 @@ import { loadOwnership, readInstalledLivePolicyState }
   from "@agents-can-communicate/installer/hook-support";
 import { AccError, createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
-import { clearPin, createGitProbe, resolveHookWorkspace, platformDataHome, runtimePaths,
-  writePin as writeRuntimePin }
+import { clearPin, createGitProbe, readLandingEnabled, resolveHookWorkspace, platformDataHome,
+  runtimePaths, writePin as writeRuntimePin }
   from "@agents-can-communicate/cli/hook-support";
 
 import { isClientProcess, resolveClient } from "./client-pid.mjs";
@@ -21,6 +21,7 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
   from "./client-version.mjs";
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
+import { landTurn, noteLandingStart } from "./landing.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
 import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
@@ -504,6 +505,21 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
   return sessionId;
 }
 
+/**
+ * The end of a turn in a workspace where a person turned landing on: hold the
+ * turn while this session still has to commit or merge (landing.mjs). A client
+ * without `holdTurnOutcome` is never held; its commits still land for others.
+ */
+async function landAtTurnEnd({ binding, context, adapter, event, deadline }) {
+  if (event.permissionMode === "plan") return {};
+  const present = await context.service.presentSessions({ workspaceId: context.descriptor.id });
+  const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
+    deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd,
+    openSessions: present.filter(item => item.sessionId !== binding.accSessionId),
+    canHold: typeof adapter.holdTurnOutcome === "function" });
+  return reason === null ? {} : adapter.holdTurnOutcome({ reason });
+}
+
 const HANDLERS = {
   // `knownClientPid` and `pins: false` are registration's (#167): it runs in
   // a peer's process, so the client's pid is handed over rather than found in
@@ -779,10 +795,13 @@ const HANDLERS = {
    */
   async turnEnd(input) {
     const { binding, context, adapter, payload } = input;
-    if (typeof adapter.continueTurnOutcome !== "function" || binding === null) return {};
+    if (binding === null) return {};
+    const landing = await readLandingEnabled(context.paths.root);
+    if (typeof adapter.continueTurnOutcome !== "function" && !landing) return {};
     const current = await context.service.locateSession(binding.accSessionId);
     if (current === null || current.record.state !== "open"
       || current.record.generation !== binding.generation) return {};
+    if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input);
     // A repeat is a body the model may already have. It rides on the next
     // turn that happens anyway and never buys a model call of its own. Clients
     // that charge for continuation decide from the recorded recipient opt-in.
@@ -792,7 +811,8 @@ const HANDLERS = {
       render: (text, { messageIds = [] } = {}) => adapter.continueTurnOutcome({ reason: text,
         messageIds, payload, livePolicy,
         clientVersion: binding.clientVersion, platform: binding.platform }) });
-    return (turn.offerInputs ?? []).length === 0 ? {} : turn;
+    if ((turn.offerInputs ?? []).length > 0) return turn;
+    return landing ? landAtTurnEnd(input) : {};
   },
 
   async beforeTool({ binding, context, event, adapter }) {
@@ -962,6 +982,16 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
           prior: binding } : {}),
         binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
+      if (["sessionStart", "beforeTurn"].includes(event.kind)
+        && await readLandingEnabled(context.paths.root)) {
+        mark("noting where the session started");
+        const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
+        // Landing is an aid; a prompt never waits on its failure or fails with it.
+        if (owner !== null) {
+          await noteLandingStart({ root: context.paths.root, clock: runtime.clock, deadlineAt: deadline,
+            sessionId: owner.accSessionId, cwd: event.cwd }).catch(() => {});
+        }
+      }
       return appendToolOwner(appendStartOwner(result, { event, context, adapter }),
         { event, binding, context, adapter });
     };

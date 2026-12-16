@@ -131,6 +131,14 @@ export function denyOutcome(reason) {
   return { stdout: "", stderr: reason, exitCode: 2 };
 }
 
+/**
+ * Keep a turn open at its end: a Stop hook that answers `block` hands its reason
+ * to the model, which goes on working. Used only for landing.
+ */
+export function holdTurnOutcome({ reason }) {
+  return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, stderr: "", exitCode: 0 };
+}
+
 export function allowOutcome() {
   return { stdout: "", stderr: "", exitCode: 0 };
 }

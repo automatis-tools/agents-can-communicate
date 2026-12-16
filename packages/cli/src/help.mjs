@@ -17,7 +17,7 @@ import { needsOwner } from "./session-owner.mjs";
  * protocol's enum choices before a caller has to attempt a mutation.
  */
 const GROUPS = Object.freeze([
-  ["Set up", ["install", "uninstall", "doctor", "config", "prune"]],
+  ["Set up", ["install", "uninstall", "doctor", "config", "landing", "prune"]],
   ["In a session", ["status", "sync", "work", "claim", "release", "inbox", "reply",
     "ack", "message", "request", "withdraw", "finish"]],
   ["Session lifecycle", ["attach", "heartbeat", "detach"]],
@@ -29,6 +29,7 @@ const SUMMARY = Object.freeze({
   uninstall: "remove what acc wrote, keep what you edited",
   doctor: "clients, versions, install health, and what to run next",
   config: "write or check acc.workspace.json (init | validate)",
+  landing: "make sessions here finish with branches that merge (on | off | status)",
   status: "who else is here, what they hold, how protected this workspace is",
   prune: "report what this workspace no longer needs; --apply to reclaim it",
   sync: "events since a cursor, or bounded message history",
@@ -77,6 +78,9 @@ const CHOICES = Object.freeze({
 });
 
 const NOTES = Object.freeze({
+  landing: ["Off by default, and a person's choice: an agent does not turn it on for itself.",
+    "With it on, a session that ends a turn is asked to commit while a peer works in another worktree of the repository, and to merge a commit a peer landed when both changed the same file.",
+    "ACC itself never commits, merges or pushes. Claude Code and Codex turns can be held; commits from other clients still land."],
   doctor: ["--repair completes recoverable writes without changing the store contract.",
     "--migrate-store moves a contract 6 or 7 store to contract 8 after old clients and unmanaged store users stop, as ACC does itself after an update; it cannot be combined with --repair."],
   install: ["Without --delivery, every client that can receive live delivery gets the actionable policy; an off you chose stays.",

@@ -9,7 +9,7 @@ import { createCodexDiscovery } from "./native-discovery.mjs";
 export { sameMaintenanceIdentity } from "./maintenance.mjs";
 
 import { CODEX_QUEUE_MINIMUM, PROTOCOL_CONTRACT } from "./app-server-client.mjs";
-import { allowOutcome, denyOutcome, failOpenNotice, injectOutcome, normalizeCodexHook }
+import { allowOutcome, denyOutcome, failOpenNotice, holdTurnOutcome, injectOutcome, normalizeCodexHook }
   from "./hooks.mjs";
 import { planCodexInstall, detectCodex, installCodexPlugin, preflightCodexUninstall,
   refreshCodexSenderPermissions, uninstallCodexPlugin } from "./install.mjs";
@@ -124,6 +124,7 @@ export function createCodexAdapter({ discovery = createCodexDiscovery() } = {}) 
     },
 
     denyOutcome,
+    holdTurnOutcome,
     allowOutcome,
     injectOutcome,
     failOpenNotice,

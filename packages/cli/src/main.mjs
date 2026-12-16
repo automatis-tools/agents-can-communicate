@@ -425,6 +425,8 @@ const HANDLERS = Object.freeze({
     return { data: result, text };
   },
 
+  landing: async input => (await import("./landing-command.mjs")).runLandingCommand(input),
+
   doctor: async input => input.options.migrateStore
     ? (await import("./store-migration-command.mjs")).runStoreMigration(input)
     : (await import("./doctor-command.mjs")).runDoctor(input),
