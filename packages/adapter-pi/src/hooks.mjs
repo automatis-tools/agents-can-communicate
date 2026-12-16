@@ -71,5 +71,6 @@ export const injectOutcome = context => context === "" ? { stdout: "", stderr: "
   : answer({ context });
 
 // Pi reaches ACC through its own tools, which already act as this session.
-export const READS = Object.freeze({ inbox: "`acc_inbox`", status: "`acc_status`",
-  message: id => `\`acc_inbox\` with messageId \`${id}\`` });
+export const contextReads = Object.freeze({ inbox: "`acc_inbox`", status: "`acc_status`",
+  message: id => `\`acc_inbox\` with messageId \`${id}\``,
+  history: id => `\`acc_sync\` with scope \`history\` and messageId \`${id}\`` });

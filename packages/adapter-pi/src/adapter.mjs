@@ -8,7 +8,7 @@ import { defaultRunner, defineAdapter, projectContext, projectContextResult, res
 import certification from "../certification.json" with { type: "json" };
 import { endpointName, findEndpointFiles, loopback, probeWake, readPrivateEndpoints, readSessionOwner,
   readSmallJson, SESSION_ID, sessionOwnerStillRegistered, wakeIdentity } from "./endpoint-store.mjs";
-import { denyOutcome, injectOutcome, launchOfHook, normalizePiHook, READS } from "./hooks.mjs";
+import { contextReads, denyOutcome, injectOutcome, launchOfHook, normalizePiHook } from "./hooks.mjs";
 
 const CONTRACT = "pi-loopback-wake-v1";
 const TRANSPORT = "pi-loopback";
@@ -259,6 +259,7 @@ export function createPiAdapter() {
     participantForSession,
     launchOfHook,
     ownerArguments: false,
+    contextReads,
     authorizeMcpSession,
     isMcpSessionOwnerActive,
     startSession: async () => ({ ok: true, changes: [], diagnostics: [] }),
@@ -284,7 +285,7 @@ export function createPiAdapter() {
     normalizeHook: normalizePiHook,
     denyOutcome,
     injectOutcome,
-    renderContext: (sync, options) => projectContext(sync, { ...options, reads: READS }),
-    renderContextResult: (sync, options) => projectContextResult(sync, { ...options, reads: READS }),
+    renderContext: (sync, options) => projectContext(sync, { ...options, reads: contextReads }),
+    renderContextResult: (sync, options) => projectContextResult(sync, { ...options, reads: contextReads }),
   });
 }

@@ -15,7 +15,7 @@ export { assertRunner, bakeSkillCommand, defaultAntigravityRelay, defaultCli, is
   from "./hook-shim.mjs";
 export { BEGIN, END, removeTomlBlock, renderBlock, stripBlock, tomlString, writeTomlBlock }
   from "./toml-block.mjs";
-export { projectContext, projectContextResult } from "./context-projector.mjs";
+export { CLI_READS, projectContext, projectContextResult } from "./context-projector.mjs";
 export { decisionBody, decisionLines } from "./decision-text.mjs";
 export { oneLine } from "./one-line.mjs";
 export { PEER_BODY_FENCE, escapePeerText } from "./peer-text.mjs";

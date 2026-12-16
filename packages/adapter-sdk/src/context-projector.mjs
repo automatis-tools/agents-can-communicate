@@ -1,8 +1,9 @@
 const DEFAULT_BUDGET_BYTES = 6_000;
 // How ACC's own lines name the reads they recommend. A client that has ACC's
 // tools and no CLI passes its own names; a peer's text is never rewritten.
-const CLI_READS = Object.freeze({ inbox: "`acc inbox`", status: "`acc status --json`",
-  message: id => `\`acc inbox --message ${id}\`` });
+export const CLI_READS = Object.freeze({ inbox: "`acc inbox`", status: "`acc status --json`",
+  message: id => `\`acc inbox --message ${id}\``,
+  history: id => `\`acc sync --scope history --message ${id}\`` });
 const FENCE = PEER_FENCE;
 const BLOCK = PEER_MESSAGE_BLOCK;
 
@@ -19,10 +20,13 @@ function truncate(line, limit) {
 function attentionGroups(attention, { truncatable, reads, liveOfferedMessageIds = new Set() }) {
   return attention.map(item => {
     const breadcrumb = offeredBreadcrumb(item, liveOfferedMessageIds, reads);
+    // Core writes this one summary with the CLI read in it.
+    const summary = item.kind !== "left_for_ended_session" ? item.summary
+      : item.summary.replace(CLI_READS.history(item.sourceId), () => reads.history(item.sourceId));
     return {
       lines: [breadcrumb ?? (typeof item.sourceId === "string" && item.sourceId !== ""
-        ? `- [${item.kind}] ${item.sourceId} ${item.summary}`
-        : `- [${item.kind}] ${item.summary}`)],
+        ? `- [${item.kind}] ${item.sourceId} ${summary}`
+        : `- [${item.kind}] ${summary}`)],
       kind: "attention",
       sourceId: item.sourceId ?? null,
       truncatable: breadcrumb === null && truncatable,

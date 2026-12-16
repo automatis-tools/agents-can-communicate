@@ -4,7 +4,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { capabilityEvidence, clearNativeAttempt, clearSessionBinding, effectiveCapabilities,
+import { capabilityEvidence, CLI_READS, clearNativeAttempt, clearSessionBinding, effectiveCapabilities,
   loadSessionBinding, normalizedEvent, storeSessionBinding }
   from "@agents-can-communicate/adapter-sdk";
 import { createCoordinationService } from "@agents-can-communicate/core";
@@ -62,17 +62,17 @@ function assertHookBudget(deadline, message = "hook deadline expired") {
 
 const byteLength = value => Buffer.byteLength(value, "utf8");
 
-function compactInboxRecovery(messages) {
+function compactInboxRecovery(messages, reads) {
   const first = messages[0].messageId;
-  const rest = messages.length > 1 ? ` (+${messages.length - 1} more in \`acc inbox\`)` : "";
-  return `ACC: read pending peer message: \`acc inbox --message ${first}\`${rest}`;
+  const rest = messages.length > 1 ? ` (+${messages.length - 1} more in ${reads.inbox})` : "";
+  return `ACC: read pending peer message: ${reads.message(first)}${rest}`;
 }
 
-function fitDegradation(projection, visibleDegradation, messages, budgetBytes) {
+function fitDegradation(projection, visibleDegradation, messages, budgetBytes, reads) {
   const full = [projection, visibleDegradation].filter(Boolean).join("\n");
   if (byteLength(full) <= budgetBytes) return full;
-  const recovery = compactInboxRecovery(messages);
-  const exactRecovery = compactInboxRecovery(messages.slice(0, 1));
+  const recovery = compactInboxRecovery(messages, reads);
+  const exactRecovery = compactInboxRecovery(messages.slice(0, 1), reads);
   const withRecovery = [projection, recovery].filter(Boolean).join("\n");
   if (byteLength(withRecovery) <= budgetBytes) return withRecovery;
   const withExactRecovery = [projection, exactRecovery].filter(Boolean).join("\n");
@@ -287,6 +287,7 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // there is no config. Validated by the protocol and, until now, never read:
   // the projector was always called with its own default.
   const effective = effectiveCapabilities(adapter, binding);
+  const reads = adapter.contextReads ?? CLI_READS;
   const hasStructuredRenderer = typeof adapter.renderContextResult === "function";
   const canOfferNextTurn = effective.delivery.nextTurn === true && hasStructuredRenderer;
   const delivery = await context.service.nextTurnDelivery({
@@ -336,7 +337,7 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // Credentials alone cannot replace the command that reaches a queued body.
   // If both cannot fit, preserve recovery and explain the missing owner pair.
   const minimumBodyBytes = messages.length === 0 ? 1
-    : byteLength(compactInboxRecovery(messages.slice(0, 1)));
+    : byteLength(compactInboxRecovery(messages.slice(0, 1), reads));
   const ownerBytes = owner === "" ? 0 : byteLength(owner) + 1;
   const ownerFits = ownerBytes + minimumBodyBytes <= totalBudget;
   const ownerWarning = ownerFits ? null
@@ -365,11 +366,11 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
     : !hasStructuredRenderer ? "this adapter lacks structured delivery metadata" : null;
   const degradation = reason !== null && messages.length > 0
     ? `acc: ${messages.length} pending message(s) withheld because ${reason}; read `
-      + `${messages[0].messageId} with acc inbox --message ${messages[0].messageId}` : null;
+      + `${messages[0].messageId} with ${reads.message(messages[0].messageId).replaceAll("`", "")}` : null;
   const visibleDegradation = degradation === null ? "" : `ACC: ${degradation.slice(5)}`;
   const budgetBytes = projectionOptions.budgetBytes ?? 6_000;
   const body = degradation === null ? projection.text
-    : fitDegradation(projection.text, visibleDegradation, messages, budgetBytes);
+    : fitDegradation(projection.text, visibleDegradation, messages, budgetBytes, reads);
   // Own claims make sync non-solo but produce no peer context. They cannot
   // remove this turn's identity or consume a nonexistent body separator.
   if (body === "" && messages.length === 0) {
@@ -744,9 +745,11 @@ const HANDLERS = {
       generation: binding.generation });
     // A native transport that became ready only after SessionStart is picked
     // up here and a live lease is renewed: bounded, fail-open, never on a guard.
-    const nativeBinding = await bindNative({ adapter, event, hookBinding: binding,
-      clientVersion: binding.clientVersion, platform: binding.platform, context, paths,
-      deadline });
+    // A launch's registration did that at the start of this same hook.
+    const nativeBinding = input.clientInstance !== undefined ? undefined
+      : await bindNative({ adapter, event, hookBinding: binding,
+        clientVersion: binding.clientVersion, platform: binding.platform, context, paths,
+        deadline });
     const offered = await nativeActivationHintFor({ adapter, event, nativeBinding,
       binding, context, paths, deadline });
     const turn = await projectActivation(input, offered);
@@ -1167,6 +1170,13 @@ export async function registerNativeSession({ adapterId, adapters, event: target
                 const clientVersion = binding.clientVersion ?? await probeClientVersion(adapter, {
                   timeoutMs: Math.max(1, Math.min(1_000, deadline - Date.now())),
                 });
+                // A first probe that ran out of time left the session without a
+                // version, and so without its next-turn context.
+                if (binding.clientVersion === undefined && clientVersion) {
+                  binding = { ...binding, clientVersion, platform };
+                  await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,
+                    deadlineAt: deadline, ...binding, ...await runtimeFacts(import.meta.url) });
+                }
                 await bindNative({ adapter, event, hookBinding: binding, clientVersion,
                   platform, context, paths: context.paths, deadline });
               } catch { /* Delivery can fail open; never discard an authenticated owner. */ }

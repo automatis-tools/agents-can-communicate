@@ -43,6 +43,18 @@ removal before the installer deactivates native integration or deletes recorded
 artifacts. `uninstall` should retain its own validation for direct adapter callers;
 recorded artifact fingerprint checks still determine the `keep` paths it receives.
 
+`launchOfHook(payload)` is optional, for a client whose sessions belong to the launch that
+proves them. Return `{ instance, clientPid, ... }` for a payload that carries the proof of its
+own launch, and `null` for any other payload. A hook without a proof adds nothing and blocks
+nothing. ACC registers the session with the same proof that `authorizeMcpSession()` checks, so
+the adapter needs that method and `participantForSession()` too. A launch that another launch
+replaced can no longer change the session.
+
+`ownerArguments: false` leaves the CLI owner arguments out of a turn's context. Set it only when
+the client's own ACC tools already act as the session. `contextReads` then replaces the CLI
+commands that ACC recommends in a turn with the client's own tools. It has the strings `inbox`
+and `status`, and the functions `message(id)` and `history(id)`.
+
 `injectToolOwnerOutcome({ owner, tool })` is an optional identity-only hook callback.
 The runner calls it after an allowed `beforeTool` handler only when that hook's
 binding still names an open session with the same generation in this workspace.

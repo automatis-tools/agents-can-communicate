@@ -193,6 +193,13 @@ export function defineAdapter(manifest) {
   if (manifest.ownerArguments !== undefined && typeof manifest.ownerArguments !== "boolean") {
     usage("optional ownerArguments must be a boolean", { id: manifest.id });
   }
+  // `contextReads` names the reads ACC recommends in a turn, for a client that
+  // reaches ACC through tools and not through the CLI. See CLI_READS.
+  if (manifest.contextReads !== undefined && !(typeof manifest.contextReads?.inbox === "string"
+    && typeof manifest.contextReads.status === "string" && typeof manifest.contextReads.message === "function"
+    && typeof manifest.contextReads.history === "function")) {
+    usage("optional contextReads must name inbox, status, message() and history()", { id: manifest.id });
+  }
   // `inboundSockets(context)` names the Unix socket paths - directories or
   // sockets - a sender connects to when this adapter's sessions receive live
   // delivery. A sandboxed sender's installer allows exactly these, so a value

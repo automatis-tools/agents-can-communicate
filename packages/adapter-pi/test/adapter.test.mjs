@@ -16,10 +16,13 @@ const adapter = createPiAdapter();
 // session", so these tests ask for an answer, not for speed.
 const PATIENT_MS = 30_000;
 
-test("Pi registers as a live participant with wake-only delivery", () => {
+test("Pi registers as a guarded live participant with wake-only delivery", () => {
   assert.equal(adapter.id, "pi");
   assert.equal(adapter.client.command, "pi");
-  assert.equal(adapter.capabilities.delivery.livePush, true);
+  const { lifecycle, context, guards, delivery } = adapter.capabilities;
+  assert.deepEqual([lifecycle.sessionStart, lifecycle.sessionEnd, context.beforeTurnInjection,
+    guards.beforeWrite, guards.beforeShell, delivery.nextTurn, delivery.livePush], Array(7).fill(true));
+  assert.equal(delivery.replyRoute, false);
   assert.equal(adapter.nativeDelivery.offerKind, "wake");
   assert.equal(adapter.nativeDelivery.minimum, "1.8.0");
   assert.equal(adapter.participantForSession({ sessionId: "pi-session-123456" }), "pi-pi-session-123456");

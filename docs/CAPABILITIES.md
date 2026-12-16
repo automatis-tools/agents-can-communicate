@@ -33,19 +33,19 @@ known failures in supported client footers. It reads local state; it is not a tr
 
 ## Certified support
 
-Each column names the version that recorded the capture, on `darwin-arm64`. Every later
+Each column names the version that recorded the capture, on `darwin-arm64`. The `livePush` capture of Pi is from `win32-x64`. Every later
 version of that client reads it, on every platform, until a capture of its own says
 otherwise. A client older than the version named here is unproven and gets nothing.
 
 | Capability | Antigravity 1.2.7 | Codex 0.147.0 | Claude Code 2.1.233 | Gemini CLI 0.57.0 | Grok 1.0.13 | Kimi 0.36.1 | Pi 1.8.0 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `lifecycle.sessionStart` | yes | yes | yes | yes | no | yes | no |
-| `lifecycle.sessionEnd` | no | yes | yes | yes | no | no | no |
+| `lifecycle.sessionStart` | yes | yes | yes | yes | no | yes | yes |
+| `lifecycle.sessionEnd` | no | yes | yes | yes | no | no | yes |
 | `lifecycle.heartbeat` | no | no | no | no | no | yes | no |
-| `context.beforeTurnInjection` | yes | yes | yes | yes | no | yes | no |
-| `guards.beforeWrite` | no | yes | yes | yes | no | yes | no |
-| `guards.beforeShell` | no | no | yes | yes | no | yes | no |
-| `delivery.nextTurn` | yes | yes | yes | yes | no | yes | no |
+| `context.beforeTurnInjection` | yes | yes | yes | yes | no | yes | yes |
+| `guards.beforeWrite` | no | yes | yes | yes | no | yes | yes |
+| `guards.beforeShell` | no | no | yes | yes | no | yes | yes |
+| `delivery.nextTurn` | yes | yes | yes | yes | no | yes | yes |
 | `delivery.livePush` | yes | no | no | no | no | no | yes |
 | `delivery.replyRoute` | no | no | no | no | no | no | no |
 
@@ -86,7 +86,7 @@ The limitations belong next to the adapters they affect:
 | Gemini CLI | Package-shipped next-turn certification starts at 0.57.0. Its TUI has no captured external wake or queue interface and `--acp` changes launch ownership, so native delivery is fallback-only; live push and reply routing remain false. |
 | Grok | The Grok 1.0.24 installed-client check observed own CLI arguments after a terminal result, followed by owned work, message, and finish calls. This identity-only path does not certify peer-context injection. Documentation-shaped payloads do not count as real captures. The public leader surface exposed no proven addressed injection into an ordinary TUI session, so native delivery is `awaiting_compatibility_capture`; all capabilities remain false. |
 | Kimi Code | Next-turn and guard evidence was captured on 0.36.1, plus a 60-second heartbeat. On 2.4.0, one structured `Stop` continuation was captured; Kimi gives its reason `system_trigger` standing, so ACC's reason names only the message ids and the commands that read and answer them, and the body arrives through ordinary next-turn context. It requires an explicit `actionable` or `all` recipient policy and is limited by Kimi to one continuation per turn. Ordinary idle TUI stays next-turn only. Kimi Web 2.4.0 adds experimental `livePush` behind a recipient policy of `actionable` or `all`, a pre-existing loopback server, `yolo`, and an exact live-session handshake. ACC posts only a fixed wake and message id; `UserPromptSubmit` shows the body and records `next-turn`, while the agent answers with `acc reply`, so native `replyRoute` stays false. Busy vendor acceptance is reported queued. Every offer re-reads the permission mode after the warm check, so a session switched out of `yolo` after binding gets no wake. A sandboxed Codex sender may reach the loopback server only while Kimi's live delivery is activated (see the security model). Installed-product captures passed idle, busy, reply, duplicate, fallback/restart and exact binding; token rotation, foreign-lock refusal and cold-reaper refusal were also observed. ACC never starts a server or resumes a reclaimed session. The lock/lease-check-to-submit race remains because Kimi has no conditional warm-only submit. |
-| Pi | Pi 1.8.0 on win32-x64, captured 2026-12-06. The Pi extension listens only on loopback and stores its random endpoint token in the local Pi profile. ACC verifies the endpoint's authenticated health response, process id, session id and working directory, then binds a random opaque reference to the current ACC generation. An accepted wake submits only the ACC message id to Pi; Pi reads the message body from its ACC inbox. The captured Pi-to-Pi request and answer were retrieved without input in the receiving session. In a separate local experimental run, Codex 0.174.0 replied after a Pi request was offered by Codex App Server. Pi retrieved the reply from its inbox. A separate Codex-to-Pi question was queued and retrieved through the inbox; it did not wake Pi natively. Native `replyRoute` is false. The transport has not been captured on other platforms or remote machines. |
+| Pi | Pi 1.8.0 on win32-x64, captured 2026-12-06. The Pi extension listens only on loopback and stores its random endpoint token in the local Pi profile. ACC verifies the endpoint's authenticated health response, process id, session id and working directory, then binds a random opaque reference to the current ACC generation. An accepted wake submits only the ACC message id to Pi; Pi reads the message body from its ACC inbox. The captured Pi-to-Pi request and answer were retrieved without input in the receiving session. In a separate local experimental run, Codex 0.174.0 replied after a Pi request was offered by Codex App Server. Pi retrieved the reply from its inbox. A separate Codex-to-Pi question was queued and retrieved through the inbox; it did not wake Pi natively. Native `replyRoute` is false. The wake has not been captured on other platforms or remote machines. Next-turn context, the guards and the session events were captured on darwin-arm64 with Pi 1.8.0 on 2026-12-16, in RPC mode with a local model stand-in. ACC adds its context when a run starts, so a message that arrives during a run waits for the next run or for a wake. The guard covers Pi's own `write`, `edit` and `bash` tools. It does not cover the optional Windows `powershell` tool, a tool that another extension adds, or the user's own `!` commands. ACC records why a session closed when the user quits Pi or replaces the session. A reload keeps the session open, and a killed Pi process sends no event. |
 | Generic MCP | As a receiver, tool polling is not next-turn injection, live push, or a native reply route. It has no write guard or client-lifecycle evidence. Outgoing messages may use an eligible recipient's native adapter with delivery on. |
 
 `certification.json` beside each adapter is machine-readable. `COMPATIBILITY.md` records the

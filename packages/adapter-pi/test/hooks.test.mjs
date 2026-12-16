@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { CLI_READS } from "@agents-can-communicate/adapter-sdk";
+import { runHook } from "@agents-can-communicate/hook-runner";
+import { createId } from "@agents-can-communicate/protocol";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { createPiAdapter } from "../src/adapter.mjs";
 import { launchOfHook, normalizePiHook, toolPath } from "../src/hooks.mjs";
@@ -67,7 +71,10 @@ async function pi(t) {
   const { changes: [extension] } = await createPiAdapter().install({ home: root, dataHome });
   const { default: activate } = await import(pathToFileURL(path.join(extension, "index.ts")));
   // Pi loads the extension again for every session it opens.
-  const load = async (id, reason = "startup") => {
+  const load = async (id, reason = "startup", { hooks = true } = {}) => {
+    const launcher = path.join(extension, "launcher.json");
+    const config = await readFile(launcher, "utf8");
+    if (!hooks) await writeFile(launcher, JSON.stringify({ ...JSON.parse(config), hook: undefined }));
     const handlers = new Map();
     let mcp;
     activate({ on: (event, handler) => handlers.set(event, handler), sendUserMessage: () => {},
@@ -75,6 +82,7 @@ async function pi(t) {
     const file = path.join(root, "sessions", `${id}.jsonl`);
     await handlers.get("session_start")({ reason }, { sessionManager: { getSessionId: () => id,
       getSessionFile: () => file, getCwd: () => project } });
+    if (!hooks) await writeFile(launcher, config);
     return { participant: `pi-${id}`, mcp,
       turn: async () => (await handlers.get("before_agent_start")({ messageType: "user" }))?.message?.content,
       tool: (toolName, input) => handlers.get("tool_call")({ toolName, input }),
@@ -112,7 +120,7 @@ async function pi(t) {
     else process.env.ACC_NO_UPDATE_CHECK = previous.update;
     await removeFixture(root);
   });
-  return { extension, project, peer, own, status, hook,
+  return { extension, project, dataHome, peer, own, status, hook,
     load: async (...args) => { const session = await load(...args); opened.push(session); return session; } };
 }
 
@@ -139,6 +147,32 @@ test("a Pi turn carries what peers sent, once", async t => {
   const { receipts: [receipt] } = await peer("acc_sync", { scope: "history", messageId: message.messageId });
   assert.deepEqual([receipt.state, receipt.offer.transport], ["offered", "next-turn"]);
   assert.doesNotMatch(await session.turn() ?? "", /Use version 3\./, "a note is offered once");
+});
+
+test("Pi's context names only tools that Pi has", () => {
+  const id = "message_left";
+  const { text } = createPiAdapter().renderContextResult({ solo: false, messages: [], attention: [
+    { kind: "left_for_ended_session", priority: 1, sourceId: id,
+      summary: `question from a waiting for b, whose sessions have ended; read it with ${CLI_READS.history(id)}` }] }, {});
+  assert.match(text, /`acc_sync` with scope `history` and messageId `message_left`/);
+  assert.doesNotMatch(text, /`acc /);
+});
+
+test("a session whose first version probe failed gets its version and its context later", async t => {
+  const { project, dataHome, load, peer } = await pi(t);
+  const session = await load("pi-hook-version-session", "startup", { hooks: false });
+  const launch = JSON.parse(session.mcp.env.ACC_PI_LAUNCH);
+  const adapters = { pi: createPiAdapter() };
+  const runtime = { clock: { now: () => new Date().toISOString() }, ids: { next: kind => createId(kind, randomBytes) } };
+  let probes = 0;
+  const run = event => runHook({ adapterId: "pi", adapters, dataHome, env: { ...process.env }, runtime,
+    clientPid: process.pid, budgetMs: 30_000, probeClientVersion: async () => (probes += 1) === 1 ? null : "1.8.0",
+    payload: { hook_event_name: event, session_id: "pi-hook-version-session", cwd: project, launch } });
+  await run("session_start");
+  await peer("acc_message", { to: [session.participant], kind: "note", subject: "schema", body: "Use version 3." });
+  assert.match((await run("before_agent_start")).stdout, /Use version 3\./);
+  await run("before_agent_start");
+  assert.equal(probes, 2, "the version was recovered once and kept");
 });
 
 test("Pi refuses a write that a peer's guarded claim covers", async t => {

@@ -8,6 +8,12 @@
 - Existing Pi sessions can enroll on their first Resume or Reload. Identity
   records are published atomically. Once a new launch takes over, the previous
   launch loses access, including after the successor finishes.
+- Pi receives pending peer messages at the start of its next turn (#465). It
+  refuses `write`, `edit` and `bash` calls that would change a file that another
+  session holds with a guarded claim (#466). ACC records why a Pi session closed
+  (#467).
+- `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
+  ask peers with a write guard to refuse a change.
 
 | Development artifact | Value |
 |---|---|

@@ -194,7 +194,8 @@ overlap.
 File resources use repository-relative paths. A directory claim ends in `/**`. The example
 creates an advisory claim: omitted `--enforcement` always means `advisory`, even with
 certified clients. Request `--enforcement guarded` explicitly when needed; an incapable
-live participant still downgrades workspace protection. MCP claims are always advisory.
+live participant still downgrades workspace protection. MCP claims are advisory
+unless `acc_claim` asks for `enforcement: "guarded"`.
 
 Repeat `--resource` to acquire several claims atomically. The shared mode, enforcement,
 reason, and lease apply to every resource. ACC rejects duplicate resources after

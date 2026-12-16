@@ -22,7 +22,8 @@ export function createGitProbe({ run, deadlineAt } = {}) {
     if (deadlineAt !== undefined && remaining <= 0) throw new Error("Git probe deadline expired");
     return run === undefined
       ? (await execFileAsync("git", args, { cwd, env: hermeticEnv(), timeout: remaining,
-        killSignal: "SIGKILL" })).stdout.trim()
+        // A detached hook has no console, and git would open one on Windows.
+        killSignal: "SIGKILL", windowsHide: true })).stdout.trim()
       : run(cwd, args);
   };
 
