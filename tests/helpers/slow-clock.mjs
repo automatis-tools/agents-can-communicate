@@ -20,19 +20,26 @@ let active = null;
 
 export const AHEAD_MS = 600_000;
 
+/** `node --import` this to give a process of its own, such as a hook, the clock. */
+export const SLOW_HOOK_CLOCK = new URL("./slow-hook-clock.mjs", import.meta.url).href;
+
 const atLeast = (least, name, value) => {
   if (typeof value !== "number" || !(value >= least)) throw new RangeError(`${name} is ${value}`);
 };
 
-export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
+export function installSlowClock(options = {}) {
+  const { times = 40, aheadMs = 0 } = options;
+  // A clock that goes on from another one says so: no time to go on from is an error.
+  const { startAt } = { startAt: Date.now() + aheadMs, ...options };
   atLeast(1, "times", times);
   atLeast(0, "aheadMs", aheadMs);
+  atLeast(0, "startAt", startAt);
   // A second clock would run on the first, and could put it back on restore.
   if (active !== null) throw new Error("this process already has a slow clock");
   const self = active = Symbol("slow clock");
   const real = { now: Date.now, setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout, monotonic: performance.now.bind(performance) };
-  const wallStart = real.now() + aheadMs;
+  const wallStart = startAt;
   const monotonicStart = real.monotonic();
   // The handle a caller holds is a real timer on the slow schedule. An advance
   // brings a timer nearer than that, so it adds an earlier `shortcut` beside it.
@@ -98,6 +105,7 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   globalThis.clearTimeout = forget;
 
   return {
+    times,
     /**
      * Moves the clock, and runs every timer that falls due on the way, in its
      * order and at its time, with those started meanwhile. What one queued runs

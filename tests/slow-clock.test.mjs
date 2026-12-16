@@ -137,6 +137,9 @@ test("a callback's error rejects the advance, and the clock still moves after it
 
 test("what the clock cannot do is refused instead of ignored", async t => {
   assert.throws(() => slowClock(t, { times: Number.NaN }), RangeError);
+  for (const startAt of [undefined, Number.NaN, "0"]) {
+    assert.throws(() => slowClock(t, { startAt }), /startAt is/);
+  }
   const clock = slowClock(t);
   assert.throws(() => slowClock(t), /already has a slow clock/);
   for (const ms of [-1, Number.NaN, undefined, "20"]) await assert.rejects(clock.advance(ms), RangeError);
