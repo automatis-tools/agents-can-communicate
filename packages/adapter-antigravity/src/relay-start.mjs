@@ -26,6 +26,8 @@ export const REFUSALS = Object.freeze({
   policyOff: "ACC: live delivery is off for Antigravity; enable it with acc install --adapter antigravity --delivery actionable.",
   noSession: "ACC: this conversation has no ACC session yet; send it one prompt, then run this again.",
   alreadyRunning: "ACC: live delivery is already running for this conversation.",
+  unverified: "ACC: a relay is registered for this conversation, but this shell may not connect to check it; "
+    + "nothing was started. Run this again with approval to connect outside the sandbox.",
 });
 const FAILED = "ACC: live delivery did not start; peers still reach this conversation at its next turn.";
 
@@ -54,17 +56,22 @@ export async function findConversation({ dataHome, conversationId, agyPid,
 }
 
 const PROBE_MS = 1_000;
+export const UNVERIFIED = "unverified";
 
-/** Whether the relay that wrote this registration still answers on its own endpoint. */
+/**
+ * Whether the relay that wrote this registration still answers on its own
+ * endpoint, or UNVERIFIED when this shell may not ask.
+ */
 async function answersRegistration(record) {
   if (!await isSocketSafe(record.socketPath)) return false;
   try {
     const pong = await askRelay(record.socketPath, { nonce: record.nonce, ping: true }, PROBE_MS);
     return pong?.accepted === true && pong.ping === true;
   } catch (error) {
-    // A sandbox around this shell refuses connect(2). That says nothing about
-    // the relay, and a second one beside it would be worse than none started.
-    return ["EPERM", "EACCES"].includes(error?.code);
+    // A sandbox around this shell refuses connect(2), which says nothing about
+    // the relay. A running one renews its lease, so a lapsed lease is a dead one.
+    return ["EPERM", "EACCES"].includes(error?.code)
+      && Date.parse(record.leaseUntil) > Date.now() ? UNVERIFIED : false;
   }
 }
 
@@ -73,16 +80,22 @@ async function answersRegistration(record) {
  *
  * A live pid is not enough: pids are reused, also by another conversation's
  * relay, whose command line carries the same mark. The nonce and the endpoint
- * belong to one registration, so only its own relay answers the ping.
+ * belong to one registration, so only its own relay answers the ping. A relay
+ * this shell could not ask is UNVERIFIED: not reported as running, and no
+ * second one is started beside it.
  */
 export async function relayServesConversation({ runtimeDir, conversationId, alive, argvOf,
   probe = answersRegistration, list = listRegistrations }) {
+  let unverified = false;
   for (const record of await list({ runtimeDir })) {
     if (record.conversationId !== conversationId || !alive(record.relayPid)) continue;
     const argv = await argvOf(record.relayPid).catch(() => []);
-    if (argv.some(arg => arg.includes(RELAY_MARK)) && await probe(record)) return true;
+    if (!argv.some(arg => arg.includes(RELAY_MARK))) continue;
+    const answer = await probe(record);
+    if (answer === true) return true;
+    unverified ||= answer === UNVERIFIED;
   }
-  return false;
+  return unverified && UNVERIFIED;
 }
 
 export async function startRelay(ports) {
@@ -95,8 +108,9 @@ export async function startRelay(ports) {
     if (await ports.readPolicy() === "off") return REFUSALS.policyOff;
     const found = await ports.findConversation({ conversationId: endpoint.conversationId, agyPid });
     if (found === null) return REFUSALS.noSession;
-    if (await ports.liveRelayFor({ runtimeDir: found.runtimeDir,
-      conversationId: endpoint.conversationId })) return REFUSALS.alreadyRunning;
+    const live = await ports.liveRelayFor({ runtimeDir: found.runtimeDir,
+      conversationId: endpoint.conversationId });
+    if (live) return live === UNVERIFIED ? REFUSALS.unverified : REFUSALS.alreadyRunning;
     const started = await ports.spawnRun({ env: cleanEnv(ports.env), payload: { ...endpoint, agyPid,
       runtimeDir: found.runtimeDir, workspaceId: found.workspaceId } });
     return started.ok ? "ACC: live delivery is running for this conversation."

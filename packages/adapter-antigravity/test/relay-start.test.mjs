@@ -35,6 +35,7 @@ test("each precondition refuses with its own line and starts nothing", async () 
     [{ readPolicy: async () => "off" }, REFUSALS.policyOff],
     [{ findConversation: async () => null }, REFUSALS.noSession],
     [{ liveRelayFor: async () => true }, REFUSALS.alreadyRunning],
+    [{ liveRelayFor: async () => "unverified" }, REFUSALS.unverified],
   ];
   for (const [override, line] of cases) {
     const p = ports(override);
