@@ -53,19 +53,13 @@ for (const adapterId of ["claude_code", "codex"]) {
   });
 }
 
-// The session start asks the client shim for its version with a one-second
-// timeout. Under load the shim can answer late; the binding then records no
-// version, a version that cannot be read is judged by the newest evidence, and
-// the first turn delivers the body these cases expect withheld (#325). A
-// repeated start reads the version again, before anything is queued.
+// These cases expect a body withheld for the version the shim gives. A binding without
+// one is judged by the newest evidence, and the first turn delivers the body (#325).
 async function startWithVersion(packed, adapterId, version) {
-  for (let attempt = 1; ; attempt += 1) {
-    const reader = await packed.start({ adapterId, participantId: "reader",
-      harnessSessionId: "native-reader" });
-    const recorded = (await packed.findBinding("native-reader"))?.clientVersion;
-    if (recorded === version) return reader;
-    assert.ok(attempt < 5, `${adapterId} --version never answered in time; the binding records ${recorded}`);
-  }
+  const reader = await packed.start({ adapterId, participantId: "reader",
+    harnessSessionId: "native-reader" });
+  assert.equal((await packed.findBinding("native-reader"))?.clientVersion, version);
+  return reader;
 }
 
 async function stage(t, budgetBytes = 6_000, queued = true, adapterId = "claude_code") {
