@@ -21,7 +21,7 @@ every send uses. A shell whose sandbox refuses the connection leaves the running
 
 ## Development candidate
 
-- Source: clean commit `c8f503a2d1e5e9e478e376bafdd895be9421901c`.
+- Source: clean commit `3d53a5fca231af0b9c06557d61367dbd01ccf7c5`.
 - `agents-can-communicate-0.16.0.tgz`, 687,933 bytes, 403 files.
 - SHA-256: `1d28f809d3cd7cffe2f9049c3531a90308082aa892437c66827742b65c013c7b`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS with no client on PATH.

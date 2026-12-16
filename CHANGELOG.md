@@ -11,7 +11,7 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `c8f503a2d1e5e9e478e376bafdd895be9421901c` |
+| Built from | `3d53a5fca231af0b9c06557d61367dbd01ccf7c5` |
 | Tarball | `agents-can-communicate-0.16.0.tgz`, 687,933 bytes, 403 files |
 | sha256 | `1d28f809d3cd7cffe2f9049c3531a90308082aa892437c66827742b65c013c7b` |
 
