@@ -7,7 +7,6 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Launcher = { command: string; entry: string; endpointModule: string; dataHome: string };
-type Endpoint = { server: Server; dispose: () => Promise<void> };
 
 async function readLauncher(): Promise<Launcher | null> {
 	try {
@@ -25,6 +24,9 @@ const wakeDir = join(profileDir, "acc-wake");
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_BODY = 8_192;
 const REQUEST_MS = 2_000;
+// Any local account can connect before it authenticates. Peers send one wake at
+// a time, so a small cap leaves the descriptors of Pi's own work alone.
+const MAX_CONNECTIONS = 32;
 
 // Pi creates the file, and a project's whole session directory, only when it
 // saves the first entry. Resolve what exists and keep the rest as named.
@@ -53,7 +55,7 @@ async function closeServer(server: Server) {
 }
 
 async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, file: string,
-	writePrivateEndpoint: (file: string, record: object) => Promise<() => Promise<void>>): Promise<Endpoint> {
+	writePrivateEndpoint: (file: string, record: object) => Promise<() => Promise<void>>): Promise<() => Promise<void>> {
 	const token = randomBytes(32).toString("hex");
 	const wokenMessages = new Set<string>();
 	const server = createServer({ headersTimeout: REQUEST_MS, requestTimeout: REQUEST_MS,
@@ -106,6 +108,7 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 			} catch { response.writeHead(503).end(); }
 		});
 	});
+	server.maxConnections = MAX_CONNECTIONS;
 	try {
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);
@@ -116,7 +119,7 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 		const endpointFile = join(wakeDir, file);
 		const dispose = await writePrivateEndpoint(endpointFile, { version: 1, sessionId, pid: process.pid, cwd,
 			url: `http://127.0.0.1:${address.port}/wake`, token });
-		return { server, dispose };
+		return async () => { await closeServer(server); await dispose(); };
 	} catch (error) {
 		await closeServer(server);
 		throw error;
@@ -124,17 +127,14 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 }
 
 export default function accPiNative(pi: ExtensionAPI) {
-	let endpoint: Endpoint | undefined;
+	let disposeEndpoint: (() => Promise<void>) | undefined;
 	let disposeOwner: (() => Promise<void>) | undefined;
 	const stopSession = async () => {
-		const current = endpoint;
+		const endpoint = disposeEndpoint;
 		const owner = disposeOwner;
-		endpoint = undefined;
+		disposeEndpoint = undefined;
 		disposeOwner = undefined;
-		if (current) {
-			await closeServer(current.server);
-			await current.dispose();
-		}
+		await endpoint?.();
 		await owner?.();
 	};
 	pi.on("resources_discover", async () => ({
@@ -149,7 +149,6 @@ export default function accPiNative(pi: ExtensionAPI) {
 		if (!sessionId || !launcher) return;
 		const cwd = ctx.sessionManager.getCwd();
 		const endpointStore = await import(pathToFileURL(launcher.endpointModule).href).catch(() => null);
-		let authorized = false;
 		let launch: { file: string; credential: string } | undefined;
 		if (endpointStore?.SESSION_ID.test(sessionId) && typeof sessionFile === "string" && isAbsolute(sessionFile)) {
 			const canonicalFile = await canonicalSessionFile(sessionFile);
@@ -157,20 +156,18 @@ export default function accPiNative(pi: ExtensionAPI) {
 				const file = `${process.pid}-${randomBytes(16).toString("hex")}_${sessionId}.json`;
 				const credential = randomBytes(32).toString("hex");
 				try {
-					const dispose = await endpointStore.publishSessionOwner({ dataHome: launcher.dataHome, sessionId,
+					disposeOwner = await endpointStore.publishSessionOwner({ dataHome: launcher.dataHome, sessionId,
 						pid: process.pid, file, cwd, wakeDir, sessionFile: canonicalFile,
 						reason: event.reason ?? "startup", credential });
-					disposeOwner = dispose;
 					launch = { file, credential };
-					authorized = true;
 				} catch { /* A copied or unowned session file does not inherit inbox ownership. */ }
-				if (authorized) {
-					try { endpoint = await startEndpoint(pi, sessionId, cwd, file, endpointStore.writePrivateEndpoint); }
+				if (launch) {
+					try { disposeEndpoint = await startEndpoint(pi, sessionId, cwd, file, endpointStore.writePrivateEndpoint); }
 					catch { /* A failed wake leaves the separately authenticated inbox available. */ }
 				}
 			}
 		}
-		const participant = authorized ? `pi-${sessionId}` : `pi_inbox_${randomBytes(16).toString("hex")}`;
+		const participant = launch ? `pi-${sessionId}` : `pi_inbox_${randomBytes(16).toString("hex")}`;
 		pi.registerMcpServer("acc", {
 			command: launcher.command, args: [launcher.entry], cwd,
 			env: { ACC_MCP_PARTICIPANT: participant, ACC_DATA_HOME: launcher.dataHome, ACC_MCP_WORKSPACE: cwd,

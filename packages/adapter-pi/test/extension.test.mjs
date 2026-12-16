@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { connect } from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -77,6 +78,15 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     assert.equal(discovered?.event.sessionId, sessionId,
       "equivalent Windows directory casing resolves to the verified owner");
   }
+  // The endpoint answers a silent connection with a request timeout, and drops
+  // one over its cap without a word. How many depends on the machine's pace.
+  const silent = await Promise.all(Array.from({ length: 100 }, () => new Promise(resolve => {
+    const socket = connect(Number(new URL(endpoint.url).port), "127.0.0.1");
+    let answer = "";
+    socket.on("data", chunk => { answer += chunk; }).on("error", () => {}).on("close", () => resolve(answer));
+  })));
+  assert.equal(silent.some(answer => answer.startsWith("HTTP/1.1 408")), true);
+  assert.equal(silent.includes(""), true, "connections over the cap must be dropped");
   const discover = () => discoverNativeSessions({ timeoutMs: 30_000 });
   assert.deepEqual(await discover(), [{ sessionId, cwd: project, clientPid,
     instance: launch.file, wakeDir: path.dirname(file) }]);

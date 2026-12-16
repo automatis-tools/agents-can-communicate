@@ -160,19 +160,24 @@ export async function readSmallJson(file, expected) {
   finally { await handle?.close().catch(() => {}); }
 }
 
-export async function readPrivateRecords(dir, files, { timeoutMs = 1_500 } = {}) {
-  if (files.length === 0) return [];
+// What these owner-only files hold, read from the files that were checked.
+async function readPrivateFiles(dir, files, { timeoutMs = 1_500 } = {}) {
   const directory = await infoFor(dir);
-  if (!directory?.isDirectory()) return [];
+  if (files.length === 0 || !directory?.isDirectory()) return [];
   const names = new Map(await Promise.all(files.map(async file => [file, await infoFor(file)])));
-  const verified = await privateEntries(dir, files.filter(file => names.get(file)?.isFile()), timeoutMs);
+  const verified = await privateEntries(dir, files.filter(file => path.dirname(file) === dir
+    && names.get(file)?.isFile()), timeoutMs);
   if (!sameFile(directory, await infoFor(dir))) return [];
-  return (await Promise.all(verified.map(async file => {
-    const key = path.dirname(file) === dir && endpointName(path.basename(file));
-    const record = key && await readSmallJson(file, names.get(file));
-    return record?.version === 1 && record.sessionId === key.sessionId && record.pid === key.pid
-      && typeof record.cwd === "string" && path.isAbsolute(record.cwd) ? { file, record } : null;
-  }))).filter(Boolean);
+  return Promise.all(verified.map(async file => ({ file, record: await readSmallJson(file, names.get(file)) })));
+}
+
+export async function readPrivateRecords(dir, files, options) {
+  return (await readPrivateFiles(dir, files.filter(file => endpointName(path.basename(file))), options))
+    .filter(({ file, record }) => {
+      const key = endpointName(path.basename(file));
+      return record?.version === 1 && record.sessionId === key.sessionId && record.pid === key.pid
+        && typeof record.cwd === "string" && path.isAbsolute(record.cwd);
+    });
 }
 
 export async function readPrivateEndpoints(dir, files, options) {
@@ -180,13 +185,8 @@ export async function readPrivateEndpoints(dir, files, options) {
     TOKEN.test(record.token ?? "") && WAKE_URL.test(record.url ?? ""));
 }
 
-export async function readPrivateJson(dir, file, { timeoutMs = 1_500 } = {}) {
-  const directory = await infoFor(dir);
-  const named = await infoFor(file);
-  if (!directory?.isDirectory() || !named?.isFile() || path.dirname(file) !== dir) return null;
-  if ((await privateEntries(dir, [file], timeoutMs)).length === 0
-    || !sameFile(directory, await infoFor(dir))) return null;
-  return readSmallJson(file, named);
+export async function readPrivateJson(dir, file, options) {
+  return (await readPrivateFiles(dir, [file], options))[0]?.record ?? null;
 }
 
 const sessionOwnersRoot = dataHome => path.join(dataHome, "acc", "pi-session-owners");
