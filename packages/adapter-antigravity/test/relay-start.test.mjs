@@ -99,16 +99,21 @@ test("the conversation is found by its id, in whichever workspace opened it", as
 // only exists between real processes.
 const node = code => ({ command: process.execPath, args: ["-e", code] });
 
+// A start that waits for a child already gone waits all of READY_MS. On Windows
+// a start alone can take several seconds: two cold PowerShell processes run first.
+const READY_MS = 45_000;
+const GONE_MS = 20_000;
+
 test("a relay that exits without reading the endpoint is a refusal, not a crash", async () => {
   // Larger than any pipe buffer, so the write is still pending when the child
   // exits and the stream reports EPIPE.
   const started = Date.now();
   const result = await spawnRelay({ ...node(""), env: process.env,
-    payload: { filler: "x".repeat(4 * 1024 * 1024) }, readyMs: 10_000 });
+    payload: { filler: "x".repeat(4 * 1024 * 1024) }, readyMs: READY_MS });
 
   assert.equal(result.ok, false);
   assert.match(result.reason, /closed its input|exited before it was ready/);
-  assert.ok(Date.now() - started < 5_000, "a child that is gone must not cost the full ready budget");
+  assert.ok(Date.now() - started < GONE_MS, "a child that is gone must not cost the full ready budget");
 });
 
 test("a relay that reads the endpoint and says it is ready is started", async () => {
@@ -134,9 +139,9 @@ test("an injected spawn stays on the caller's path", async () => {
 test("a relay that exits before its ready line fails at once, with the reason", async () => {
   const started = Date.now();
   const result = await spawnRelay({ ...node("process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"),
-    env: process.env, payload: {}, readyMs: 10_000 });
+    env: process.env, payload: {}, readyMs: READY_MS });
   assert.deepEqual(result, { ok: false, reason: "the relay exited before it was ready" });
-  assert.ok(Date.now() - started < 5_000);
+  assert.ok(Date.now() - started < GONE_MS);
 });
 
 test("an unreadable ready line and a silent relay are closed failures", async () => {
