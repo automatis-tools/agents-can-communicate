@@ -133,8 +133,9 @@ Kimi removes the grant from an installed Codex profile in the same command; one 
 other way is reported by `acc doctor` and removed by the next install or update.
 
 Pi also receives on `127.0.0.1`, through an endpoint that ACC's extension opens with a random
-token. ACC adds no Codex network rule for Pi. A sandboxed Codex command therefore cannot wake Pi
-unless Kimi's rule is present: ACC reports `transport_permission_denied`, the message stays
+token. ACC adds no Codex network rule for Pi: ACC connects to the endpoint directly, and Codex
+permits `127.0.0.1` only through its own proxy, so the rule would open local services and still
+not wake Pi. From the Codex sandbox, ACC reports `transport_permission_denied`, the message stays
 queued, and Codex can repeat the send with approved execution.
 
 On macOS and Linux, installing the Codex adapter also writes ACC's own Codex rules file. It

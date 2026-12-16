@@ -286,7 +286,9 @@ export function createPiAdapter() {
     retireNativeSession,
     offerMessage,
     discoverNativeSessions,
-    inboundLoopback: context => ["actionable", "all"].includes(context?.livePolicies?.pi),
+    // No inboundLoopback, although Pi listens on 127.0.0.1. Codex permits that
+    // address only through its own proxy, and the wake connects directly, so the
+    // rule would open every local service to a command and still not wake Pi.
     normalizeHook: normalizePiHook,
     denyOutcome,
     injectOutcome,

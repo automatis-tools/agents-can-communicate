@@ -39,10 +39,11 @@ transcripts.
 Pi 1.10.0 and Claude Code 2.1.349 also asked and answered each other. Each question woke an idle
 session, and neither user typed in the session that answered.
 
-A Codex command cannot open `127.0.0.1` from its sandbox unless Kimi's live delivery added that
-permission. ACC then reports `transport_permission_denied`, and the message stays queued. The same
-send wakes Pi after it runs with approval. This was checked with a command in the Codex sandbox,
-not with a Codex session.
+Pi 1.10.0 and Codex 0.178.0 asked and answered each other too. Codex took Pi's question in its
+shared local service. The Codex sandbox refuses ACC's connection to Pi, with the default
+permissions and with ACC's permission profile. ACC then reports `transport_permission_denied`, and
+the message stays queued. The Codex model asked the user to approve the same send with the same
+key, and Pi woke and answered. A Codex reply to Pi needs the same approval to wake it.
 
 Earlier checks on Windows x64 used a development build. On 2026-12-06 two Pi 1.8.0 sessions woke
 each other, and Pi 1.8.0 and Codex 0.174.0 exchanged a request and a reply. The packed candidate
