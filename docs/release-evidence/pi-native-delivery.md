@@ -2,26 +2,28 @@
 
 ## Development candidate
 
-- Source commit `a0b9c6243ae6ca676d9144efa7f2f1d6a7ac03db`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 702,223 bytes, 413 entries.
-- SHA-256 `96d8d4b5ce70f46b3dae7e1fe4ca96a23921b4b777256c78b508b5ca46fa1e30`.
+- Source commit `e82890f723f04dddc3f39e0da9f2cd9fa55bc7c7`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 702,295 bytes, 413 entries.
+- SHA-256 `027697c7c9d0041b0e580a4981661302e0510728bdabd0cf0a619fcd2e80374e`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
-- The same archive ran with real Pi on macOS arm64, 21 times with Pi 1.8.0 and once with
-  Pi 1.10.0, each from an empty home and ACC store. 21 of the 22 runs passed. Pi ran in RPC mode against a scripted
-  local model, and the peer was an ACC CLI session. The first session of the project attached;
-  a question woke it while idle (`woken`, `live-adapter`), and Pi read the body from its inbox
-  and replied. After `SIGKILL` the next question stayed queued. With the native binding file
-  then deleted, the resumed session kept its address, read the queued question and replied,
-  and the next question woke it again. This is a development check, not a certification capture.
-- One Pi 1.8.0 run, made while a full test suite loaded the machine, timed out waiting for the
-  reply to the first wake. Its log was not kept, so the cause is not proven. 138 more first
-  wakes, 22 of them beside the full suite, and 400 wakes sent at random moments of a Pi turn all
-  arrived. Pausing the Pi process while the peer sent gave the same symptom: the 1.5 second offer
+- The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
+  Pi 1.10.0, each from an empty home and ACC store, and passed every time. Pi ran in RPC mode
+  against a scripted local model, and the peer was an ACC CLI session. The first session of the
+  project attached; a question woke it while idle (`woken`, `live-adapter`), and Pi read the
+  body from its inbox and replied. After `SIGKILL` the next question stayed queued. With the
+  native binding file then deleted, the resumed session kept its address, read the queued
+  question and replied, and the next question woke it again. This is a development check, not a
+  certification capture.
+- The archive before it, from `a0b9c6243ae6ca676d9144efa7f2f1d6a7ac03db`, passed 21 of 22 such
+  runs. One, made while a full test suite loaded the machine, timed out waiting for the reply to
+  the first wake. Its log was not kept, so the cause is not proven. 138 more first wakes, 22 of
+  them beside the full suite, and 400 wakes sent at random moments of a Pi turn all arrived.
+  Pausing the Pi process while the peer sent gave the same symptom: the 1.5 second offer
   expired, the question stayed queued (`recipient_unavailable`), and Pi read it and replied at
   its next turn.
-- An earlier run of this scenario exposed a defect: Pi creates a project's session directory with the first saved
-  entry, so the first session in a new project got a random inbox and no wake. The candidate
-  fixes it.
+- An earlier run of this scenario exposed a defect: Pi creates a project's session directory with
+  the first saved entry, so the first session in a new project got a random inbox and no wake.
+  The candidate fixes it.
 - Focused tests covered:
   - an enrolled session that keeps its inbox after its native binding is cleared, and a running
     launch that keeps its session and claim;
@@ -34,6 +36,7 @@
   - a finish retry while a successor is stopped before its session opens, and after a clock
     rollback;
   - recovery that stops at the registration deadline;
+  - a hundred silent connections to the wake endpoint;
   - a first session whose directory does not exist yet.
 
   Each one failed without its fix.
