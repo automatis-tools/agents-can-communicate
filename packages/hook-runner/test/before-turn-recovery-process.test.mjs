@@ -28,6 +28,8 @@ const program = `
       cwd: process.env.ACC_TEST_WORKSPACE, targets: [] },
     readProcessTable: async () => new Map(),
     probeClientVersion: async () => "1.0.0",
+    // Not about the budget: a loaded machine must not make the hook fail open.
+    budgetMs: 30_000,
   });
   process.stdout.write(JSON.stringify({ stdout: result.stdout,
     sessions: result.sessions, failed: result.failed,

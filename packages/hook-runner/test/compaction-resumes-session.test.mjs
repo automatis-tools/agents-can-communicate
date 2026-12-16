@@ -7,6 +7,10 @@ import test from "node:test";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
+
 const adapter = {
   id: "test_harness",
   client: { command: "test-harness", versionArgs: ["--version"] },
@@ -31,6 +35,7 @@ const start = ({ root, dataHome }) => runHook({ includeSessions: true,
   readProcessTable: async () => new Map(),
   payload: { kind: "sessionStart", sessionId: "same-harness-session", cwd: root,
     model: null, parentSessionId: null, tool: null, targets: [] },
+  ...UNHURRIED,
 });
 
 test("a repeated SessionStart after compaction resumes the bound ACC session", async t => {
