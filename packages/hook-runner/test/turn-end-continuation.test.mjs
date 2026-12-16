@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // A client whose end-of-turn hook can hold the turn open, and carries text to
 // the model when it does - Antigravity CLI's Stop, answered with
@@ -14,9 +14,6 @@ import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 // is anything worth continuing for; the adapter's part is the shape, and its
 // own ceiling, which it reads from the payload the runner hands back to it.
 const platform = `${process.platform}-${process.arch}`;
-// No case here is about the budget of a running hook, so a loaded machine must not
-// spend it. The one case about a completed hook's deadline moves the clock itself.
-const UNHURRIED = { budgetMs: 30_000 };
 const echo = sync => ({
   text: (sync.messages ?? []).map(message => `id ${message.messageId} | ${message.body}`)
     .join("\n"),

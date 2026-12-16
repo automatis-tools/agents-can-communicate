@@ -8,11 +8,7 @@ import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
-
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 async function stage(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-tool-owner-")));

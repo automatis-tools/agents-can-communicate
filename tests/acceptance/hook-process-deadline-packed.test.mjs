@@ -23,6 +23,11 @@ const onSlowClock = (packed, probeLog) => ({
     "../helpers/slow-hook-clock.mjs")).href, packed.hookBin, "claude_code"],
   env: { ACC_TEST_CLOCK_TIMES: String(CLOCK_TIMES), ACC_TEST_PROBE_LOG: probeLog },
 });
+const recordsOf = async file => (await readFile(file, "utf8").catch(error => {
+  if (error.code === "ENOENT") return "";
+  throw error;
+})).split("\n").filter(Boolean);
+const probesIn = async probeLog => (await recordsOf(probeLog)).map(line => JSON.parse(line));
 
 for (const command of ["git", "claude", "ps"]) {
 test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
@@ -31,7 +36,15 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
   const packed = await createPackedAcc(t);
   const shim = path.join(packed.clientBin, command);
   const pidFile = path.join(packed.root, "owned-probe-pids");
-  await writeFile(shim, '#!/bin/sh\nprintf \'%s\\n\' "$$" >> "$ACC_FIXTURE_PROBE_PID"\ntrap \'\' TERM\nexec /bin/sleep 3600\n');
+  // Ready means SIGTERM is already ignored. The hook process is held until then,
+  // so no cap reaches a shell that SIGTERM would still end.
+  const readyFile = path.join(packed.root, "ready-probe-pids");
+  await writeFile(shim, `#!/bin/sh
+printf '%s\\n' "$$" >> "$ACC_FIXTURE_PROBE_PID"
+trap '' TERM
+printf '%s\\n' "$$" >> "$ACC_TEST_PROBE_READY"
+exec /bin/sleep 3600
+`);
   await chmod(shim, 0o755);
   const sessionId = `slow-${command}-native`;
   const participantId = `slow-${command}-writer`;
@@ -40,10 +53,10 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
   const child = spawn(process.execPath, hook.args, {
     cwd: packed.project,
     env: { ...packed.env, ...hook.env, ACC_FIXTURE_PROBE_PID: pidFile, ACC_PARTICIPANT: participantId,
+      ACC_TEST_HELD_PROBE: command, ACC_TEST_PROBE_READY: readyFile,
       // Git has no cap of its own: what bounds it is the hook's whole budget,
       // which passes here while Git runs.
-      ...(command === "git" ? { ACC_TEST_EXPIRE_PROBE: "git",
-        ACC_TEST_EXPIRE_MS: String(HOOK_BUDGET_MS) } : {}) },
+      ...(command === "git" ? { ACC_TEST_EXPIRE_MS: String(HOOK_BUDGET_MS) } : {}) },
     stdio: ["pipe", "pipe", "pipe"],
   });
   let stdout = "", stderr = "", watchdogFired = false;
@@ -65,11 +78,7 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
     await exited;
     // The shim execs sleep in the recorded PID. Only fixture-owned processes
     // are killed; an aborted probe may already have exited normally.
-    const recorded = await readFile(pidFile, "utf8").catch(error => {
-      if (error.code === "ENOENT") return "";
-      throw error;
-    });
-    const probePids = [...new Set(recorded.trim().split(/\s+/).filter(Boolean).map(Number))];
+    const probePids = [...new Set((await recordsOf(pidFile)).map(Number))];
     for (const pid of probePids) {
       assert.ok(Number.isInteger(pid) && pid > 0, "fixture recorded an invalid probe PID");
       try { process.kill(pid, "SIGKILL"); } catch (error) {
@@ -78,9 +87,12 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
     }
     await rm(shim, { force: true });
   }
-  const limits = (await readFile(probeLog, "utf8")).trim().split("\n").map(line => JSON.parse(line))
-    .filter(probe => probe.command === command).map(probe => probe.timeout);
-  assert.ok(limits.length > 0, `the stalled ${command} probe never ran`);
+  const probes = (await probesIn(probeLog)).filter(probe => probe.command === command);
+  const limits = probes.map(probe => probe.timeout);
+  assert.ok(probes.length > 0, `the stalled ${command} probe never ran`);
+  const ready = await recordsOf(readyFile);
+  assert.deepEqual(probes.filter(probe => !ready.includes(String(probe.pid))), [],
+    `a ${command} probe was not yet ignoring SIGTERM`);
   assert.equal(watchdogFired, false, "the hook waited for a probe nothing ended");
   assert.deepEqual(result, [0, null]);
   assert.ok(Buffer.byteLength(stderr) <= 512);
@@ -135,7 +147,8 @@ test("windows: the installed hook bounds a hung claude.cmd version probe",
       + `appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");\n`
       + "setInterval(() => {}, 60000);\n" });
     const sessionId = "hung-claude-cmd";
-    const hook = onSlowClock(packed, path.join(packed.root, "probes.jsonl"));
+    const probeLog = path.join(packed.root, "probes.jsonl");
+    const hook = onSlowClock(packed, probeLog);
     const child = spawn(process.execPath, hook.args, {
       cwd: packed.project, env: { ...packed.env, ...hook.env, ACC_PARTICIPANT: "hung-cmd-writer" },
       stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
@@ -163,6 +176,12 @@ test("windows: the installed hook bounds a hung claude.cmd version probe",
     assert.ok(pids.length > 0, "the hung claude.cmd probe never ran");
     assert.deepEqual(survivors, [], "the node claude.cmd started outlived the hook");
     assert.equal(watchdogFired, false, "the hook waited for a probe nothing ended");
+    // cmd.exe runs the shim, so the client is named on its command line.
+    const limits = (await probesIn(probeLog))
+      .filter(probe => /claude\.cmd/i.test(probe.args.join(" "))).map(probe => probe.timeout);
+    assert.ok(limits.length > 0, "the hook never started claude.cmd");
+    assert.ok(limits.every(limit => limit > 0 && limit <= PROBE_CAP_MS),
+      `the probe was given longer than its cap: ${limits}`);
     assert.deepEqual(result, [0, null]);
     const binding = await packed.findBinding(sessionId);
     assert.ok(binding, "a hung optional probe prevented the session from attaching");

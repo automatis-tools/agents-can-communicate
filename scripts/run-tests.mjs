@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { TEST_FILE_CONCURRENCY, nodeTestArguments, skipsFsync, testBatches, testEnvironment,
   testFileTimeout } from "./test-runner-plan.mjs";
+import { withoutClients } from "./client-free-path.mjs";
 import { runnerOptions } from "./test-shards.mjs";
 import { invalidateGateProofs, hasPassed, receiptDecision, savePassed, testFingerprint } from "./gate-cache.mjs";
 import { gateIdentity, readGateTimings, writeGateDiagnostic } from "./gate-diagnostics.mjs";
@@ -126,6 +127,9 @@ async function execute() {
   try {
     template = await phase("packed-template", () => createPackedTemplate());
     console.log(`packed template ready in ${(events.at(-1).durationMs / 1000).toFixed(2)} s`);
+    // Only the test processes get this PATH. The receipt fingerprints the runner's
+    // own environment, which never holds the name of this run's directory.
+    const testEnv = await withoutClients(testEnvironment(), { links: path.join(reportDir, "path") });
     for (const [index, batch] of batches.entries()) {
       // With timings requested, the reporter streams this batch's records next
       // to them, and the timings are rewritten after every batch: a run killed
@@ -136,7 +140,7 @@ async function execute() {
           .then(() => writeFile(runningTimings, "")).then(() => true, () => false);
       const report = streamed ? runningTimings : path.join(reportDir, `batch-${index + 1}.jsonl`);
       const result = await phase("batch-execution", () => runTestBatch(batch, { cwd: repo, report,
-        env: { ...testEnvironment(), ACC_TEST_PACKED_TEMPLATE: template } }));
+        env: { ...testEnv, ACC_TEST_PACKED_TEMPLATE: template } }));
       Object.assign(events.at(-1), { fileCount: batch.length, result: result.code === 0 ? "passed" : "failed" });
       if (result.code !== 0) failed.push(index + 1);
       const timing = await readGateTimings(report);

@@ -5,6 +5,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { UNHURRIED } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
 
 // Installed hook processes and filesystem state, not model/capability evidence.
@@ -22,9 +23,8 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     payload: { kind: "sessionStart", sessionId, cwd: packed.project },
     readProcessTable: async () => new Map(),
     probeClientVersion: async () => { await delay(100); return null; },
-    // Only the case that passes its own budget is about it: a loaded machine
-    // must not make any other hook fail open.
-    budgetMs: 30_000, ...extra });
+    // Only the case that passes its own budget is about it.
+    ...UNHURRIED, ...extra });
 
   await t.test("concurrent first starts and reattachments share a usable binding", async () => {
     const starts = await Promise.all(Array.from({ length: 3 }, () => start("same-native")));

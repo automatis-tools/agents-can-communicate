@@ -6,10 +6,7 @@ import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
 
 const adapter = {
   id: "test_harness",

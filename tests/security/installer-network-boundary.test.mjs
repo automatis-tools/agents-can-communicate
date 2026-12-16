@@ -7,6 +7,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { nodeDirectory } from "../helpers/path-without-clients.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../..");
@@ -29,7 +30,7 @@ test("the actual hook does not load the explicit installation network module", a
       return next(url, context);
     } });`);
   const env = { ...process.env, HOME: home, CODEX_HOME: path.join(home, ".codex"),
-    GIT_DIR: "", GIT_WORK_TREE: "", NODE_OPTIONS: "", PATH: path.dirname(process.execPath) };
+    GIT_DIR: "", GIT_WORK_TREE: "", NODE_OPTIONS: "", PATH: nodeDirectory() };
   for (const key of Object.keys(env)) if (key.startsWith("ACC_")) delete env[key];
   Object.assign(env, { ACC_DATA_HOME: path.join(root, "data"), ACC_NO_UPDATE_CHECK: "1" });
   const result = run(process.execPath, ["--import", pathToFileURL(preload).href,

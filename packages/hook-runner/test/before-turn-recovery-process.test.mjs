@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
 
 const execute = promisify(execFile);
 const runner = new URL("../src/runner.mjs", import.meta.url).href;
@@ -28,8 +29,7 @@ const program = `
       cwd: process.env.ACC_TEST_WORKSPACE, targets: [] },
     readProcessTable: async () => new Map(),
     probeClientVersion: async () => "1.0.0",
-    // Not about the budget: a loaded machine must not make the hook fail open.
-    budgetMs: 30_000,
+    ...${JSON.stringify(UNHURRIED)},
   });
   process.stdout.write(JSON.stringify({ stdout: result.stdout,
     sessions: result.sessions, failed: result.failed,

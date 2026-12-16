@@ -13,16 +13,13 @@ import { runHook } from "../../packages/hook-runner/src/runner.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 import { slowClock } from "../helpers/slow-clock.mjs";
 
 const SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5Q9";
 const META_SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5QA";
 const SESSION = "session_native_acceptance";
 const PID = process.ppid;
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
 const envelope = data => JSON.stringify({ code: 0, msg: "success", data, request_id: "request_test" });
 
 async function place(t) {

@@ -10,16 +10,13 @@ import { createId } from "@agents-can-communicate/protocol";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // A live transport accepted a peer message and nothing followed: no retrieval,
 // no acknowledgement. Fifteen minutes later the recipient's next turn shows the
 // body once more, through the certified hook path, and says it is a repeat.
 const REPEAT_AFTER_MS = 15 * 60 * 1000;
 const platform = `${process.platform}-${process.arch}`;
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
 
 const adapter = ({ nextTurn = true } = {}) => ({
   id: "rep",

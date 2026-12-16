@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { writeFakeClient } from "../helpers/fake-client.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
@@ -81,6 +82,39 @@ test("only a complete unchanged successful run can satisfy the next pre-push tes
   assert.equal((await f.invoke(["--shard", "1/1"])).code, 0);
   assert.equal((await f.invoke(["--if-needed"])).code, 0);
   assert.equal(await f.count(), 4, "a partial-selection run certified the next full gate");
+});
+
+// The directory that hides a client has another name in every run.
+test("the suite cannot start an installed client, and its receipt still hits", {
+  skip: process.platform === "win32" && "Windows keeps its PATH",
+}, async t => {
+  const f = await fixture(t);
+  const bin = path.join(f.base, "bin");
+  const seen = path.join(f.base, "seen");
+  await mkdir(bin);
+  await writeFakeClient(bin, "codex", { output: "codex-cli 9.9.9" });
+  await writeFakeClient(bin, "acc-probe-tool", { output: "kept" });
+  await writeFile(path.join(f.root, "tests/clients.test.mjs"), `
+    import assert from "node:assert/strict";
+    import { execFileSync } from "node:child_process";
+    import { writeFileSync } from "node:fs";
+    import test from "node:test";
+    test("no client on PATH", () => {
+      assert.equal(execFileSync("acc-probe-tool", { encoding: "utf8" }), "kept\\n");
+      assert.throws(() => execFileSync("codex"), { code: "ENOENT" });
+      writeFileSync(${JSON.stringify(seen)}, process.env.PATH.split(":")[0]);
+    });
+  `);
+  const env = { PATH: [bin, process.env.PATH].join(path.delimiter) };
+  const first = await f.invoke([], env);
+  assert.equal(first.code, 0, first.stdout);
+  assert.match(first.stdout, /test gate receipt after run: saved/);
+  const links = await readFile(seen, "utf8");
+  assert.notEqual(links, bin);
+  await assert.rejects(access(links), { code: "ENOENT" }, "the run left its links behind");
+  const second = await f.invoke(["--if-needed"], env);
+  assert.match(second.stdout, /already passed the full suite/);
+  assert.equal(await f.count(), 1);
 });
 
 test("a failed rerun and inputs changed during a green run both invalidate success", async t => {
