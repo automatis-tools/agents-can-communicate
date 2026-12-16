@@ -361,7 +361,10 @@ test("a stdout writer that never calls back times out without committing", async
 
 test("a contended offer deadline cannot publish after commit rejects", async t => {
   const { invoke, receipt, recipient } = await fixture(t);
-  const result = await invoke("beforeTurn", "recipient-session", { budgetMs: 1_500 });
+  // The turn must have an offer to commit, so it gets the long budget, and the
+  // clock passes its deadline once the commit is waiting. A short real budget
+  // ran out inside the turn on a loaded machine and left nothing to reject.
+  const result = await invoke("beforeTurn", "recipient-session", UNHURRIED);
   let releaseWriter;
   let announceWriter;
   const writerHeld = new Promise(resolve => { announceWriter = resolve; });
@@ -371,7 +374,11 @@ test("a contended offer deadline cannot publish after commit rejects", async t =
   }, { kinds: [] });
   await writerHeld;
 
-  await assert.rejects(result.commitOffers(), /budget|deadline|store lock/);
+  const rejected = assert.rejects(result.commitOffers(), /budget|deadline|store lock/);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const realNow = Date.now;
+  t.mock.method(Date, "now", () => realNow() + UNHURRIED.budgetMs);
+  await rejected;
   assert.equal((await receipt()).state, "queued");
   releaseWriter();
   await blocker;

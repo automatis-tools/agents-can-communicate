@@ -12,6 +12,16 @@ for (const command of ["git", "claude", "ps"]) {
 test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
   skip: process.platform === "win32" ? "the owned probe fixture uses a POSIX shell and /bin/sleep" : false,
 }, async t => {
+  // The probe's own limit can kill the stand-in before its first line when the
+  // machine is slow to start a shell. Such a run stalled no probe, so it says
+  // nothing about the bound, and a fresh one takes its place.
+  for (let left = 4; !await stalled(t, command); left -= 1) {
+    assert.ok(left > 0, `the stalled ${command} probe never ran`);
+  }
+});
+}
+
+async function stalled(t, command) {
   const packed = await createPackedAcc(t);
   const shim = path.join(packed.clientBin, command);
   const pidFile = path.join(packed.root, "owned-probe-pids");
@@ -58,7 +68,7 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
     }
     await rm(shim, { force: true });
   }
-  assert.ok(probePids.length > 0, `the stalled ${command} probe never ran`);
+  if (probePids.length === 0) return false;
   assert.equal(watchdogFired, false, `the hook needed its 8-second watchdog (${elapsedMs}ms)`);
   assert.deepEqual(result, [0, null]);
   assert.ok(Buffer.byteLength(stderr) <= 512);
@@ -94,7 +104,7 @@ test(`the installed hook bounds its ${command} probe when it ignores SIGTERM`, {
     await packed.acc(["heartbeat", "--session", binding.accSessionId,
       "--generation", binding.generation]);
   }
-});
+  return true;
 }
 
 // The Windows side of the same bound. npm installs a client as a `.cmd`, which
