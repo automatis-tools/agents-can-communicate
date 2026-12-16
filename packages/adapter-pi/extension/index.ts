@@ -71,7 +71,7 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 		const authorization = request.headers.authorization ?? "";
 		const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
 		if (!equalToken(supplied, token)) {
-			response.writeHead(401, { connection: "close" }).end();
+			response.writeHead(401).end();
 			return;
 		}
 		unauthenticated.delete(request.socket);

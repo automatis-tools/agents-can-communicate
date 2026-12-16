@@ -92,13 +92,15 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   const silent = Array.from({ length: 40 }, () => {
     const socket = connect(Number(port), "127.0.0.1");
     let answer = "";
-    const connected = new Promise(resolve => socket.once("connect", resolve).once("error", resolve));
+    const connected = new Promise((resolve, reject) => socket.once("connect", resolve).once("error", reject));
     const closed = new Promise(resolve => socket.on("data", chunk => { answer += chunk; })
       .on("error", () => {}).on("close", () => resolve(answer)));
     return { connected, closed };
   });
   await Promise.all(silent.map(socket => socket.connected));
-  assert.equal(await silent[0].closed, "", "the oldest connection over the cap is dropped, not left to time out");
+  // The server accepts them in its own order, so any of them can be the oldest.
+  assert.equal(await Promise.race(silent.map(socket => socket.closed)), "",
+    "the oldest connection over the cap is dropped, not left to time out");
   slow.end(body);
   assert.equal((await answered).statusCode, 202, "newer connections must not cut off an authenticated wake");
   assert.equal(prompts.splice(0).length, 1);
