@@ -5,16 +5,15 @@ import net from "node:net";
 import path from "node:path";
 
 import { createClaudeCodeAdapter } from "@agents-can-communicate/adapter-claude-code";
-import { createCoordinationService } from "@agents-can-communicate/core";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
 import { createDeliveryRouter } from "@agents-can-communicate/delivery-router";
 import { readInstalledLivePolicy, recordInstall } from "@agents-can-communicate/installer";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../../packages/hook-runner/src/runner.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 
 // The installed path end to end, short of the vendor: the real hook binds a
 // Claude Code session to its inbox, the real router offers a peer's question
@@ -25,6 +24,9 @@ import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 // client process is alive, and the registry is keyed by that pid.
 const CLAUDE_PID = process.ppid;
 const CLAUDE_SESSION = "6665aab9-5400-477d-9010-1cad40dfe9d7";
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 
 async function place(t) {
   waitForWorkers(t);
@@ -61,17 +63,14 @@ async function place(t) {
   const claudeHook = (hookEventName, extra = {}) => runHook({ adapterId: "claude_code",
     adapters: { claude_code: claude }, dataHome, env, platform: "darwin-arm64",
     readProcessTable: async () => table, probeClientVersion: async () => "2.1.282",
-    payload: { hook_event_name: hookEventName, session_id: CLAUDE_SESSION, cwd: project, ...extra } });
+    payload: { hook_event_name: hookEventName, session_id: CLAUDE_SESSION, cwd: project, ...extra },
+    ...UNHURRIED });
   const receiver = await claudeHook("SessionStart");
   const peer = await runHook({ adapterId: "kimi", adapters: { kimi: createKimiAdapter() }, dataHome,
     readProcessTable: async () => new Map(), probeClientVersion: async () => null,
-    payload: { hook_event_name: "SessionStart", session_id: "kimi-peer", cwd: project } });
-  // The peer's later commands have their own lifetime. The service returned
-  // by runHook retains that one startup hook's absolute five-second deadline.
-  const { clock, ids, store: hookStore } = peer.service;
-  const store = await openFilesystemStore({ root: hookStore.root,
-    workspaceId: hookStore.workspaceId, clock, ids });
-  const service = createCoordinationService({ store, clock, ids });
+    payload: { hook_event_name: "SessionStart", session_id: "kimi-peer", cwd: project },
+    ...UNHURRIED });
+  const service = await serviceAfterHook(peer);
   const recipientId = (await service.locateSession(receiver.accSessionId)).record.participantId;
   const router = createDeliveryRouter({ service, adapters: { claude_code: claude },
     clock: { now: () => new Date().toISOString() }, platform: "darwin-arm64",

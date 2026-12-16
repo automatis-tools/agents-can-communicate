@@ -6,20 +6,22 @@ import os from "node:os";
 import path from "node:path";
 
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
-import { createCoordinationService } from "@agents-can-communicate/core";
 import { createDeliveryRouter } from "@agents-can-communicate/delivery-router";
 import { readInstalledLivePolicy, recordInstall } from "@agents-can-communicate/installer";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../../packages/hook-runner/src/runner.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 
 const SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5Q9";
 const META_SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5QA";
 const SESSION = "session_native_acceptance";
 const PID = process.ppid;
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 const envelope = data => JSON.stringify({ code: 0, msg: "success", data, request_id: "request_test" });
 
 async function place(t) {
@@ -81,17 +83,16 @@ async function place(t) {
   const hook = (hookEventName, extra = {}) => runHook({ adapterId: "kimi", adapters: { kimi },
     dataHome, env: { KIMI_CODE_HOME: home }, platform: "darwin-arm64",
     readProcessTable: async () => table, probeClientVersion: async () => "2.4.0",
-    payload: { hook_event_name: hookEventName, session_id: SESSION, cwd: project, ...extra } });
+    payload: { hook_event_name: hookEventName, session_id: SESSION, cwd: project, ...extra },
+    ...UNHURRIED });
   const receiver = await hook("SessionStart");
   const peer = await runHook({ adapterId: "kimi", adapters: { kimi: createKimiAdapter() }, dataHome,
     readProcessTable: async () => new Map(), probeClientVersion: async () => null,
-    payload: { hook_event_name: "SessionStart", session_id: "peer", cwd: project } });
-  const { clock, ids, store: hookStore } = peer.service;
-  const store = await openFilesystemStore({ root: hookStore.root,
-    workspaceId: hookStore.workspaceId, clock, ids });
-  const service = createCoordinationService({ store, clock, ids });
+    payload: { hook_event_name: "SessionStart", session_id: "peer", cwd: project },
+    ...UNHURRIED });
+  const service = await serviceAfterHook(peer);
   const recipientId = (await service.locateSession(receiver.accSessionId)).record.participantId;
-  const router = createDeliveryRouter({ service, adapters: { kimi }, clock,
+  const router = createDeliveryRouter({ service, adapters: { kimi }, clock: service.clock,
     platform: "darwin-arm64",
     readLivePolicy: ({ adapter }) => readInstalledLivePolicy({ dataHome, adapterId: adapter.id }) });
   const ask = clientMessageId => service.sendMessage({ sessionId: peer.accSessionId,

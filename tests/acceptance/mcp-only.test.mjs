@@ -11,6 +11,7 @@ import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { runHook } from "@agents-can-communicate/hook-runner";
 
 import { cleanupStack, removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 import { PROTOCOL_META, connectMcp } from "../helpers/mcp-client.mjs";
 
 const run = promisify(execFile);
@@ -90,9 +91,12 @@ test("a guarded workspace degrades to advisory when an MCP client joins", async 
     renderContext: () => "", denyOutcome: reason => ({ stdout: reason }) };
   const attached = await runHook({ adapterId: "guarding", adapters: { guarding },
     dataHome: place.dataHome, probeClientVersion: async () => "1.0.0",
+    // Not about the hook's budget: a loaded machine must not make it fail open.
+    budgetMs: 30_000,
     payload: { kind: "sessionStart", sessionId: "harness-1", cwd: place.cwd,
       model: null, parentSessionId: null, tool: null, targets: [] } });
-  await attached.service.acquireClaim({ sessionId: attached.accSessionId,
+  const service = await serviceAfterHook(attached);
+  await service.acquireClaim({ sessionId: attached.accSessionId,
     generation: attached.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "porting" });
 

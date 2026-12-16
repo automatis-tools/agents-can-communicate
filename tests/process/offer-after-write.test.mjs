@@ -8,6 +8,7 @@ import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { completeHookOutput, writeOutput } from "../../bin/acc-hook.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 
 // Kept cohesive above 300 lines because every case shares one durable
 // two-session hook fixture and jointly proves the stdout/deadline/receipt
@@ -28,20 +29,16 @@ const adapter = {
 };
 
 const noProcessTable = async () => new Map();
-// Setup starts sessions and is no subject of any case here: a start that missed
-// the five-second hook budget on a loaded Windows runner failed open, and its
-// late continuation still held the store lock the next step waited on. Cases
-// about the budget pass their own.
-const SETUP = { budgetMs: 30_000 };
-// A turn whose case reads and asserts between the turn and its offer commit:
-// the commit has to land inside the turn's budget, and on a loaded windows-latest
-// runner the case's own checks used the default five seconds up first.
+// Every hook here that is not about its budget gets this one. On a loaded Windows
+// runner a start that missed the default five seconds failed open, and its late
+// continuation still held the store lock the next step waited on; a turn's own
+// offer commit has to land inside its budget too, after the case's reads and
+// checks. Cases about the budget pass their own.
 const UNHURRIED = { budgetMs: 30_000 };
 const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
   model: null, parentSessionId: null, tool: null, targets: [] });
 
-async function fixture(t, { clientVersion = "1.0.0", selectedAdapter = adapter,
-  setup = SETUP } = {}) {
+async function fixture(t, { clientVersion = "1.0.0", selectedAdapter = adapter } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-offer-write-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-offer-data-")));
   t.after(() => Promise.all([removeFixture(root),
@@ -49,19 +46,19 @@ async function fixture(t, { clientVersion = "1.0.0", selectedAdapter = adapter,
   const invoke = (kind, sessionId, options = {}) => runHook({ includeSessions: true, adapterId: "test",
     payload: event(kind, root, sessionId), adapters: { test: selectedAdapter }, dataHome,
     readProcessTable: noProcessTable, probeClientVersion: async () => clientVersion,
-    ...options });
-  const recipient = await invoke("sessionStart", "recipient-session", setup);
-  const sender = await invoke("sessionStart", "sender-session", setup);
+    ...UNHURRIED, ...options });
+  const recipient = await invoke("sessionStart", "recipient-session");
+  const sender = await invoke("sessionStart", "sender-session");
   const recipientId = recipient.sessions
     .find(item => item.sessionId === recipient.accSessionId).participantId;
-  const message = await sender.service.sendMessage({ sessionId: sender.accSessionId,
+  const service = await serviceAfterHook(sender);
+  const message = await service.sendMessage({ sessionId: sender.accSessionId,
     generation: sender.generation, clientMessageId: "client_offer_after_write",
     toParticipantIds: [recipientId], kind: "question", obligation: "reply",
     subject: "Write boundary", body: "Commit only after these bytes cross." });
-  const receipt = async () => (await recipient.service.store.snapshot(
-    recipient.service.store.workspaceId)).receipts
+  const receipt = async () => (await service.store.snapshot(service.store.workspaceId)).receipts
     .find(item => item.messageId === message.messageId);
-  return { invoke, message, receipt, recipient, recipientId, sender };
+  return { invoke, message, receipt, recipient, recipientId, sender, service };
 }
 
 test("renderer existence cannot deliver for an adapter with no certified capabilities", async t => {
@@ -84,7 +81,7 @@ test("next-turn offer stays queued until the stdout writer completes", async t =
       "the receipt advanced while stdout was still crossing its boundary");
   };
 
-  const result = await invoke("beforeTurn", "recipient-session", UNHURRIED);
+  const result = await invoke("beforeTurn", "recipient-session");
   assert.equal((await receipt()).state, "queued");
   await writeOutput(result.stdout);
   assert.equal((await receipt()).state, "queued");
@@ -96,12 +93,12 @@ test("next-turn offer stays queued until the stdout writer completes", async t =
 });
 
 test("the offer records the exact client version observed for the recipient session", async t => {
-  const { invoke, message, sender } = await fixture(t);
+  const { invoke, message, service } = await fixture(t);
   const result = await invoke("beforeTurn", "recipient-session");
   await result.commitOffers();
 
-  const events = (await sender.service.store.eventsSince(
-    sender.service.store.workspaceId, null, 100)).events;
+  const events = (await service.store.eventsSince(
+    service.store.workspaceId, null, 100)).events;
   const offered = events.find(item => item.type === "message.offer_succeeded"
     && item.payload.messageId === message.messageId);
   assert.equal(offered.payload.clientVersion, "1.0.0");
@@ -133,7 +130,7 @@ for (const [label, clientVersion] of [["a later release", "9.9.9"],
 }
 
 test("a failed reattach cannot invent client facts for a later turn", async t => {
-  const { invoke, message, sender } = await fixture(t);
+  const { invoke, message, service } = await fixture(t);
   const reattach = await invoke("sessionStart", "recipient-session", {
     probeClientVersion: async () => null,
     readProcessTable: async () => { throw new Error("process table unavailable"); },
@@ -142,8 +139,8 @@ test("a failed reattach cannot invent client facts for a later turn", async t =>
 
   const laterTurn = await invoke("beforeTurn", "recipient-session");
   await laterTurn.commitOffers();
-  const events = (await sender.service.store.eventsSince(
-    sender.service.store.workspaceId, null, 100)).events;
+  const events = (await service.store.eventsSince(
+    service.store.workspaceId, null, 100)).events;
   const offered = events.find(item => item.type === "message.offer_succeeded"
     && item.payload.messageId === message.messageId);
 
@@ -154,31 +151,24 @@ test("a failed reattach cannot invent client facts for a later turn", async t =>
 });
 
 test("committing the same prepared offers twice is idempotent", async t => {
-  const { invoke, message, receipt, sender } = await fixture(t);
+  const { invoke, message, receipt, service } = await fixture(t);
   const result = await invoke("beforeTurn", "recipient-session");
 
   await result.commitOffers();
   await result.commitOffers();
 
   assert.equal((await receipt()).state, "offered");
-  const events = (await sender.service.store.eventsSince(
-    sender.service.store.workspaceId, null, 100)).events;
+  const events = (await service.store.eventsSince(
+    service.store.workspaceId, null, 100)).events;
   assert.equal(events.filter(item => item.type === "message.offer_succeeded"
     && item.payload.messageId === message.messageId).length, 1);
 });
 
 test("a rejected offer commit leaves that receipt queued", async t => {
-  // The default budget at startup: this case expires it on purpose, below.
-  const { invoke, receipt, recipient } = await fixture(t, { setup: {} });
+  const { invoke, receipt, recipient, service } = await fixture(t);
   const result = await invoke("beforeTurn", "recipient-session");
-  // The startup hook's service is scoped to its five-second budget. Expire it
-  // deliberately: under suite load the old fixture accidentally exercised that
-  // timeout instead of closing the recipient and testing offer rejection.
-  t.mock.method(Date, "now", () => recipient.deadlineAt);
-  try {
-    await result.service.closeSession({ sessionId: recipient.accSessionId,
-      generation: recipient.generation });
-  } finally { t.mock.restoreAll(); }
+  await service.closeSession({ sessionId: recipient.accSessionId,
+    generation: recipient.generation });
 
   await assert.rejects(result.commitOffers, /target|generation|open session/);
 
@@ -198,8 +188,8 @@ test("an expired hook budget refuses to start an offer commit", async t => {
 });
 
 test("a retrieved obligation becomes a pending count without claiming a live offer", async t => {
-  const { invoke, message, receipt, recipient } = await fixture(t);
-  await recipient.service.readInbox({ sessionId: recipient.accSessionId,
+  const { invoke, message, receipt, recipient, service } = await fixture(t);
+  await service.readInbox({ sessionId: recipient.accSessionId,
     generation: recipient.generation, messageId: message.messageId });
   assert.equal((await receipt()).state, "retrieved");
   const before = await receipt();
@@ -230,10 +220,10 @@ test("an offered obligation becomes a pending count without another offer", asyn
 });
 
 test("one turn offers every fitting addressed and already-present room receipt once", async t => {
-  const { invoke, recipient, recipientId, sender } = await fixture(t);
-  const other = await invoke("sessionStart", "other-recipient-session", SETUP);
+  const { invoke, recipient, recipientId, sender, service } = await fixture(t);
+  const other = await invoke("sessionStart", "other-recipient-session");
   const otherId = other.sessions.find(item => item.sessionId === other.accSessionId).participantId;
-  const send = (clientMessageId, toParticipantIds, subject) => sender.service.sendMessage({
+  const send = (clientMessageId, toParticipantIds, subject) => service.sendMessage({
     sessionId: sender.accSessionId, generation: sender.generation, clientMessageId,
     toParticipantIds, kind: "note", obligation: "none", subject, body: `${subject} body`,
   });
@@ -241,18 +231,18 @@ test("one turn offers every fitting addressed and already-present room receipt o
   const shared = await send("client_shared", [recipientId, otherId], "shared");
   const room = await send("client_room", [], "room-only");
 
-  const result = await invoke("beforeTurn", "recipient-session", UNHURRIED);
+  const result = await invoke("beforeTurn", "recipient-session");
   assert.match(result.stdout, new RegExp(direct.messageId));
   assert.match(result.stdout, new RegExp(shared.messageId));
   assert.match(result.stdout, new RegExp(room.messageId));
   assert.match(result.stdout, /room-only body/);
-  const attention = await recipient.service.sync({ sessionId: recipient.accSessionId,
+  const attention = await service.sync({ sessionId: recipient.accSessionId,
     scope: "delta" });
   assert.equal(attention.attention.some(item => item.sourceId === room.messageId), false,
     "a valid room note created live obligation attention");
   await result.commitOffers();
 
-  const receipts = (await sender.service.store.snapshot(sender.service.store.workspaceId))
+  const receipts = (await service.store.snapshot(service.store.workspaceId))
     .receipts;
   const state = (messageId, participantId) => receipts.find(item =>
     item.messageId === messageId && item.recipientParticipantId === participantId)?.state;
@@ -360,12 +350,12 @@ test("a stdout writer that never calls back times out without committing", async
 });
 
 test("a contended offer deadline cannot publish after commit rejects", async t => {
-  const { invoke, receipt, recipient } = await fixture(t);
+  const { invoke, receipt, service } = await fixture(t);
   const result = await invoke("beforeTurn", "recipient-session", { budgetMs: 1_500 });
   let releaseWriter;
   let announceWriter;
   const writerHeld = new Promise(resolve => { announceWriter = resolve; });
-  const blocker = recipient.service.store.transaction(async () => {
+  const blocker = service.store.transaction(async () => {
     announceWriter();
     await new Promise(resolve => { releaseWriter = resolve; });
   }, { kinds: [] });
