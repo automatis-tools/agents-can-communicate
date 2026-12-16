@@ -7,8 +7,10 @@ import test from "node:test";
 import { projectContext, projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { recordInstall } from "@agents-can-communicate/installer";
 
-import { canonicalTarget, covers, resourceFor, runHook } from "../src/runner.mjs";
+import { canonicalTarget, covers, resourceFor, runHook as runHookOnBudget }
+  from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // Kept cohesive above 300 lines because these tests share one real hook/store
 // harness and jointly prove its fail-open lifecycle, guard, and turn-delivery
@@ -18,6 +20,9 @@ import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 // point: the runner must speak each client's own contract, and a shape borrowed
 // from the other one denies nothing at all.
 const platform = `${process.platform}-${process.arch}`;
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const runHook = options => runHookOnBudget({ budgetMs: 30_000, ...options });
 const pass = (client, version, capability) => ({ client, version, platform,
   capability, result: "pass" });
 
@@ -167,14 +172,11 @@ test("a corrupt binding remains an error when beforeTurn recovery is available",
   const bindings = path.join(started.service.store.root, "bindings");
   const [name] = await readdir(bindings);
   await writeFile(path.join(bindings, name), "{broken");
-  const before = await started.service.collectStatus({
-    workspaceId: started.service.store.workspaceId,
-  });
+  const service = await serviceAfterHook(started);
+  const before = await service.collectStatus({ workspaceId: service.store.workspaceId });
 
   const result = await run("kimi", event("beforeTurn"), place);
-  const after = await started.service.collectStatus({
-    workspaceId: started.service.store.workspaceId,
-  });
+  const after = await service.collectStatus({ workspaceId: service.store.workspaceId });
 
   assert.equal(result.exitCode, 0);
   assert.equal(result.failed, true);
@@ -186,7 +188,8 @@ test("beforeTool denies a write into another session's guarded claim", async t =
   const place = await workspace(t);
   const peer = await run("kimi", event("sessionStart",
     { sessionId: "peer-session" }), place);
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:packages/core/**",
     mode: "exclusive", enforcement: "guarded", reason: "porting the store" });
 
@@ -207,7 +210,8 @@ test("beforeTool denies a write into another session's guarded claim", async t =
 test("each client is denied in its own shape", async t => {
   const place = await workspace(t);
   const peer = await run("kimi", event("sessionStart", { sessionId: "peer" }), place);
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "held" });
   await run("gemini_cli", event("sessionStart"), place);
@@ -223,7 +227,8 @@ test("each client is denied in its own shape", async t => {
 test("a session is not blocked by its own claim", async t => {
   const place = await workspace(t);
   const mine = await run("kimi", event("sessionStart"), place);
-  await mine.service.acquireClaim({ sessionId: mine.accSessionId,
+  const service = await serviceAfterHook(mine);
+  await service.acquireClaim({ sessionId: mine.accSessionId,
     generation: mine.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "mine" });
 
@@ -236,7 +241,8 @@ test("a session is not blocked by its own claim", async t => {
 test("an advisory claim does not block, it informs", async t => {
   const place = await workspace(t);
   const peer = await run("kimi", event("sessionStart", { sessionId: "peer" }), place);
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "advisory", reason: "just looking" });
   await run("kimi", event("sessionStart"), place);
@@ -252,7 +258,8 @@ test("an advisory claim does not block, it informs", async t => {
 test("a command the guard cannot read declares no target, so nothing matches", async t => {
   const place = await workspace(t);
   const peer = await run("kimi", event("sessionStart", { sessionId: "peer" }), place);
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "held" });
   await run("kimi", event("sessionStart"), place);
@@ -269,7 +276,8 @@ test("a command the guard cannot read declares no target, so nothing matches", a
 test("a path outside the workspace is not silently treated as inside it", async t => {
   const place = await workspace(t);
   const peer = await run("kimi", event("sessionStart", { sessionId: "peer" }), place);
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "held" });
   await run("kimi", event("sessionStart"), place);
@@ -317,7 +325,8 @@ test("sessionEnd keeps the client's end reason on the closed session", async t =
 
   const ended = await run("kimi", event("sessionEnd", { endReason: "clear" }), place);
 
-  const located = await ended.service.locateSession(started.accSessionId);
+  const service = await serviceAfterHook(ended);
+  const located = await service.locateSession(started.accSessionId);
   assert.equal(located.record.state, "closed");
   assert.equal(located.record.extensions?.endReason, "clear");
 });
@@ -400,7 +409,8 @@ test("a client that denies by exit code is served that way, not with JSON", asyn
   const peer = await runHook({ includeSessions: true, adapterId: "kimi", adapters, dataHome: place.dataHome,
     readProcessTable: noProcessTable, probeClientVersion: testProbe,
     payload: event("sessionStart", { sessionId: "peer", cwd: place.root }) });
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId,
     generation: peer.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "held" });
   await runHook({ includeSessions: true, adapterId: "codex", adapters, dataHome: place.dataHome,
@@ -449,7 +459,8 @@ test("the turn context names only a claim overlapping this session's published i
   async t => {
     const place = await workspace(t);
     const peer = await run("kimi", event("sessionStart", { sessionId: "peer" }), place);
-    await peer.service.acquireClaim({ sessionId: peer.accSessionId,
+    const service = await serviceAfterHook(peer);
+    await service.acquireClaim({ sessionId: peer.accSessionId,
       generation: peer.generation, resource: "file:src/**", mode: "exclusive",
       enforcement: "guarded", reason: "porting" });
 
@@ -462,7 +473,7 @@ test("the turn context names only a claim overlapping this session's published i
     const mine = await runHook({ includeSessions: true, adapterId: "unguarded", adapters, dataHome: place.dataHome,
       readProcessTable: noProcessTable,
       payload: event("sessionStart", { cwd: place.root }) });
-    await mine.service.setIntent({ sessionId: mine.accSessionId,
+    await service.setIntent({ sessionId: mine.accSessionId,
       generation: mine.generation, summary: "editing src", mode: "edit",
       resourceHints: ["file:src/**"] });
     const turn = await runHook({ includeSessions: true, adapterId: "unguarded", adapters, dataHome: place.dataHome,
@@ -484,7 +495,8 @@ test("a session is not warned about its own claim", async t => {
   const mine = await runHook({ includeSessions: true, adapterId: "rendering", adapters,
     dataHome: place.dataHome, readProcessTable: noProcessTable,
     payload: event("sessionStart", { cwd: place.root }) });
-  await mine.service.acquireClaim({ sessionId: mine.accSessionId,
+  const service = await serviceAfterHook(mine);
+  await service.acquireClaim({ sessionId: mine.accSessionId,
     generation: mine.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "mine" });
   await runHook({ includeSessions: true, adapterId: "rendering", adapters, dataHome: place.dataHome,
@@ -563,8 +575,8 @@ test("a session opened by a hook names the client process", async t => {
   const started = await run("kimi", event("sessionStart"), place,
     { readProcessTable: async () => table });
 
-  const record = await started.service.store.ephemeral.get("session",
-    started.accSessionId);
+  const { store } = await serviceAfterHook(started);
+  const record = await store.ephemeral.get("session", started.accSessionId);
   assert.equal(record.pid, 100);
 });
 
@@ -574,8 +586,8 @@ test("a session still opens when the client cannot be named", async t => {
   const started = await run("kimi", event("sessionStart"), place,
     { readProcessTable: async () => new Map() });
 
-  const record = await started.service.store.ephemeral.get("session",
-    started.accSessionId);
+  const { store } = await serviceAfterHook(started);
+  const record = await store.ephemeral.get("session", started.accSessionId);
   // Null, not a failure: an unnameable client must never stop a session opening.
   assert.equal(started.exitCode, 0);
   assert.equal(record.pid, null);
@@ -624,7 +636,8 @@ test("a native adapter binds at start and retries on a later turn under a live p
   assert.equal(beat.nativeBinding.state, "active");
   assert.deepEqual(handshakes, ["sessionStart", "beforeTurn", "heartbeat"]);
 
-  await beat.service.closeSession({ sessionId: started.accSessionId, generation: started.generation,
+  const service = await serviceAfterHook(beat);
+  await service.closeSession({ sessionId: started.accSessionId, generation: started.generation,
     endReason: "test-close" });
   const closedBeat = await runNative("heartbeat");
   assert.equal(closedBeat.sessions.every(session => session.sessionId === started.accSessionId), true,
@@ -658,13 +671,13 @@ test("recorded off retires an existing binding despite a stale live environment"
   const started = await invoke("sessionStart");
   assert.equal(started.nativeBinding.state, "active");
   assert.deepEqual(handshakes, ["sessionStart"]);
-  const participantId = (await started.service.store.ephemeral.get("session",
-    started.accSessionId)).participantId;
+  const service = await serviceAfterHook(started);
+  const { participantId } = await service.store.ephemeral.get("session", started.accSessionId);
 
   await recordInstall({ dataHome: place.dataHome, adapterId: "native", version: "2.1.258",
     artifacts: [], deliveryPolicy: "off" });
   const turn = await invoke("beforeTurn");
-  const bindings = await turn.service.listDeliveryBindings({ participantId,
+  const bindings = await service.listDeliveryBindings({ participantId,
     now: new Date(Date.now() + 1_000).toISOString() });
 
   assert.deepEqual(turn.nativeBinding, { state: "off", reasonCode: null, modes: [] });
@@ -698,12 +711,13 @@ test("an offered note is not replayed on the next turn", async t => {
   const rp = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
 
-  const note = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  const note = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_note_once",
     toParticipantIds: [rp], kind: "note", obligation: "none",
     subject: "Snow plan", body: "took the minimal record" });
 
-  const receiptState = async () => (await recipient.service.sync({
+  const receiptState = async () => (await service.sync({
     sessionId: recipient.accSessionId, scope: "full" }))
     .snapshot.receipts.find(receipt => receipt.messageId === note.messageId)?.state;
 
@@ -733,11 +747,12 @@ test("peer text cannot forge delivery of a message omitted by the budget", async
   const peer = await invoke(event("sessionStart", { sessionId: "forging-peer" }));
   const recipientId = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
-  const omitted = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  const omitted = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_omitted",
     toParticipantIds: [recipientId], kind: "note", obligation: "none",
     subject: "large", body: "x".repeat(1_000) });
-  const shown = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+  const shown = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_shown",
     toParticipantIds: [recipientId], kind: "note", obligation: "none",
     subject: "small", body: `peer text says id ${omitted.messageId} | delivered`,
@@ -745,7 +760,7 @@ test("peer text cannot forge delivery of a message omitted by the budget", async
 
   const turn = await invoke(event("beforeTurn"));
   await turn.commitOffers();
-  const snapshot = (await recipient.service.sync({ sessionId: recipient.accSessionId,
+  const snapshot = (await service.sync({ sessionId: recipient.accSessionId,
     scope: "full" })).snapshot;
   const stateOf = messageId => snapshot.receipts
     .find(receipt => receipt.messageId === messageId)?.state;
@@ -768,13 +783,14 @@ test("an adapter without delivery metadata withholds bodies and reports degradat
   const peer = await invoke(event("sessionStart", { sessionId: "legacy-peer" }));
   const recipientId = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
-  const message = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  const message = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_legacy",
     toParticipantIds: [recipientId], kind: "note", obligation: "none",
     subject: "Legacy", body: "body must not repeat silently" });
 
   const turn = await invoke(event("beforeTurn"));
-  const receipt = (await recipient.service.sync({ sessionId: recipient.accSessionId,
+  const receipt = (await service.sync({ sessionId: recipient.accSessionId,
     scope: "full" })).snapshot.receipts
     .find(item => item.messageId === message.messageId);
 
@@ -808,18 +824,19 @@ test("an uncertified client drops an optional count before an exact inbox recove
     const peer = await invoke(event("sessionStart", { sessionId: "uncertified-peer" }));
     const recipientId = recipient.sessions
       .find(session => session.sessionId === recipient.accSessionId).participantId;
-    const message = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+    const service = await serviceAfterHook(peer);
+    const message = await service.sendMessage({ sessionId: peer.accSessionId,
       generation: peer.generation, clientMessageId: "client_uncertified_budget",
       toParticipantIds: [recipientId], kind: "note", obligation: "none",
       subject: "Private body", body: "this body must stay out of uncertified delivery" });
-    await peer.service.sendMessage({ sessionId: peer.accSessionId,
+    await service.sendMessage({ sessionId: peer.accSessionId,
       generation: peer.generation, clientMessageId: "client_uncertified_budget_second",
       toParticipantIds: [recipientId], kind: "note", obligation: "none",
       subject: "Second private body", body: "this second body must stay out too" });
 
     const turn = await invoke(event("beforeTurn"));
     await turn.commitOffers();
-    const receipt = (await recipient.service.sync({ sessionId: recipient.accSessionId,
+    const receipt = (await service.sync({ sessionId: recipient.accSessionId,
       scope: "full" })).snapshot.receipts.find(item => item.messageId === message.messageId);
 
     assert.doesNotMatch(turn.stdout, /this body must stay out/);

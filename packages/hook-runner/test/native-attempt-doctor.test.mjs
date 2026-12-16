@@ -10,6 +10,7 @@ import { recordInstall } from "@agents-can-communicate/installer";
 import { runHook } from "../src/runner.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 const exec = promisify(execFile);
 // A hook process ends within its own budget, 5 s, whatever its optional diagnostics do. The
@@ -46,11 +47,8 @@ async function machine(t) {
       nativeDelivery: { ...claudeCodeAdapter.nativeDelivery,
         ...(policySource ? { policySource } : {}) },
       ...(bindNativeSession ? { bindNativeSession } : {}) };
-    // The tests write through the service a hook returns after running
-    // `acc doctor` several times, and that service's store keeps the hook's
-    // deadline: with the five-second default, a loaded machine spent it on the
-    // doctor runs and the next write refused with "transaction deadline expired".
-    // The budget outlives the test; the hook's own work is the same.
+    // No case here is about this in-process hook's budget, so a loaded machine
+    // must not spend it and turn the hook's work into a fail-open answer.
     const result = await runHook({ includeSessions: true, adapterId: adapter.id, adapters: { [adapter.id]: adapter },
       payload: { hook_event_name: kind, session_id: name, cwd: project,
         prompt: "secret-prompt-must-not-be-recorded" }, dataHome, env,
@@ -117,7 +115,8 @@ test("a later turn replaces the failed attempt; old success never claims current
   // check reports it undeliverable - the attempt itself stays the active one.
   assert.equal(session.runtime, "degraded");
   assert.equal(session.delivery.deliverable, false);
-  await active.service.clearDeliveryBinding({ sessionId: failed.accSessionId,
+  const service = await serviceAfterHook(active);
+  await service.clearDeliveryBinding({ sessionId: failed.accSessionId,
     generation: active.generation ?? failed.generation });
   [session] = await m.doctor();
   assert.equal(session.lastAttempt.state, "active");
@@ -142,7 +141,8 @@ test("doctor ignores superseded or corrupt attempts and closed sessions", async 
     ...record.attempt, prompt: "secret-extra-property" } }));
   assert.doesNotMatch(JSON.stringify(await m.doctor()), /secret-extra-property/);
   await writeFile(file, JSON.stringify(record));
-  await started.service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
+  const service = await serviceAfterHook(started);
+  await service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
   assert.deepEqual(await m.doctor(), []);
   const fresh = await m.hook("restart", { policy: "off" });
   const [session] = await m.doctor();
