@@ -2,11 +2,11 @@
 
 ## Development candidate
 
-- Source commit `dfbb7677c2cdd576e61f6daa60530af4dcd34689`, built from a clean worktree.
+- Source commit `3e5bc906197e0b2ebe33234f181de58b2449171d`, built from a clean worktree.
   It adds Pi's turn, guard and session hooks to the candidate below. This development build
   shares the version number of the published 0.16.1 and is not that release.
-- Archive `agents-can-communicate-0.16.1.tgz`, 717,465 bytes, 421 entries.
-- SHA-256 `ce725a8227885361c353a458a40edc860b7592bb0560bfe57978e4bc0fc71b31`.
+- Archive `agents-can-communicate-0.16.1.tgz`, 717,650 bytes, 421 entries.
+- SHA-256 `26f7925fdf969136d7c29bd8b1f50d8274126f7183a842ffd2b3920d60f7e846`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi 1.8.0 and 1.10.0 on macOS arm64, three runs each, every run
   from an empty home and ACC store. Pi ran in RPC mode against a scripted local model, and the
