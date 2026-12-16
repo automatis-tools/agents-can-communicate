@@ -45,7 +45,10 @@ async function fixture(t, managed = true) {
     await writeControl(manager, control);
   }
   const runtime = { cwd: project, dataHome, clock, ids, gitProbe: async () => null,
-    env: { HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1" }, ...(managed ? { managerRoot: manager } : {}) };
+    // Doctor asks every client on PATH for its version. An installed one unpacked
+    // itself into this home while the test removed it; Windows CI has none.
+    env: { HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1",
+      ...(process.platform === "win32" ? {} : { PATH: "/usr/bin:/bin" }) }, ...(managed ? { managerRoot: manager } : {}) };
   const run = async (args, extra = {}) => {
     let stdout = "", stderr = "";
     const output = name => ({ write(text, done) { if (name === "stdout") stdout += text; else stderr += text; done(); } });
