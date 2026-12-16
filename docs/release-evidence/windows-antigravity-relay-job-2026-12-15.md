@@ -17,8 +17,8 @@ acknowledged the ready line; one deadline covers the whole exchange.
 
 Start also took any live registered pid for the relay. It now checks the command line and asks the
 registered endpoint with that registration's nonce, through the same pipe check and request that
-every send uses. When a shell's sandbox refuses the connection, start says that it could not check
-the relay and starts nothing.
+every send uses. When a shell's sandbox refuses the connection, start reads the registration again:
+while its lease is current, it says that it could not check the relay and starts nothing.
 
 ## Development candidate
 
@@ -42,5 +42,6 @@ the relay and starts nothing.
 
 - a reused pid, a dead pid and another registration's nonce do not serve the conversation; the
   nonce case failed with the answer check removed;
-- a refused connection reads as unverified, not as a running or a dead relay; it failed with
-  either answer.
+- a refused connection reads as unverified while the registration on disk has a current lease,
+  and as a dead relay after the lease lapses; it failed with the two answered alike, and with
+  the lease taken from the earlier listing.

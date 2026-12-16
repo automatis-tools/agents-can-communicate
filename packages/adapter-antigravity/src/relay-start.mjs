@@ -6,7 +6,7 @@ import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { ENDPOINT_VARIABLES, endpointFrom } from "./agentapi.mjs";
 import { askRelay, isPrintMode, isSocketSafe } from "./native-delivery.mjs";
-import { listRegistrations } from "./relay-endpoint.mjs";
+import { listRegistrations, readRegistration } from "./relay-endpoint.mjs";
 import { spawnRelayOutsideJob } from "./relay-start-win.mjs";
 import { RELAY_MARK } from "./relays.mjs";
 
@@ -62,15 +62,19 @@ export const UNVERIFIED = "unverified";
  * Whether the relay that wrote this registration still answers on its own
  * endpoint, or UNVERIFIED when this shell may not ask.
  */
-async function answersRegistration(record) {
+async function answersRegistration(record, { runtimeDir }) {
   if (!await isSocketSafe(record.socketPath)) return false;
   try {
     const pong = await askRelay(record.socketPath, { nonce: record.nonce, ping: true }, PROBE_MS);
     return pong?.accepted === true && pong.ping === true;
   } catch (error) {
     // A sandbox around this shell refuses connect(2), which says nothing about
-    // the relay. A shell with approval to connect gets the real answer.
-    return ["EPERM", "EACCES"].includes(error?.code) ? UNVERIFIED : false;
+    // the relay. A running one keeps renewing its lease, so judge the lease as it
+    // is now: the record in hand may be older than the last renewal.
+    if (!["EPERM", "EACCES"].includes(error?.code)) return false;
+    const current = await readRegistration({ runtimeDir, endpointId: record.endpointId });
+    return current?.nonce === record.nonce && Date.parse(current.leaseUntil) > Date.now()
+      ? UNVERIFIED : false;
   }
 }
 
@@ -90,7 +94,7 @@ export async function relayServesConversation({ runtimeDir, conversationId, aliv
     if (record.conversationId !== conversationId || !alive(record.relayPid)) continue;
     const argv = await argvOf(record.relayPid).catch(() => []);
     if (!argv.some(arg => arg.includes(RELAY_MARK))) continue;
-    const answer = await probe(record);
+    const answer = await probe(record, { runtimeDir });
     if (answer === true) return true;
     unverified ||= answer === UNVERIFIED;
   }
