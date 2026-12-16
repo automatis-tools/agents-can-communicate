@@ -22,9 +22,9 @@ while its lease is current, it says that it could not check the relay and starts
 
 ## Development candidate
 
-- Source: clean commit `9bbec0685b65dfaaff5bb145bef3161b37d2dfc0`.
-- `agents-can-communicate-0.16.0.tgz`, 688,123 bytes, 403 files.
-- SHA-256: `385eb4ac80efc2632649a2a223702a8a9126a7f6bd7a5de1214c4139df263a9b`.
+- Source: clean commit `a7666936a74b1165fcb1be5d46fe6b4247ed8711`.
+- `agents-can-communicate-0.16.0.tgz`, 688,216 bytes, 403 files.
+- SHA-256: `aff792d459248b78f48e86cddc676f7c0b3085b4f9a7786604f63b863a3cf634`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS with no client on PATH.
 
 ## Tests
