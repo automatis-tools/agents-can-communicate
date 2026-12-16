@@ -60,8 +60,9 @@ const asRelay = async () => relayArgv;
 async function listeningRelay(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-relay-serves-")));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  // No renewal while a test runs: the lease on disk is the one the test put there.
   const relay = createRelay({ runtimeDir: dir, conversationId, agyPid: process.pid, clientVersion: "1.2.7",
-    isAlive: () => true, api: { sendMessage: async () => ({ ok: true }),
+    renewMs: 86_400_000, isAlive: () => true, api: { sendMessage: async () => ({ ok: true }),
       conversationMetadata: async () => ({ ok: true }) } });
   t.after(() => relay.close("test"));
   const { socketPath } = await relay.listen();
