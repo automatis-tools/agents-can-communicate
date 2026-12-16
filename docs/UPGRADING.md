@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 0.16.1 to 0.17.0
+
+Update as usual with `acc update`, or let the automatic update run. Version 0.17.0 keeps store
+contract 8 and adds no data migration. Codex keeps trusting ACC's hooks: their plugin's files are
+unchanged, so this update asks nothing.
+
+ACC now supports Pi 1.8.0 and newer. The update does not add Pi to your machine. Run
+`acc install --adapter pi`, then open a new Pi session or run `/reload` in an open one. Live
+delivery is experimental and on by default, and a woken session spends tokens. To turn it off for
+Pi, add `--delivery off` to the install command. See [Getting started](GETTING_STARTED.md).
+
+A send from a sandboxed Codex command to Pi needs your approval, because the sandbox blocks the
+local address on which Pi receives. ACC adds no network rule to Codex for Pi (#471, #474).
+
+The description of `acc_finish` now tells every MCP client that the tool closes the ACC session to
+its peers, and what to use when one task ends (#472). `acc_claim` accepts
+`enforcement: "guarded"` (#466).
+
 ## From 0.16.0 to 0.16.1
 
 Update as usual with `acc update`, or let the automatic update run. Version 0.16.1 keeps store
