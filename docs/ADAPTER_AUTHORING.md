@@ -48,7 +48,8 @@ proves them. Return `{ instance, clientPid, ... }` for a payload that carries th
 own launch, and `null` for any other payload. A hook without a proof adds nothing and blocks
 nothing. ACC registers the session with the same proof that `authorizeMcpSession()` checks, so
 the adapter needs that method and `participantForSession()` too. A launch that another launch
-replaced can no longer change the session.
+replaced can no longer change the session. `authorizeMcpSession()` can also return the version of
+the running client as `clientVersion`. ACC then does not start the client to ask for it.
 
 `ownerArguments: false` leaves the CLI owner arguments out of a turn's context. Set it only when
 the client's own ACC tools already act as the session. `contextReads` then replaces the CLI
@@ -365,6 +366,7 @@ Measure them. Every client differs, and a wrong shape fails **silently**:
 | Antigravity CLI | no tool event loads, so a deny is unreachable | `{"injectSteps":[{"ephemeralMessage"}]}` from `PreInvocation` |
 | Grok | `{"decision":"deny","reason"}` (documented; deny not yet captured) | UserPromptSubmit stdout discarded; own identity only via PreToolUse after a terminal result, observed on 1.0.24 |
 | Kimi Code | `hookSpecificOutput.permissionDecision` | plain stdout |
+| Pi | `{"block":true,"reason"}`, returned by the extension | `{"context"}`, returned by the extension as a hidden message |
 
 `denyOutcome(reason)` returns `{ stdout, stderr, exitCode }`, so the runtime never has to
 know which client it is talking to. This table is only the shape each shipped adapter

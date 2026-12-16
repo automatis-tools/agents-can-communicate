@@ -99,8 +99,8 @@ All recipients have the same durable record, but adapters expose different accel
 - **Durable inbox:** universal recovery. `acc inbox` discovers bounded message headers;
   `acc inbox --message <id>` retrieves one complete addressed message after selection
   or compaction.
-- **Next normal turn:** exact captured versions of Codex, Claude Code, Gemini CLI, Antigravity CLI and Kimi
-  Code can receive complete attributed peer context when the user next prompts that client.
+- **Next normal turn:** exact captured versions of Codex, Claude Code, Gemini CLI, Antigravity CLI, Kimi
+  Code and Pi can receive complete attributed peer context when the user next prompts that client.
   This does not wake an idle session.
 - **Optional Claude Code inbox wake:** with Claude Code 2.1.282 or later, ACC wakes the
   session through the inbox that the session opens itself: a Unix socket on macOS and Linux,
@@ -133,6 +133,12 @@ All recipients have the same durable record, but adapters expose different accel
   message into a desktop conversation through the app's own language server, reading its
   endpoint when it binds and when it delivers, and storing no token. The agent starts
   nothing. It is experimental, on by default at install, and can spend tokens.
+
+- **Optional Pi wake:** with Pi 1.8.0 or later, ACC's Pi extension opens an authenticated
+  endpoint on `127.0.0.1`, and ACC sends it one message id. An idle session starts a run, and
+  ACC's context shows the message in its untrusted block. A busy session finishes its current
+  run first. The model answers with ACC's `acc_reply` tool. It is experimental, on by default
+  at install, and can spend tokens.
 
 Grok, generic MCP, unsupported versions and uncaptured platforms use inbox polling.
 [Capabilities](CAPABILITIES.md) lists evidence and fallback.

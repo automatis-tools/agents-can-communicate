@@ -11,6 +11,7 @@ import { createAntigravityAdapter } from "@agents-can-communicate/adapter-antigr
 import { createGeminiCliAdapter } from "@agents-can-communicate/adapter-gemini-cli";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
+import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const run = promisify(execFile);
@@ -25,12 +26,13 @@ const NATIVE_PROCESS_TEST = Object.freeze({
   claude_code: "tests/process/claude-native-delivery.test.mjs",
   codex: "tests/process/codex-native-delivery.test.mjs",
   kimi: "tests/process/kimi-native-delivery.test.mjs",
+  pi: "tests/process/pi-native-delivery.test.mjs",
 });
 
 test("a shipped livePush capability has a capture, a matching anchor, and an acceptance test",
   async () => {
     for (const create of [createAntigravityAdapter, createClaudeCodeAdapter, createCodexAdapter,
-      createGeminiCliAdapter, createGrokAdapter, createKimiAdapter]) {
+      createGeminiCliAdapter, createGrokAdapter, createKimiAdapter, createPiAdapter]) {
       const adapter = create();
       if (adapter.capabilities.delivery?.livePush !== true) {
         assert.equal(adapter.nativeDelivery, undefined,

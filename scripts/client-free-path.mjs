@@ -25,6 +25,12 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
+// `#!/usr/bin/node`, or the command that env finds: `#!/usr/bin/env -S node --flag`.
+function interpreter(shebang) {
+  const [program, ...words] = shebang.slice(2).trim().split(/\s+/).map(word => path.basename(word));
+  return program === "env" ? words.find(word => !/^-|=/.test(word)) : program;
+}
+
 function needsItsPath(file) {
   let descriptor;
   try {
@@ -34,7 +40,7 @@ function needsItsPath(file) {
     descriptor = openSync(file, "r");
     const head = Buffer.alloc(256);
     const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
-    return first.startsWith("#!") && !/[/ ]node\b/.test(first);
+    return first.startsWith("#!") && !["node", "nodejs"].includes(interpreter(first));
   } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
 }
 

@@ -107,21 +107,21 @@ walks through both.
 
 ## Client support
 
-Integrations are available for **Antigravity CLI, Claude Code, Codex, Grok, and Kimi Code**.
+Integrations are available for **Antigravity CLI, Claude Code, Codex, Grok, Kimi Code, and Pi**.
 Other clients can connect through [MCP](docs/MCP.md) with their own configuration and
 coordination instructions.
 
 Automatic delivery depends on the client version and platform. Verified integrations can
 provide messages at the next normal turn; other sessions read their ACC inbox explicitly.
 
-Experimental live delivery can wake eligible Claude Code, Codex and Antigravity CLI
+Experimental live delivery can wake eligible Claude Code, Codex, Antigravity CLI and Pi
 sessions, conversations in the Antigravity desktop app, and local Code sessions in Claude.app.
 `acc install` turns it on with the `actionable` policy for every client that can receive it;
 `--delivery off` turns it off. It needs an active verified connection and can spend model
 tokens. Claude Code sessions wake through the inbox that Claude Code itself opens, so you start
 Claude Code with your ordinary command. A busy Claude Code session gets the message between two
 tool calls. A busy Codex session gets it inside the running turn, at the model's next
-request. Chats in the Codex app run on the app’s own server and get messages at their next
+request. A busy Pi session gets it when the current run ends. Chats in the Codex app run on the app’s own server and get messages at their next
 turn.
 
 See [client capabilities](docs/CAPABILITIES.md) for exact support. Run `acc doctor` from your

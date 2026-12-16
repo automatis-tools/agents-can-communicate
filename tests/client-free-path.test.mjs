@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -145,8 +145,9 @@ test("a command that is itself a relative link still finds its own files", { ski
   const lib = path.join(f.root, "lib/node_modules/npm/bin");
   await mkdir(lib, { recursive: true });
   await writeFile(path.join(lib, "version.cjs"), "module.exports = '1.2.3';");
-  await writeFile(path.join(lib, "npm-cli.js"),
-    "#!/usr/bin/env node\nprocess.stdout.write(require('./version.cjs'));\n", { mode: 0o755 });
+  const cli = shebang => writeFile(path.join(lib, "npm-cli.js"),
+    `#!${shebang}\nprocess.stdout.write(require('./version.cjs'));\n`, { mode: 0o755 });
+  await cli("/usr/bin/env node");
   await symlink("../lib/node_modules/npm/bin/npm-cli.js", path.join(bin, "npm"));
   await symlink(process.execPath, path.join(bin, "node"));
 
@@ -158,6 +159,16 @@ test("a command that is itself a relative link still finds its own files", { ski
   // How ACC and the packaging tests start npm: this Node on the file PATH names.
   const script = await npmCli(env, { platform: "linux", execPath: path.join(f.root, "node") });
   assert.equal((await run(process.execPath, [script], { env })).stdout, "1.2.3");
+
+  const isLink = async () => (await lstat(path.join(clientFreePath(bin, { links: f.links }), "npm"))).isSymbolicLink();
+  for (const shebang of ["/usr/bin/node", "/usr/bin/nodejs", "/usr/bin/env nodejs", "/usr/bin/env -S A=1 node --flag"]) {
+    await cli(shebang);
+    assert.equal(await isLink(), true, shebang);
+  }
+  for (const shebang of ["/bin/sh", "/opt/node/bin/sh", "/opt/node-tools/bin/python node"]) {
+    await cli(shebang);
+    assert.equal(await isLink(), false, shebang);
+  }
 });
 
 test("only PATH changes, and Windows and a run that asks for real clients keep theirs", { skip }, async t => {
