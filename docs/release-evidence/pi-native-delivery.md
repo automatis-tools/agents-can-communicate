@@ -2,9 +2,9 @@
 
 ## Development candidate
 
-- Source commit `d1a885a2d15d589e97e015e400998ef1018db661`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 701,012 bytes, 413 entries.
-- SHA-256 `9c3a965973bef7c551196753b60e8f586310e929dfb0f9b63d966e3e94e356b9`.
+- Source commit `c5e61d0118a079d9e043417151b6c6f6bfbf1e76`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 701,617 bytes, 413 entries.
+- SHA-256 `e3c0f123c3a22b2a68cf6c13eb2caa3a9842535fba77db697926adc4a49ae74a`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
   Pi 1.10.0, each from an empty home and ACC store. Pi ran in RPC mode against a scripted
@@ -19,7 +19,9 @@
 - Focused tests covered an enrolled session that reads its queued message after its native
   binding is cleared, a participant that holds the address before and after enrollment, a
   finish retry while a successor is stopped before its session opens, and a cyclic workspace
-  link, and a first session whose directory does not exist yet. Each one failed without its fix.
+  link, a first session whose directory does not exist yet, a running launch that keeps its
+  session and claim after its binding is cleared, and an identity used in a second workspace.
+  Each one failed without its fix.
 
 ## Previous candidates
 
