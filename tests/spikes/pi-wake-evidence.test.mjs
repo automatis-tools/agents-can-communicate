@@ -18,6 +18,9 @@ const run = { schemaVersion: 1, source: "real-client-capture", client: "pi", pha
 test("all seven installed-product branches are required", () => {
   assert.deepEqual(scenarioPasses("C01", scenarios[0].observations), true);
   assert.deepEqual(scenarioPasses("C01", scenarios[0].observations.slice(1)), false);
+  for (const unknown of ["C99", "constructor", "toString", "__proto__"]) {
+    assert.equal(scenarioPasses(unknown, []), false, `${unknown} is not a case`);
+  }
   assert.doesNotThrow(() => assertPiWakeRunEvidence(run));
   assert.throws(() => assertPiWakeRunEvidence({ ...run, scenarios: scenarios.slice(1) }), /requires case C01/);
 });

@@ -45,9 +45,8 @@ function closed(value, fields, label) {
 const timestamp = value => typeof value === "string" && UTC.test(value) && Number.isFinite(Date.parse(value));
 
 export function scenarioPasses(caseId, observations) {
-  const requires = PI_WAKE_PRODUCT_CASES[caseId];
-  if (requires === undefined) return false;
-  return Object.entries(requires).every(([kind, outcome]) =>
+  if (!Object.hasOwn(PI_WAKE_PRODUCT_CASES, caseId)) return false;
+  return Object.entries(PI_WAKE_PRODUCT_CASES[caseId]).every(([kind, outcome]) =>
     observations.some(item => item.kind === kind && item.outcome === outcome));
 }
 
