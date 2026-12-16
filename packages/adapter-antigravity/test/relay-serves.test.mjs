@@ -79,7 +79,7 @@ test("a listening relay serves its conversation, and only its own registration",
     "a relay that answers someone else's nonce is not this registration's relay");
 });
 
-test("a shell that may not connect calls a leased relay unverified, and a lapsed one dead", {
+test("a shell that may not connect calls the relay unverified, whatever its lease says", {
   skip: process.platform === "win32" || process.getuid?.() === 0
     ? "file modes do not refuse a connection here" : false,
 }, async t => {
@@ -89,5 +89,6 @@ test("a shell that may not connect calls a leased relay unverified, and a lapsed
     argvOf: asRelay, list: async () => [{ ...record, leaseUntil }] });
 
   assert.equal(await ask(record.leaseUntil), "unverified");
-  assert.equal(await ask(new Date(Date.now() - 1_000).toISOString()), false);
+  assert.equal(await ask(new Date(Date.now() - 1_000).toISOString()), "unverified",
+    "a live relay may have renewed the lease since it was read");
 });

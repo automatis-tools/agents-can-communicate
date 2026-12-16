@@ -69,9 +69,8 @@ async function answersRegistration(record) {
     return pong?.accepted === true && pong.ping === true;
   } catch (error) {
     // A sandbox around this shell refuses connect(2), which says nothing about
-    // the relay. A running one renews its lease, so a lapsed lease is a dead one.
-    return ["EPERM", "EACCES"].includes(error?.code)
-      && Date.parse(record.leaseUntil) > Date.now() ? UNVERIFIED : false;
+    // the relay. A shell with approval to connect gets the real answer.
+    return ["EPERM", "EACCES"].includes(error?.code) ? UNVERIFIED : false;
   }
 }
 
