@@ -301,7 +301,7 @@ export const PASS_EXPECTATIONS = Object.freeze({
     row("lifecycle.sessionEnd", "fixtures/session_shutdown.json", "session_shutdown", null,
       "event-observed", "fires on exit and when another session replaces this one",
       "Pi ends the run first", "advisory", ["a killed Pi process sends no event"]),
-  ], "2026-12-16"), ...nativeDelivery("pi", "1.8.0", "2026-12-16T17:40:56.316Z",
+  ], "2026-12-16"), ...nativeDelivery("pi", "1.8.0", "2026-12-16T19:36:33.232Z",
     "fixtures/delivery/pi-1.8.0.json", "pi-loopback-wake-v1", "offered", "queued_after_turn", [
       "captured with interactive Pi 1.8.0 sessions on darwin-arm64 and one model, GPT-6.2 Sol through a ChatGPT plan",
       "the wake carries only a message id; a message that arrives during a run waits until that run ends, and the model then reads the body from the ACC inbox",

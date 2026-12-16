@@ -4,7 +4,7 @@
       "client": "pi",
       "version": "1.8.0",
       "platform": "darwin-arm64",
-      "observedAt": "2026-12-16T17:40:56.316Z",
+      "observedAt": "2026-12-16T19:36:33.232Z",
       "capability": "delivery.livePush",
       "fixture": "fixtures/delivery/pi-1.8.0.json",
       "provenance": "fixtures/certification-provenance.json",

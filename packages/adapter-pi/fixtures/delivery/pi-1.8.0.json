@@ -2,7 +2,7 @@
   "client": "pi",
   "version": "1.8.0",
   "platform": "darwin-arm64",
-  "observedAt": "2026-12-16T17:40:56.316Z",
+  "observedAt": "2026-12-16T19:36:33.232Z",
   "capability": "native_delivery",
   "result": "pass",
   "fixture": "pi-1.8.0",
@@ -20,5 +20,5 @@
     "a sender whose sandbox blocks 127.0.0.1, such as a Codex command, needs approved execution to wake Pi",
     "a repeated send with the same key reports a wake again, and Pi shows the message once"
   ],
-  "packageSha256": "d768b7cbdb58e450378b43ad831182141cb378d84ee7d27a20cc8ed971247e56"
+  "packageSha256": "4bb03abeadbdb398c821271d4f69c11140dfd47e0c99922d0fdbbbf07754a059"
 }

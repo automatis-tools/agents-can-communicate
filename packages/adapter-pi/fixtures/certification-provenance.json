@@ -5,9 +5,9 @@
       "client": "pi",
       "version": "1.8.0",
       "platform": "darwin-arm64",
-      "observedAt": "2026-12-16T17:40:56.316Z",
+      "observedAt": "2026-12-16T19:36:33.232Z",
       "fixture": "fixtures/delivery/pi-1.8.0.json",
-      "sha256": "561a1c483754675a7e7c813615f56712df1c684de657845e6dc252a6f4648e51",
+      "sha256": "25651512e46b86235cdf5026768f86e9418bab376b399eaaa773a82f82492a19",
       "event": null,
       "tool": null,
       "claims": [
@@ -31,7 +31,7 @@
       ],
       "productEvidence": {
         "fixture": "fixtures/delivery/pi-1.8.0-product-evidence.json",
-        "sha256": "7e11c6ab52c90fcf651885b6f6433dff91c251f5a400018ba3bd58f7676e8503"
+        "sha256": "ab634b8d8b15f458e074f55b11a5df46c3c8f97f5d0ef4a9725199709af51244"
       }
     },
     {
