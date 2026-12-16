@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { createGitProbe, hermeticEnv } from "../src/git-probe.mjs";
+import { createGitProbe, hermeticEnv, installedGit } from "../src/git-probe.mjs";
 import { discoverWorkspace } from "../src/workspace-discovery.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
@@ -30,6 +30,23 @@ test("hermeticEnv drops every inherited git variable", () => {
     PATH: "/usr/bin", HOME: "/home/example" });
 
   assert.deepEqual(Object.keys(environment).sort(), ["HOME", "PATH"]);
+});
+
+test("on Windows the probe runs the Git that PATH installs, never one named relative to a checkout", async () => {
+  const present = new Set(["git.exe", ".\\git.exe", "tools\\git.exe", "C:\\Git\\cmd\\git.exe"]);
+  const exists = async file => present.has(file);
+  assert.equal(await installedGit({ platform: "win32", exists, env: { Path: ".;tools;C:\\none;C:\\Git\\cmd" } }),
+    "C:\\Git\\cmd\\git.exe");
+  await assert.rejects(installedGit({ platform: "win32", exists, env: { Path: ".;tools" } }), { code: "ENOENT" });
+  assert.equal(await installedGit({ platform: "linux" }), "git");
+});
+
+test("a git.exe inside the checkout does not run", { skip: process.platform !== "win32" }, async t => {
+  const { main } = await gitRepository(t);
+  // Any other program fails or prints something else when it gets Git's arguments.
+  await copyFile(path.join(process.env.SystemRoot, "System32", "where.exe"), path.join(main, "git.exe"));
+  const found = await createGitProbe()({ cwd: main });
+  assert.equal(found.branch, "main");
 });
 
 test("the probe describes the workspace at cwd, not an ambient GIT_DIR", async t => {

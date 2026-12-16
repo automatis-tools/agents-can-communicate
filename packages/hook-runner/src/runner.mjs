@@ -495,8 +495,14 @@ function clientGone(binding) {
   }
 }
 
-// Where the binding of a session that its launch proves is kept.
-const launchedBindingKey = (adapterId, sessionId) => `native:${adapterId}:${sessionId}`;
+// Where a session's binding is kept. A session that its launch proves has a key
+// of its own kind, and a client that proves nothing cannot name one.
+const LAUNCHED = "native:";
+function bindingKeyOf({ proven, adapterId, sessionId }) {
+  if (proven) return `${LAUNCHED}${adapterId}:${sessionId}`;
+  if (sessionId.startsWith(LAUNCHED)) throw new Error("this session id is reserved for a proven launch");
+  return sessionId;
+}
 
 const HANDLERS = {
   // `knownClientPid` and `pins: false` are registration's (#167): it runs in
@@ -901,11 +907,11 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         probeClientVersion, platform, mcpLaunch: launch });
       if (!registration.registered || event.kind === "sessionStart") return fallback;
     }
-    const bindingKey = launched ? launchedBindingKey(adapterId, event.sessionId) : event.sessionId;
+    const bindingKey = bindingKeyOf({ proven: launched, adapterId, sessionId: event.sessionId });
     // A session start reads the process table once, and it depends on nothing
     // below: it starts now, while the store opens. On Windows it is the part
     // of a start that runs another program.
-    const tableRead = launched || event.kind !== "sessionStart" || (adapter.client?.command ?? null) === null
+    const tableRead = event.kind !== "sessionStart" || (adapter.client?.command ?? null) === null
       ? null : readClientTable(readProcessTable, adapter, deadline);
     tableRead?.catch(() => {});
     mark("finding the workspace");
@@ -937,9 +943,14 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
       // An end is sent by a client that is leaving, so it may no longer be the
       // parent of this process; the proof names the client that held the launch.
       const launchPid = event.kind === "sessionEnd" ? launch?.clientPid : clientPid;
-      if (launched && (binding?.clientInstance !== launch.instance || binding.clientPid !== launchPid
-        || await isNativeOwnerRetired({ root: context.paths.root, sessionId: bindingKey,
-          instance: launch.instance }))) return {};
+      const owner = { root: context.paths.root, sessionId: bindingKey, instance: launch?.instance };
+      if (launched && binding?.clientInstance !== launch.instance) {
+        // The end can overtake a registration of the same launch. The launch is
+        // over either way, so a registration that still waits opens nothing.
+        if (event.kind === "sessionEnd") await retireNativeOwner(owner);
+        return {};
+      }
+      if (launched && (binding.clientPid !== launchPid || await isNativeOwnerRetired(owner))) return {};
       mark("handling the event");
       // The raw payload goes to a handler only to be handed back to the adapter
       // that produced it; nothing in core reads it.
@@ -1108,7 +1119,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
     if (shared && (participantId == null || owner.participantId !== participantId)) {
       return skipped("unauthorized");
     }
-    const bindingKey = shared ? launchedBindingKey(adapterId, event.sessionId) : event.sessionId;
+    const bindingKey = bindingKeyOf({ proven: shared, adapterId, sessionId: event.sessionId });
     const { ACC_PARTICIPANT: _callerName, ...hostEnv } = env;
     // A hook's first event chooses the room its session keeps. A verified launch
     // names its own workspace, so observe here: a refused launch must not bind
@@ -1171,7 +1182,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
                   timeoutMs: Math.max(1, Math.min(1_000, deadline - Date.now())),
                 });
                 // A first probe that ran out of time left the session without a
-                // version, and so without its next-turn context.
+                // version, and live delivery needs one at every bind.
                 if (binding.clientVersion === undefined && clientVersion) {
                   binding = { ...binding, clientVersion, platform };
                   await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,

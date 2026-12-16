@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import type { Socket } from "node:net";
@@ -69,14 +69,16 @@ function accHook(launcher: Launcher, launch: Launch, session: { session_id: stri
 		JSON.stringify({ hook_event_name: event, ...session, launch, ...fields });
 	const ask = (event: string, fields = {}) => new Promise<HookAnswer>(resolve => {
 		let output = "";
-		const finish = () => {
+		// Only a hook that finished its work has an answer.
+		const finish = (code: unknown) => {
 			clearTimeout(timer);
+			if (code !== 0) { resolve({}); return; }
 			try { resolve(JSON.parse(output.slice(0, output.indexOf("\n"))) ?? {}); }
 			catch { resolve({}); }
 		};
 		const child = spawn(launcher.command, [hook, "pi"],
 			{ cwd: session.cwd, env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
-		const timer = setTimeout(() => { child.kill("SIGKILL"); finish(); }, HOOK_MS);
+		const timer = setTimeout(() => { child.kill("SIGKILL"); finish(null); }, HOOK_MS);
 		child.once("error", finish);
 		child.once("close", finish);
 		child.stdin.on("error", () => {});
@@ -192,9 +194,15 @@ export default function accPiNative(pi: ExtensionAPI) {
 	let disposeEndpoint: (() => Promise<void>) | undefined;
 	let disposeOwner: (() => Promise<void>) | undefined;
 	let hook: Hook | undefined;
+	let registered: Promise<unknown> | undefined;
 	const stopSession = async (endReason?: string) => {
-		if (endReason) await hook?.ended(endReason);
+		if (endReason && hook) {
+			// An end that overtakes the registration has no session to close yet.
+			await Promise.race([registered, new Promise(resolve => setTimeout(resolve, HANDOVER_MS).unref())]);
+			await hook.ended(endReason);
+		}
 		hook = undefined;
+		registered = undefined;
 		const endpoint = disposeEndpoint;
 		const owner = disposeOwner;
 		disposeEndpoint = undefined;
@@ -221,8 +229,7 @@ export default function accPiNative(pi: ExtensionAPI) {
 				// Peers can see the name of a launch. It commits to the credential, so
 				// the name alone proves nothing.
 				const credential = randomBytes(32).toString("hex");
-				const proof = createHash("sha256").update(credential).digest("hex").slice(0, 32);
-				const file = `${process.pid}-${proof}_${sessionId}.json`;
+				const file = `${process.pid}-${endpointStore.wakeIdentity(credential).slice(0, 32)}_${sessionId}.json`;
 				try {
 					disposeOwner = await endpointStore.publishSessionOwner({ dataHome: launcher.dataHome, sessionId,
 						pid: process.pid, file, cwd, wakeDir, sessionFile: canonicalFile,
@@ -234,7 +241,7 @@ export default function accPiNative(pi: ExtensionAPI) {
 					catch { /* A failed wake leaves the separately authenticated inbox available. */ }
 					hook = accHook(launcher, launch, { session_id: sessionId, cwd });
 					// Peers see the session from here on. Pi does not wait for it.
-					void hook?.ask("session_start");
+					registered = hook?.ask("session_start");
 				}
 			}
 		}
