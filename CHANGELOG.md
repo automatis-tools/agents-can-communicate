@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — experimental Pi adapter
+## Unreleased — experimental Pi adapter and landing
 
 - The Pi extension connects the session to ACC over MCP and supports an
   authenticated loopback wake that carries a message ID, not the message body.
@@ -14,6 +14,10 @@
   (#467).
 - `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
   ask peers with a write guard to refuse a change.
+- `acc landing on` makes sessions in separate worktrees of one repository finish with branches that
+  merge. When a Claude Code or Codex session ends a turn, ACC asks it to commit while a peer works
+  there too, and to merge a peer's landed commit when both changed the same file. It is off by
+  default, and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
 - On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
   checkout no longer runs in its place.
 

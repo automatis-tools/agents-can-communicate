@@ -229,6 +229,34 @@ A single target can still use `--authority human` or `--authority policy` to rel
 another owner's claim. Name the actual human decision or approved policy with `--reason`.
 Batch release and `--all` reject authority. A peer's request alone is not force-release authority.
 
+### Landing
+
+Sessions in separate worktrees of one repository can each finish a correct branch and still leave
+branches that conflict. Landing makes the second session to finish resolve that, while it still
+knows its own task. It is off until a person turns it on for the workspace:
+
+```bash
+acc landing on
+acc landing status
+acc landing off
+```
+
+With landing on, ACC reads Git when a session ends its turn:
+
+| What ACC finds | What happens |
+|---|---|
+| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, merge that commit, keep both tasks working, run the tests |
+| Uncommitted work, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to merge |
+| Neither | The turn ends, and the session's own commits count as landed |
+
+The agent makes every commit and merge, on its own branch and under its client's permissions. ACC
+only reads Git: it never commits, merges or pushes. Branches that changed different files stay
+apart. The same request is made at most twice, then the turn ends; an error, a slow Git or plan
+mode ends it as well. A held turn is another model call, so it uses the session's tokens.
+
+Claude Code and Codex turns can be held. Commits from other clients still land, so a Claude Code or
+Codex session merges them. Landing sees the repository a client is in when its turn ends.
+
 ### Messages and requests
 
 ```bash
@@ -428,6 +456,7 @@ before leaving, request the concrete continuation and obtain a substantive reply
 | `acc doctor` | `--home`, `--repair`, `--migrate-store` |
 | `acc config init` | `--yes`, `--force` |
 | `acc config validate` | — |
+| `acc landing on`, `off`, `status` | — |
 | `acc update` | `--check`, `--auto on\|off`, `--pin VERSION\|none`, `--yes`, `--apply` (alias) |
 | `acc help` | — |
 | `acc version` | — |
