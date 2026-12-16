@@ -23,12 +23,13 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `24011498253fd362e465ae90d7f8c5524148f70a` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 717,650 bytes, 421 files |
-| sha256 | `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2` |
+| Built from | `acb156c37aa77627812191bc40116ec8e383d6b3` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 726,288 bytes, 425 files |
+| sha256 | `bc54de3ef4da3e8a0e15bb05b85855d5910f0267bbb768571d951a34bb370713` |
 
-The exact archive passed package verification. See
-[development evidence](docs/release-evidence/pi-native-delivery.md) for the
+The exact archive passed package verification. The development evidence for
+[Pi](docs/release-evidence/pi-native-delivery.md), recorded on an earlier
+archive, and for [landing](docs/release-evidence/landing.md) holds the
 real-client observations and their limits.
 
 ## 0.16.1 — release candidate
