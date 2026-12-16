@@ -172,14 +172,27 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   assert.doesNotMatch(JSON.stringify(copiedInbox), new RegExp(afterResume));
   await handlers.get("session_shutdown")();
 
+  const workspaces = path.join(dataHome, "acc", "workspaces");
+  const [workspace] = await readdir(workspaces);
+  const clearNative = () => clearSessionBinding({ runtimeDir: path.join(workspaces, workspace),
+    harnessSessionId: `native:pi:${sessionId}` });
+  // The identity still names the original file, so losing only the native
+  // binding must not cost the session its queued messages.
+  const afterClear = await send("Native binding cleared");
+  await clearNative();
+  await start("resume");
+  assert.equal(mcp.env.ACC_MCP_PARTICIPANT, `pi-${sessionId}`);
+  const recovered = await mcpCall("acc_inbox", { messageId: afterClear });
+  assert.equal(recovered.isError, undefined, JSON.stringify(recovered.content));
+  assert.equal(recovered.structuredContent[0].message.messageId, afterClear);
+  await handlers.get("session_shutdown")();
+
   // Simulate the older installation that had assigned this durable address
   // without saving a trustworthy session-file identity for it.
   const identityName = createHash("sha256").update(sessionId).digest("hex");
   const identityFile = path.join(dataHome, "acc", "pi-session-identities", `${identityName}.json`);
   await rm(identityFile);
-  const workspaces = path.join(dataHome, "acc", "workspaces");
-  const [workspace] = await readdir(workspaces);
-  await clearSessionBinding({ runtimeDir: path.join(workspaces, workspace), harnessSessionId: `native:pi:${sessionId}` });
+  await clearNative();
   await start("startup", copiedSession);
   assert.match(mcp.env.ACC_MCP_PARTICIPANT, /^pi_inbox_/);
   assert.equal(mcp.env.ACC_PI_LAUNCH, "");

@@ -202,11 +202,16 @@ export async function sessionOwnerStillRegistered(dataHome, instance, sessionId,
 const sessionIdentityFile = (dataHome, sessionId) => path.join(dataHome, "acc", "pi-session-identities",
   `${createHash("sha256").update(sessionId).digest("hex")}.json`);
 
-async function claimSessionIdentity({ dataHome, sessionId, sessionFile, reason }) {
+// An identity record settles who owns the address: the session file it names,
+// whatever bindings or participants exist. Records written before any identity
+// existed cannot prove an owner, so they only hold back the first enrollment.
+async function claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, reason }) {
   const file = sessionIdentityFile(dataHome, sessionId);
   const dir = path.dirname(file);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
-  if (!await exists(file) && !await hasLegacyPiBinding(dataHome, sessionId)) {
+  if (!await exists(file)) {
+    if (await hasLegacyPiBinding(dataHome, sessionId)
+      || await hasUnboundLocalInbox({ dataHome, sessionId, cwd })) return false;
     const temporary = path.join(dir, `.identity-${randomUUID()}.tmp`);
     try {
       await writePrivateRecord(temporary, { version: 1, sessionId, sessionFile }, file);
@@ -231,8 +236,7 @@ export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd,
   }
   const key = endpointName(file);
   if (key?.sessionId !== sessionId || key.pid !== pid
-    || await hasUnboundLocalInbox({ dataHome, sessionId, cwd })
-    || !await claimSessionIdentity({ dataHome, sessionId, sessionFile, reason })) {
+    || !await claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, reason })) {
     throw new Error("Pi session identity is not owned by this session file");
   }
   const dir = sessionOwnersRoot(dataHome);

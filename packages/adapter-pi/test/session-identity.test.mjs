@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import fs, { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
+import { createGitProbe } from "@agents-can-communicate/cli/git-probe";
+import { discoverWorkspace } from "@agents-can-communicate/cli/workspace-discovery";
 import { publishSessionOwner } from "../src/endpoint-store.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
@@ -108,6 +110,35 @@ test("a workspace symlink to a regular file does not block first enrollment", as
   try { await (await publish("saved.jsonl", "resume"))(); }
   finally { probe.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(JSON.parse(await readFile(identity, "utf8")).sessionId, sessionId);
+});
+
+test("a cyclic workspace symlink does not block first enrollment", async t => {
+  const { dataHome, identity, publish, sessionId } = await fixture(t);
+  const workspaceLink = path.join(dataHome, "acc", "workspaces", "workspace_cycle");
+  await mkdir(path.dirname(workspaceLink), { recursive: true });
+  try { await symlink(workspaceLink, workspaceLink, "dir"); }
+  catch (error) {
+    if (error.code === "EPERM") { t.skip("this account may not create symlinks"); return; }
+    throw error;
+  }
+  await (await publish("saved.jsonl", "resume"))();
+  assert.equal(JSON.parse(await readFile(identity, "utf8")).sessionId, sessionId);
+});
+
+test("a participant at the Pi address holds back only the first enrollment", async t => {
+  const { dataHome, identity, publish, sessionId } = await fixture(t);
+  const { id } = await discoverWorkspace({ cwd: dataHome, env: process.env, gitProbe: createGitProbe() });
+  const participant = path.join(dataHome, "acc", "workspaces", id, "state", "participant", `pi-${sessionId}.json`);
+  await mkdir(path.dirname(participant), { recursive: true });
+  await writeFile(participant, "{}");
+  await assert.rejects(publish("saved.jsonl", "resume"), /identity is not owned/);
+  await assert.rejects(stat(identity), { code: "ENOENT" });
+
+  await rm(participant);
+  await (await publish("saved.jsonl"))();
+  await writeFile(participant, "{}");
+  await (await publish("saved.jsonl", "resume"))();
+  await assert.rejects(publish("copied.jsonl", "resume"), /identity is not owned/);
 });
 
 test("an invalid official identity stays reserved for explicit recovery", async t => {

@@ -29,7 +29,7 @@ export async function hasLegacyPiBinding(dataHome, sessionId) {
     if (!entry.isDirectory()) {
       if (!entry.isSymbolicLink()) continue;
       const target = await stat(runtimeDir).catch(error => {
-        if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+        if (["ENOENT", "ENOTDIR", "ELOOP"].includes(error.code)) return null;
         throw error;
       });
       if (!target?.isDirectory()) continue;
@@ -42,10 +42,10 @@ export async function hasLegacyPiBinding(dataHome, sessionId) {
 // Older Pi versions used a generic MCP address. Its provenance cannot be
 // inferred from disk. Within the current workspace, keep any such inbox
 // separate from the new launch until the operator recovers the original owner.
-export async function hasUnboundLocalInbox({ dataHome, sessionId, cwd, env = process.env }) {
+export async function hasUnboundLocalInbox({ dataHome, sessionId, cwd }) {
   const root = workspacesRoot(dataHome);
   if (!await exists(root)) return false;
-  const { id } = await discoverWorkspace({ cwd, env, gitProbe: createGitProbe() });
+  const { id } = await discoverWorkspace({ cwd, env: process.env, gitProbe: createGitProbe() });
   const runtimeDir = path.join(root, id);
   const participantId = `pi-${sessionId}`;
   const existing = await exists(path.join(runtimeDir, "state", "participant", `${participantId}.json`))

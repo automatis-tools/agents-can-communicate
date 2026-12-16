@@ -499,7 +499,7 @@ const HANDLERS = {
   // generation runs for the session until its first real hook pins its own.
   async sessionStart({ event, context, adapter, adapterId, binding, paths,
     readProcessTable, probeClientVersion, platform, deadline, knownClientPid, pins = true,
-    bindingKey = event.sessionId, clientInstance,
+    bindingKey = event.sessionId, clientInstance, prior,
     tableRead: started = null, mark = () => {}, clientRestarted = false }) {
     // Where this session's pin lives, resolved once and reused at every write
     // below. Beside `paths.root`, never inside it: see `managerRootFor`.
@@ -602,7 +602,7 @@ const HANDLERS = {
       generation: context.service.ids.next("generation") };
     const openingFacts = await runtimeFacts(import.meta.url);
     await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey,
-      accSessionId: opening.sessionId, generation: opening.generation, clientInstance, ...openingFacts });
+      accSessionId: opening.sessionId, generation: opening.generation, clientInstance, prior, ...openingFacts });
     await writePin({ root: pinRoot, harnessSessionId: event.sessionId, runtimeRoot: openingFacts.runtimeRoot,
       version: openingFacts.version, storeVersion: openingFacts.storeVersion, clientPid });
     const participantId = adapter.participantForSession?.(event)
@@ -1053,14 +1053,15 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       assertHookBudget(deadline);
       let binding = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
       if (binding !== null && !shared) return skipped("known");
-      if (binding === null && shared && (
-        await store.stateRecord(context.descriptor.id, "participant", participantId)
-        || await store.ephemeral.get("participant", participantId)
-        || await loadSessionBinding({ runtimeDir: lifecycle.root,
-          harnessSessionId: `mcp:${participantId}:${context.descriptor.id}` })
-      )) return skipped("legacy_inbox");
+      // A successor stopped between its provisional binding and its session:
+      // nothing replaced the finished session yet, so judge this launch by it.
+      if (binding?.prior !== undefined
+        && await context.service.locateSession(binding.accSessionId, context.descriptor.id) === null) {
+        binding = binding.prior;
+      }
       let incumbent = false;
       let supersededInstance;
+      let prior;
       if (binding !== null) {
         const located = await context.service.locateSession(binding.accSessionId, context.descriptor.id);
         const record = located?.record;
@@ -1107,6 +1108,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
               sessionId: adopted.sessionId, generation: adopted.generation, ownerToken: clientInstance,
               participantId, workspaceId: context.descriptor.id };
           }
+          prior = binding;
           binding = null;
         } else if (!incumbent && previousPid && !clientGone({ clientPid: previousPid })) {
           const previousOwnerActive = typeof adapter.isMcpSessionOwnerActive === "function"
@@ -1134,7 +1136,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       }
       assertHookBudget(deadline);
       const started = await HANDLERS.sessionStart({ event, context, adapter, adapterId, binding,
-        bindingKey, clientInstance, paths: context.paths, readProcessTable: async () => new Map(), probeClientVersion,
+        bindingKey, clientInstance, prior, paths: context.paths, readProcessTable: async () => new Map(), probeClientVersion,
         platform, deadline, knownClientPid: clientPid, pins: false });
       const session = await context.service.locateSession(started.accSessionId);
       return { registered: true, sessionId: started.accSessionId,

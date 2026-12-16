@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
+import { clearSessionBinding, storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { createCoordinationService } from "@agents-can-communicate/core";
 import { recordInstall } from "@agents-can-communicate/installer";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
@@ -205,6 +205,63 @@ test("a superseded launch stays retired after its successor finishes", async t =
   for (const old of [first, second]) {
     assert.deepEqual(await register(old.ownerToken), { registered: false, reason: "owner_retired" });
   }
+});
+
+test("a successor stopped before its session opens leaves the prior launch its finish retry", async t => {
+  const h = await setup(t);
+  const participantId = "pi_thread-1";
+  const hosted = h.adapters.hosted;
+  let stopAfterProvisional = false;
+  let asked = 0;
+  // The runner names the participant a second time right after it has written
+  // the provisional binding and right before it opens the session.
+  hosted.participantForSession = () => {
+    asked += 1;
+    if (stopAfterProvisional && asked === 2) throw new Error("stopped");
+    return participantId;
+  };
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId,
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const register = instance => { asked = 0; return h.register({ mcpLaunch: { instance } }); };
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const clock = { now: () => new Date().toISOString() };
+  const ids = createFakeIds();
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  const finish = owner => service.finishSession({ ...owner, clientMessageId: "client_finish", goal: "finished" });
+  const finished = await finish(first);
+
+  stopAfterProvisional = true;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.equal((await register("launch-two")).registered, false);
+    assert.equal(asked, 2, "the successor stopped after its provisional binding");
+  }
+  stopAfterProvisional = false;
+
+  const retry = await register("launch-one");
+  assert.equal(retry.sessionId, first.sessionId);
+  assert.equal((await finish(retry)).message.messageId, finished.message.messageId);
+  assert.equal((await service.locateSession(first.sessionId, first.workspaceId)).record.state, "closed");
+
+  const second = await register("launch-two");
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal((await register("launch-one")).registered, false,
+    "once the successor has its session the prior launch is done");
+});
+
+test("a verified owner opens its address again after the native binding is cleared", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const first = await h.register({ mcpLaunch: { instance: "launch-one" } });
+  await clearSessionBinding({ runtimeDir: path.join(h.dataHome, "acc", "workspaces", first.workspaceId),
+    harnessSessionId: "native:hosted:thread-1" });
+  const again = await h.register({ mcpLaunch: { instance: "launch-two" } });
+  assert.equal(again.registered, true);
+  assert.equal(again.participantId, first.participantId);
 });
 
 test("the caller's own participant name never names the chat", async t => {

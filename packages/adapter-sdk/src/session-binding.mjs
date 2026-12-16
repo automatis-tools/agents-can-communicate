@@ -42,8 +42,22 @@ function assertBindingDeadline(deadlineAt) {
   }
 }
 
+const isInstance = value => typeof value === "string" && /^[A-Za-z0-9._-]{1,160}$/.test(value);
+
+// The finished session a provisional binding is about to replace. Until the new
+// session is in the store, its own launch can still retry its finish.
+function priorOf(value) {
+  if (value?.accSessionId === undefined) return undefined;
+  assertPortableId(value.accSessionId, "prior binding session id");
+  assertPortableId(value.generation, "prior binding generation");
+  return { accSessionId: value.accSessionId, generation: value.generation,
+    ...(isPid(value.clientPid) ? { clientPid: value.clientPid } : {}),
+    ...(isInstance(value.clientInstance) ? { clientInstance: value.clientInstance } : {}) };
+}
+
 export async function storeSessionBinding({ runtimeDir, harnessSessionId, accSessionId,
-  generation, clientVersion, clientName, platform, clientPid, clientInstance, deadlineAt, storeVersion, runtimeRoot }) {
+  generation, clientVersion, clientName, platform, clientPid, clientInstance, prior, deadlineAt, storeVersion,
+  runtimeRoot }) {
   assertBindingDeadline(deadlineAt);
   const file = fileFor(runtimeDir, harnessSessionId);
   const record = { schemaVersion: SCHEMA_VERSION, harnessSessionId, accSessionId, generation };
@@ -66,9 +80,8 @@ export async function storeSessionBinding({ runtimeDir, harnessSessionId, accSes
     }
     record.clientPid = clientPid;
   }
-  if (typeof clientInstance === "string" && /^[A-Za-z0-9._-]{1,160}$/.test(clientInstance)) {
-    record.clientInstance = clientInstance;
-  }
+  if (isInstance(clientInstance)) record.clientInstance = clientInstance;
+  if (prior) record.prior = priorOf(prior);
   // Runtime facts, kept separate from `generation`, which names the ACC session
   // generation and must not be overloaded with a runtime identity.
   if (storeVersion !== undefined && storeVersion !== null) {
@@ -116,9 +129,8 @@ export async function loadSessionBinding({ runtimeDir, harnessSessionId }) {
   if (typeof record.clientName === "string" && record.clientName !== "") binding.clientName = record.clientName;
   if (typeof record.platform === "string") binding.platform = record.platform;
   if (isPid(record.clientPid)) binding.clientPid = record.clientPid;
-  if (typeof record.clientInstance === "string" && /^[A-Za-z0-9._-]{1,160}$/.test(record.clientInstance)) {
-    binding.clientInstance = record.clientInstance;
-  }
+  if (isInstance(record.clientInstance)) binding.clientInstance = record.clientInstance;
+  if (record.prior) binding.prior = priorOf(record.prior);
   return binding;
 }
 
