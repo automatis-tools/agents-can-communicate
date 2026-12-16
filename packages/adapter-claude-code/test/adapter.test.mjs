@@ -360,3 +360,9 @@ test("a reinstall keeps the version a running session marks in use", async t => 
 
   assert.deepEqual((await readdir(cache)).sort(), ["0.0.2", version].sort());
 });
+
+test("a held turn is the Stop hook's block decision, and never an exit code", () => {
+  const held = createClaudeCodeAdapter().holdTurnOutcome({ reason: "merge first" });
+  assert.deepEqual(JSON.parse(held.stdout), { decision: "block", reason: "merge first" });
+  assert.deepEqual([held.stderr, held.exitCode], ["", 0]);
+});

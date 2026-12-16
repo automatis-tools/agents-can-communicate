@@ -6,6 +6,8 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
+import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { hermeticEnv } from "../../cli/src/git-probe.mjs";
 import { runHook } from "../src/runner.mjs";
@@ -66,8 +68,14 @@ async function repository(t, { on = true } = {}) {
     assert.equal(ended.failed, undefined, ended.reason);
     return ended.stdout;
   };
+  const finish = async name => {
+    const { service } = await hook("sessionStart", name);
+    const binding = await loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` });
+    await service.finishSession({ sessionId: binding.accSessionId, generation: binding.generation,
+      clientMessageId: `finish_${name}`, toParticipantId: undefined, goal: "work", status: "complete", completed: [], remaining: [], blockers: [] });
+  };
   const state = async () => JSON.parse(await readFile(path.join(root, "landing", "state.json"), "utf8"));
-  return { repo, side, git, hook, write, commit, stop, state, root };
+  return { repo, side, git, hook, write, commit, finish, stop, state, root };
 }
 
 test("the second session to finish is held until it merged the first one's commit", async t => {
@@ -164,6 +172,20 @@ test("work that was over before a session began asks nothing of it", async t => 
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   assert.equal(await stop("b", { sessionId: "native-late" }), "");
+});
+
+// Seen on a real Claude Code session: the agent ran `acc finish` as its last act,
+// before the Stop hook that had to hold its turn.
+test("a session that wrote its handoff before the turn ended still commits, lands and merges", async t => {
+  const { write, commit, finish, stop } = await repository(t);
+  await write("a", "shared.txt", "ONE\n");
+  await write("b", "shared.txt", "uno\n");
+  await finish("a");
+  await finish("b");
+  assert.match(await stop("a"), /Commit your work/, "the peer closed only its ACC session, not its client");
+  await commit("a");
+  assert.equal(await stop("a"), "");
+  assert.match(await stop("b"), /git merge/);
 });
 
 test("a landed commit its branch no longer contains is not offered", async t => {

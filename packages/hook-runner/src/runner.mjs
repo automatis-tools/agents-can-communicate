@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { capabilityEvidence, CLI_READS, clearNativeAttempt, clearSessionBinding, effectiveCapabilities,
-  loadSessionBinding, normalizedEvent, storeSessionBinding }
+  listSessionBindings, loadSessionBinding, normalizedEvent, storeSessionBinding }
   from "@agents-can-communicate/adapter-sdk";
 import { createCoordinationService } from "@agents-can-communicate/core";
 import { loadOwnership, readInstalledLivePolicyState }
@@ -513,9 +513,14 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
 async function landAtTurnEnd({ binding, context, adapter, event, deadline }) {
   if (event.permissionMode === "plan") return {};
   const present = await context.service.presentSessions({ workspaceId: context.descriptor.id });
+  // `acc finish` closes the ACC session while its client still works on the same
+  // turn; the binding stays until the client itself ends the conversation.
+  const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
+    .map(item => item.accSessionId));
   const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
     deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd,
-    openSessions: present.filter(item => item.sessionId !== binding.accSessionId),
+    openSessions: present.filter(item => item.sessionId !== binding.accSessionId
+      && (!item.closed || bound.has(item.sessionId))),
     canHold: typeof adapter.holdTurnOutcome === "function" });
   return reason === null ? {} : adapter.holdTurnOutcome({ reason });
 }
@@ -798,10 +803,10 @@ const HANDLERS = {
     if (binding === null) return {};
     const landing = await readLandingEnabled(context.paths.root);
     if (typeof adapter.continueTurnOutcome !== "function" && !landing) return {};
+    if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input);
     const current = await context.service.locateSession(binding.accSessionId);
     if (current === null || current.record.state !== "open"
-      || current.record.generation !== binding.generation) return {};
-    if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input);
+      || current.record.generation !== binding.generation) return landing ? landAtTurnEnd(input) : {};
     // A repeat is a body the model may already have. It rides on the next
     // turn that happens anyway and never buys a model call of its own. Clients
     // that charge for continuation decide from the recorded recipient opt-in.

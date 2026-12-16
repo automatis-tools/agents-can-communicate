@@ -60,15 +60,23 @@ export function createGuardStateService(ports) {
   };
 }
 
-/** The sessions still present and where each was opened, without the rest of a status. */
+/**
+ * The sessions whose client may still be working, and where each was opened.
+ *
+ * `acc finish` closes a session in the middle of its client's last turn, so a
+ * closed record is returned too, marked, while its client answers the presence
+ * rule. Only the caller can know whether that client's conversation has ended.
+ */
 export function createPresentSessionsService({ store, clock, pidIsAlive }) {
   return async function presentSessions(input = {}) {
     const workspaceId = input.workspaceId ?? store.workspaceId;
     const now = clock.now();
     const snapshot = await store.snapshot(workspaceId, { kinds: ["workspace", "session"] });
     const sessions = snapshot.workspace !== null ? snapshot.sessions : await store.ephemeral.list("session");
-    return sessions.filter(session => classifySessionPresence(session, now, pidIsAlive) !== "offline")
-      .map(session => ({ sessionId: session.sessionId, checkoutRoot: session.checkoutRoot ?? null }));
+    return sessions
+      .filter(session => classifySessionPresence({ ...session, state: "open" }, now, pidIsAlive) !== "offline")
+      .map(session => ({ sessionId: session.sessionId, checkoutRoot: session.checkoutRoot ?? null,
+        closed: session.state === "closed" }));
   };
 }
 
