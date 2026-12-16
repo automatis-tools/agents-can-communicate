@@ -1,6 +1,55 @@
-# Experimental Pi native delivery: development evidence
+# Pi adapter: development evidence
 
 ## Development candidate
+
+- Source commit `d3b90b1f04d95de4f32049804567578546ba6f17`, built from a clean worktree.
+  It adds the live-delivery capture below, the fixes for #471 and #472, and the documentation to
+  the previous candidate. This development build shares the version number of the published 0.16.1
+  and is not that release.
+- Archive `agents-can-communicate-0.16.1.tgz`, 720,211 bytes, 422 entries.
+- SHA-256 `5425115eb554034acd93338bcc40bc159ad70ace49819e9e378fb09a991f0d12`.
+- The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
+- The same archive passed the six scripted runs of the previous candidate with real Pi 1.8.0 and
+  1.10.0. They use RPC mode and a local model stand-in.
+
+## Live capture on macOS, 2026-12-16 (#468)
+
+Interactive Pi sessions ran in a terminal, in an isolated home, with GPT-6.2 Sol through a ChatGPT
+plan. The home, the sign-in and the stores were removed afterwards. Three builds were used:
+
+| Build | SHA-256 | Difference from the candidate |
+|---|---|---|
+| A, from `24011498` | `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2` | before #471 and #472 |
+| B, from `886abb3f` | `6b1fc85f5d7e1c2e9b16b5697d3757fb41abec94abfa0da4d4024b1597d4abd4` | before #472, which changes only text for the model |
+| C, from `e91d334d` | `d768b7cbdb58e450378b43ad831182141cb378d84ee7d27a20cc8ed971247e56` | no certification files |
+
+- **Seven delivery cases, build C, Pi 1.8.0 and 1.10.0, all passed:** idle wake, a message during a
+  run, reply, repeated send, closed session, exact session of two, and resume. The 1.8.0 run is the
+  certification capture.
+- **Full scenario, builds A and B, Pi 1.8.0 and 1.10.0:** a note waited for the next turn and was
+  shown once; `edit` and `bash` were refused for a file under a guarded claim, and the file did not
+  change; a write to a free file ran; the end was recorded as `quit`; the resumed session answered
+  the queued question and woke again. In one run on build B the model had closed its own ACC
+  session before the user quit, so no `quit` was recorded. That is #472.
+- **Full scenario, build C:** the 1.8.0 run passed, except that the model saw the claim and did not
+  try the `edit`. The 1.10.0 run stopped at the usage limit of the plan. The model did not call
+  `acc_finish` in either run. This is too few runs to show that #472 no longer occurs.
+- **Claude Code 2.1.349 and Pi 1.10.0, builds A and B:** each session asked the other one through
+  ACC. Each question woke an idle session, and each answer reached the sender.
+- **Codex sandbox, Codex CLI command without a model session:** on build A a send to a live Pi
+  session reported `recipient_unavailable`. On build C it reported `transport_permission_denied`,
+  and the same send with the same key, run outside the sandbox, woke Pi and got its answer.
+- **Profile, build C:** install added one extension directory. An update from a local registry
+  changed only `launcher.json` in it. Removal deleted the directory. No other file of the
+  profile changed in any of the three steps: settings, MCP servers, rules, and the user's own
+  extension, skill and prompt. An empty `acc-wake` directory remains after removal.
+
+Not captured: a live Codex session that wakes Pi, a packed run on Windows or Linux, and models
+other than the one named.
+
+## Previous candidates
+
+### Turn, guard and session hooks
 
 - Source commit `24011498253fd362e465ae90d7f8c5524148f70a`, built from a clean worktree.
   It adds Pi's turn, guard and session hooks to the candidate below. This development build
@@ -24,8 +73,6 @@
 - Focused tests cover a late end from a replaced launch, an end forged from a launch's public
   name or by another client's hook, an end that overtakes its registration, a reload, a first
   version probe that fails, and a hook that cannot run or fails after its answer.
-
-## Previous candidates
 
 ### Pi native delivery on ACC 0.16.1
 
