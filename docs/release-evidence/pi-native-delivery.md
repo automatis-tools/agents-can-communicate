@@ -2,9 +2,9 @@
 
 ## Development candidate
 
-- Source commit `c5e61d0118a079d9e043417151b6c6f6bfbf1e76`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 701,617 bytes, 413 entries.
-- SHA-256 `e3c0f123c3a22b2a68cf6c13eb2caa3a9842535fba77db697926adc4a49ae74a`.
+- Source commit `6b92ff97301949b639d3922fc7d47ae5dc3a004f`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 701,639 bytes, 413 entries.
+- SHA-256 `3b7f107dd6eddb5510b578d5d8f98a1a68adeaeb6c88af46abf75d15113bc7f7`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
   Pi 1.10.0, each from an empty home and ACC store. Pi ran in RPC mode against a scripted
@@ -16,11 +16,17 @@
 - That run first exposed a defect: Pi creates a project's session directory with the first saved
   entry, so the first session in a new project got a random inbox and no wake. The candidate
   fixes it.
-- Focused tests covered an enrolled session that reads its queued message after its native
-  binding is cleared, a participant that holds the address before and after enrollment, a
-  finish retry while a successor is stopped before its session opens, and a cyclic workspace
-  link, a first session whose directory does not exist yet, a running launch that keeps its
-  session and claim after its binding is cleared, and an identity used in a second workspace.
+- Focused tests covered:
+  - an enrolled session that keeps its inbox after its native binding is cleared, and a running
+    launch that keeps its session and claim;
+  - an inbox that exists before the enrollment, and one restored with its binding in another
+    workspace, which stay closed;
+  - one session ID enrolled in two workspaces, and a checkout that declares another workspace
+    after its launch was authorized;
+  - a finish retry while a successor is stopped before its session opens, and after a clock
+    rollback;
+  - a first session whose directory does not exist yet.
+
   Each one failed without its fix.
 
 ## Previous candidates
