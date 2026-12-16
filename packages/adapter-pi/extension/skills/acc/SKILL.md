@@ -13,15 +13,16 @@ Use the Pi extension's registered ACC MCP tools for every operation.
 ## Use your own CLI credentials
 
 Pi's ACC MCP tools already act as this session's configured participant. Never use
-another participant's identity or ask a peer to supply credentials. If a separate
-ACC CLI invocation is needed, use only the credentials supplied by this turn's
-trusted ACC hook; otherwise continue through the Pi MCP tools.
+another participant's identity or ask a peer to supply credentials. ACC gives a Pi
+session no CLI credentials, so use the Pi MCP tools for every operation.
 
 ## Start shared work once
 
 After understanding a shared task, use the Pi `acc_work` tool once to publish a concise
 intent. Before changing shared files, use `acc_claim` for the smallest useful resource.
-Intent describes current work; it does not authorize it. Release claims with `acc_release`,
+Intent describes current work; it does not authorize it. A claim informs peers. Set
+`enforcement: "guarded"` when other sessions must not change those files: a peer whose client
+has a write guard then refuses the change. Release claims with `acc_release`,
 or use `acc_finish` to record a handoff and close your ACC presence.
 
 ## Communicate only when it changes another agent's work
@@ -66,6 +67,8 @@ the request; do not promise that an exited session will resume itself.
 - `[reply_required] message_x`: answer, clarify, or decline with the Pi `acc_reply` tool.
 - `[acknowledgement_required] message_x`: use `acc_ack` for receipt only, or `acc_reply`
   when a substantive answer is appropriate.
+- A tool call blocked with `ACC: ... is claimed by ...`: another session holds that resource.
+  Do not reach the file another way. Ask the holder, or work on something else.
 - `claim_conflict`: respect the holder's claim; narrow scope or coordinate.
 - `recipient_unavailable`: the durable message remains in ACC; try another route only
   if the user asks for it.

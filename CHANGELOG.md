@@ -8,12 +8,20 @@
 - Existing Pi sessions can enroll on their first Resume or Reload. Identity
   records are published atomically. Once a new launch takes over, the previous
   launch loses access, including after the successor finishes.
+- Pi receives pending peer messages at the start of its next turn (#465). It
+  refuses `write`, `edit` and `bash` calls that would change a file that another
+  session holds with a guarded claim (#466). ACC records why a Pi session closed
+  (#467).
+- `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
+  ask peers with a write guard to refuse a change.
+- On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
+  checkout no longer runs in its place.
 
 | Development artifact | Value |
 |---|---|
-| Built from | `b679f63aa60881f50c03a5753320891237844bcd` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 709,667 bytes, 415 files |
-| sha256 | `d02f21f961d0dd6574413aafc85279a4813a52b32d3d8ec498f24779964ef3d5` |
+| Built from | `24011498253fd362e465ae90d7f8c5524148f70a` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 717,650 bytes, 421 files |
+| sha256 | `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/pi-native-delivery.md) for the

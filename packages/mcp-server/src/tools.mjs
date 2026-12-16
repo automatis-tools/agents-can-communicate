@@ -75,13 +75,14 @@ export const PUBLIC_TOOLS = Object.freeze([
     description: `Acquire one resource or atomically acquire a nonempty resources array; renew by claimId. `
       + `resource returns a Claim; resources returns {claims: [...]}, including one-item arrays. `
       + `A conflicting batch acquires nothing and lists every conflicting holder in structuredContent.details.conflicts. Claims are `
-      + `workspace-wide and advisory here: this client has no write guard, so a claim `
-      + `informs peers rather than preventing an edit. ${MUTATION_POLL}`,
+      + `workspace-wide and advisory by default: they inform peers. enforcement "guarded" also stops `
+      + `an edit in each peer whose client has a write guard. ${MUTATION_POLL}`,
     inputSchema: { ...object({
       resource: selector("One resource URI, exclusive with resources; for example file:packages/core/**."),
       resources: selectors("Resource URIs for one atomic acquisition; unique after normalization and exclusive with resource."),
       action: { type: "string", enum: ["acquire", "renew"] },
       mode: { type: "string", enum: ["shared", "exclusive"] },
+      enforcement: { type: "string", enum: ["advisory", "guarded"] },
       reason: string("Why the resource is being claimed."),
       leaseSeconds: { type: "integer", minimum: 1,
         description: "Lease length; the claim expires without renewal." },
@@ -92,7 +93,7 @@ export const PUBLIC_TOOLS = Object.freeze([
       { properties: { action: { const: "acquire" } }, required: ["resources"],
         not: { anyOf: ["resource", "claimId"].map(field => ({ required: [field] })) } },
       { properties: { action: { const: "renew" } }, required: ["claimId"],
-        not: { anyOf: ["resource", "resources", "mode", "reason"]
+        not: { anyOf: ["resource", "resources", "mode", "enforcement", "reason"]
           .map(field => ({ required: [field] })) } },
     ] },
   },

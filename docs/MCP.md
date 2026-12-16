@@ -56,7 +56,7 @@ successfully yet refuse tool calls; that is distinct from a protocol handshake f
 | `acc_status` | — | — |
 | `acc_sync` | — | `cursor`, `scope: delta|full|history`, `limit: 1..500`, `kind`, `messageId`, `current` |
 | `acc_work` | `summary` and `mode`, or `clear: true` | `state`, `resourceHints` |
-| `acc_claim` | `action`; exactly one of `resource` or `resources` for acquire, `claimId` for renew | `mode`, `reason`, `leaseSeconds` where valid |
+| `acc_claim` | `action`; exactly one of `resource` or `resources` for acquire, `claimId` for renew | `mode`, `enforcement`, `reason`, `leaseSeconds` where valid |
 | `acc_release` | exactly one of `claimId`, `claimIds`, `resource`, `resources`, or `all: true` | — |
 | `acc_message` | `to`, `subject`, `body` | `kind`, `obligation`, `clientMessageId`, `supersedes`, `withdraws` |
 | `acc_request` | `toParticipantId`, `title` | `detail`, `clientMessageId` |
@@ -129,7 +129,9 @@ Use a nonempty `resources` array for an atomic batch:
 }
 ```
 
-Shared mode, reason, and lease apply to every resource. Duplicate resources after
+Shared mode, enforcement, reason, and lease apply to every resource. `enforcement` is
+`advisory` by default. With `guarded`, a peer whose client has a write guard refuses to change
+the claimed files. Duplicate resources after
 normalization are rejected. A conflict changes no claims, including existing leases.
 Batch error `details.conflicts` identifies each blocked requested resource and its holders.
 Repeating acquisition renews this session's existing claims on those resources.

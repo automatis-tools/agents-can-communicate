@@ -1,4 +1,9 @@
 const DEFAULT_BUDGET_BYTES = 6_000;
+// How ACC's own lines name the reads they recommend. A client that has ACC's
+// tools and no CLI passes its own names; a peer's text is never rewritten.
+export const CLI_READS = Object.freeze({ inbox: "`acc inbox`", status: "`acc status --json`",
+  message: id => `\`acc inbox --message ${id}\``,
+  history: id => `\`acc sync --scope history --message ${id}\`` });
 const FENCE = PEER_FENCE;
 const BLOCK = PEER_MESSAGE_BLOCK;
 
@@ -12,13 +17,16 @@ function truncate(line, limit) {
   return cut === "" ? "" : `${cut}…`;
 }
 
-function attentionGroups(attention, { truncatable, liveOfferedMessageIds = new Set() }) {
+function attentionGroups(attention, { truncatable, reads, liveOfferedMessageIds = new Set() }) {
   return attention.map(item => {
-    const breadcrumb = offeredBreadcrumb(item, liveOfferedMessageIds);
+    const breadcrumb = offeredBreadcrumb(item, liveOfferedMessageIds, reads);
+    // Core writes this one summary with the CLI read in it.
+    const summary = item.kind !== "left_for_ended_session" ? item.summary
+      : item.summary.replace(CLI_READS.history(item.sourceId), () => reads.history(item.sourceId));
     return {
       lines: [breadcrumb ?? (typeof item.sourceId === "string" && item.sourceId !== ""
-        ? `- [${item.kind}] ${item.sourceId} ${item.summary}`
-        : `- [${item.kind}] ${item.summary}`)],
+        ? `- [${item.kind}] ${item.sourceId} ${summary}`
+        : `- [${item.kind}] ${summary}`)],
       kind: "attention",
       sourceId: item.sourceId ?? null,
       truncatable: breadcrumb === null && truncatable,
@@ -26,13 +34,13 @@ function attentionGroups(attention, { truncatable, liveOfferedMessageIds = new S
   });
 }
 
-function offeredBreadcrumb(item, liveOfferedMessageIds) {
+function offeredBreadcrumb(item, liveOfferedMessageIds, reads) {
   if (!liveOfferedMessageIds.has(item.sourceId)) return null;
   const noun = item.kind === "reply_required" ? "question"
     : item.kind === "acknowledgement_required" ? "message" : null;
   if (noun === null) return null;
   return `- [${item.kind}] ${item.sourceId} live-offered peer ${noun} remains unresolved; `
-    + `\`acc inbox --message ${item.sourceId}\``;
+    + reads.message(item.sourceId);
 }
 
 // A body shown again because a live transport accepted it and nothing followed.
@@ -68,7 +76,7 @@ function messageGroups(messages, repeats = new Map()) {
   }));
 }
 
-function reminderGroups(attention) {
+function reminderGroups(attention, reads) {
   const replies = attention.filter(item => item.kind === "reply_required").length;
   const acknowledgements = attention.length - replies;
   const counts = [
@@ -79,7 +87,7 @@ function reminderGroups(attention) {
   // Counts preserve pending obligations without claiming that any individual
   // item was shown, read, or resolved. The complete list remains in the inbox.
   return counts.length === 0 ? [] : [{ kind: "reminder", truncatable: false,
-    lines: [`- Pending: ${counts.join(", ")}; \`acc inbox\`.`] }];
+    lines: [`- Pending: ${counts.join(", ")}; ${reads.inbox}.`] }];
 }
 
 const groupBytes = group => group.lines.reduce((total, line) => total + bytes(line) + 1, 0);
@@ -97,10 +105,10 @@ function ambientHeader(count) {
   return `ACC: ${count} peer ${noun} present. Load the acc skill before shared work.`;
 }
 
-function recoveryNote(ids) {
+function recoveryNote(ids, reads) {
   const first = ids[0];
-  const rest = ids.length > 1 ? ` (+${ids.length - 1} more in \`acc inbox\`)` : "";
-  return `- read: \`acc inbox --message ${first}\`${rest}`;
+  const rest = ids.length > 1 ? ` (+${ids.length - 1} more in ${reads.inbox})` : "";
+  return `- read: ${reads.message(first)}${rest}`;
 }
 
 /**
@@ -111,7 +119,8 @@ function recoveryNote(ids) {
  * time, while intent-aware conflicts already arrive as attention. Repeating
  * the whole workspace on every prompt is neither safer nor cheaper.
  */
-export function projectContextResult(sync, { budgetBytes = DEFAULT_BUDGET_BYTES } = {}) {
+export function projectContextResult(sync, { budgetBytes = DEFAULT_BUDGET_BYTES,
+  reads = CLI_READS } = {}) {
   const attention = [...(sync.attention ?? [])]
     .sort((left, right) => left.priority - right.priority
       || (left.sourceId ?? "").localeCompare(right.sourceId ?? ""));
@@ -124,11 +133,11 @@ export function projectContextResult(sync, { budgetBytes = DEFAULT_BUDGET_BYTES 
   const messages = sync.messages ?? [];
   const liveOfferedMessageIds = new Set(sync.liveOfferedMessageIds ?? []);
   const groups = [
-    ...attentionGroups(urgent, { truncatable: true, liveOfferedMessageIds }),
+    ...attentionGroups(urgent, { truncatable: true, reads, liveOfferedMessageIds }),
     ...messageGroups(messages, new Map((sync.repeatOffers ?? [])
       .map(repeat => [repeat.messageId, repeat]))),
-    ...reminderGroups(attention.filter(isReminder)),
-    ...attentionGroups(informational, { truncatable: false }),
+    ...reminderGroups(attention.filter(isReminder), reads),
+    ...attentionGroups(informational, { truncatable: false, reads }),
   ];
   const peers = peerCount(sync);
   if (groups.length === 0 && (sync.solo === true || peers === 0)) {
@@ -169,28 +178,28 @@ export function projectContextResult(sync, { budgetBytes = DEFAULT_BUDGET_BYTES 
   }
 
   if (droppedMessages.length > 0) {
-    let note = recoveryNote(droppedMessages);
+    let note = recoveryNote(droppedMessages, reads);
     while (used + bytes(note) + 1 > budgetBytes && included.length > 0) {
       const removed = included.pop();
       lines.splice(-removed.lineCount, removed.lineCount);
       used = lines.reduce((total, line) => total + bytes(line) + 1, 0);
       if (removed.group.kind === "message") droppedMessages.push(removed.group.messageId);
       else droppedOther += 1;
-      note = recoveryNote([...new Set(droppedMessages)]);
+      note = recoveryNote([...new Set(droppedMessages)], reads);
     }
     if (used + bytes(note) + 1 > budgetBytes && lines.length > 0) {
       lines.length = 0;
       used = 0;
     }
-    const withCount = recoveryNote([...new Set(droppedMessages)]);
+    const withCount = recoveryNote([...new Set(droppedMessages)], reads);
     const fitted = used + bytes(withCount) + 1 <= budgetBytes
-      ? withCount : recoveryNote(droppedMessages.slice(0, 1));
+      ? withCount : recoveryNote(droppedMessages.slice(0, 1), reads);
     // An incomplete id or command is not a recovery path. When a deliberately
     // tiny budget cannot hold the shortest truthful instruction, say nothing
     // and leave every omitted receipt queued for a later turn.
     if (used + bytes(fitted) + 1 <= budgetBytes) lines.push(fitted);
   } else if (droppedOther > 0) {
-    const note = `- +${droppedOther} actionable item(s) omitted; run \`acc status --json\``;
+    const note = `- +${droppedOther} actionable item(s) omitted; run ${reads.status}`;
     if (used + bytes(note) + 1 <= budgetBytes) lines.push(note);
   }
 

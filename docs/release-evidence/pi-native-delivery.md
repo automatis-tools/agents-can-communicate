@@ -2,6 +2,33 @@
 
 ## Development candidate
 
+- Source commit `24011498253fd362e465ae90d7f8c5524148f70a`, built from a clean worktree.
+  It adds Pi's turn, guard and session hooks to the candidate below. This development build
+  shares the version number of the published 0.16.1 and is not that release.
+- Archive `agents-can-communicate-0.16.1.tgz`, 717,650 bytes, 421 entries.
+- SHA-256 `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2`.
+- The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
+- The same archive ran with real Pi 1.8.0 and 1.10.0 on macOS arm64, three runs each, every run
+  from an empty home and ACC store. Pi ran in RPC mode against a scripted local model, and the
+  peer was an ACC CLI session. All six runs passed. This is a development check, not a
+  certification capture.
+- Four runs covered the hooks:
+  - peers saw the session before its first prompt, as guarded and managed;
+  - a note reached the model in the next turn, once;
+  - a question woke the idle session, and that turn showed its body once;
+  - a guarded claim stopped `write` and `bash` before a file changed, and other calls ran;
+  - `/new` and exit closed the session with their reasons, on end of input and on `SIGTERM`.
+    Pi exited within about 0.3 seconds.
+- Two runs repeated the earlier scenario: wake, reply, `SIGKILL`, a queued question, resume and
+  a new wake.
+- Focused tests cover a late end from a replaced launch, an end forged from a launch's public
+  name or by another client's hook, an end that overtakes its registration, a reload, a first
+  version probe that fails, and a hook that cannot run or fails after its answer.
+
+## Previous candidates
+
+### Pi native delivery on ACC 0.16.1
+
 - Source commit `b679f63aa60881f50c03a5753320891237844bcd`, built from a clean worktree.
   It is the Pi adapter on main after ACC 0.16.1. This development build shares the version number
   of the published 0.16.1 and is not that release.
@@ -42,8 +69,6 @@
   - a first session whose directory does not exist yet.
 
   Each one failed without its fix.
-
-## Previous candidates
 
 ### Pi enrollment on Reload
 

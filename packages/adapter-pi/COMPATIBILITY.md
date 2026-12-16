@@ -6,6 +6,12 @@
 - Two independently running interactive sessions in the same ACC workspace
 - ACC 0.16.0 local experimental integration
 
+The turn, guard and session events were captured separately:
+
+- Pi 1.8.0, macOS arm64, captured 2026-12-16
+- RPC mode with a local model stand-in, an isolated home and a recorder in place of `acc-hook`
+- The fixtures keep the events that the extension sent, with neutral paths, identifiers and credentials
+
 ## Delivery behavior
 
 The Pi extension binds a wake endpoint to `127.0.0.1`. Each launch publishes a distinct private record under the Pi profile, so an old record cannot block a resumed session. Discovery ignores dead process IDs before probing candidates. POSIX requires owner-only directory and file permissions; Windows requires a private access list and verifies it before writing the bearer token. An existing directory that cannot be verified is not modified. The ACC runtime binding refers to that record without storing a second copy of the token. Health and wake use direct loopback HTTP connections rather than a configured proxy.
@@ -24,7 +30,31 @@ stayed queued with `recipient_unavailable`; Pi retrieved and answered it
 through the durable inbox. This verifies cross-client messaging and the
 fallback, not a native Codex-to-Pi wake or a run of the packed candidate.
 
+## Turn, guard and session hooks
+
+The extension runs ACC's hook for four Pi events. It sends the session, the launch proof, and only the path or the command of a tool call. It never sends a prompt, file contents or a tool result.
+
+| Pi event | What ACC does |
+|---|---|
+| `session_start` | Registers the session, so peers see it before the first prompt. Pi does not wait. |
+| `before_agent_start` | Adds pending peer messages and attention to the model context as a hidden message. |
+| `tool_call` | Refuses `write`, `edit` and `bash` calls that would change a file that another session holds with a guarded claim. |
+| `session_shutdown` | Records the end with Pi's reason. A reload is not an end. |
+
+In the capture, the model received the context in its first request. The blocked `write`, `edit` and `bash` calls changed nothing, and the model received the reason.
+
+For `write` and `edit`, the guard resolves a path the way Pi's tools do: a leading `@`, `~`, `file:` URLs, Unicode spaces, and on Windows the drive forms of POSIX shells.
+
+Peers can see the name of a launch in ACC's records. The name commits to a credential that only the launch has, so it cannot be used to end or act for the session.
+
+A hook that does not start, fails or takes too long never stops Pi. The extension waits ten seconds at most, and the hook gives up by itself after five. At exit Pi waits only until the hook has received the event, half a second at most.
+
 ## Limits
+
+- `before_agent_start` fires when a run starts. A message that arrives during a run waits for the next run, or for the wake that Pi queues.
+- The guard covers Pi's own `write`, `edit` and `bash` tools. It does not cover the optional Windows `powershell` tool, a tool that another extension adds, or the user's own `!` commands.
+- For `bash`, the guard follows the same rules as for other clients. It covers writes that the command text shows. It does not expand `~`, variables or the drive forms of POSIX shells.
+- A Pi process that is killed sends no end. ACC then sees that the process is gone and shows the session as offline.
 
 - Native delivery is experimental and applies only to Pi sessions that load the ACC extension.
 - Offline sessions keep messages in the durable ACC inbox.
