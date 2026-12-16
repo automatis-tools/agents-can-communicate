@@ -33,12 +33,26 @@ test("hermeticEnv drops every inherited git variable", () => {
 });
 
 test("on Windows the probe runs the Git that PATH installs, never one named relative to a checkout", async () => {
-  const present = new Set(["git.exe", ".\\git.exe", "tools\\git.exe", "C:\\Git\\cmd\\git.exe"]);
-  const exists = async file => present.has(file);
-  assert.equal(await installedGit({ platform: "win32", exists, env: { Path: ".;tools;C:\\none;C:\\Git\\cmd" } }),
-    "C:\\Git\\cmd\\git.exe");
-  await assert.rejects(installedGit({ platform: "win32", exists, env: { Path: ".;tools" } }), { code: "ENOENT" });
+  const git = "C:\\Program Files\\Git\\cmd\\git.exe";
+  const exists = async file => !file.startsWith("C:\\none");
+  const unsafe = [".", "tools", "\\tools", "/tools", "C:tools", "C:"].join(";");
+  for (const entry of ["C:\\Program Files\\Git\\cmd", '"C:\\Program Files\\Git\\cmd"']) {
+    assert.equal(await installedGit({ platform: "win32", exists, env: { Path: `${unsafe};C:\\none;${entry}` } }), git);
+  }
+  assert.equal(await installedGit({ platform: "win32", exists, env: { Path: "\\\\host\\git" } }),
+    "\\\\host\\git\\git.exe");
+  await assert.rejects(installedGit({ platform: "win32", exists, env: { Path: unsafe } }), { code: "ENOENT" });
   assert.equal(await installedGit({ platform: "linux" }), "git");
+});
+
+test("a Git lookup that outlasts the deadline starts no Git", async t => {
+  const { main } = await gitRepository(t);
+  const started = Date.now();
+  let answer;
+  const probe = createGitProbe({ deadlineAt: started + 100, locateGit: () => new Promise(resolve => { answer = resolve; }) });
+  await assert.rejects(probe({ cwd: main }), /deadline expired/);
+  assert.equal(Date.now() - started >= 95, true);
+  answer("git");
 });
 
 test("a git.exe inside the checkout does not run", { skip: process.platform !== "win32" }, async t => {

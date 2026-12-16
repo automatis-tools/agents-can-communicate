@@ -17,26 +17,46 @@ export function hermeticEnv(env = process.env) {
 /**
  * Windows looks for a bare program name in the working directory before PATH,
  * and a probe works in the directory it describes. Without this, a git.exe in a
- * checkout would run in place of the installed Git. Only absolute PATH entries
- * count, because a relative one can name the checkout again.
+ * checkout would run in place of the installed Git. Only PATH entries that name
+ * their drive or share count: any other one, \tools included, can resolve into
+ * the checkout again.
  */
+const FULLY_QUALIFIED = /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i;
+
 export async function installedGit({ platform = process.platform, env = process.env, exists } = {}) {
   if (platform !== "win32") return "git";
-  const pathEnv = pathOf(env).split(";").filter(directory => path.win32.isAbsolute(directory)).join(";");
+  const pathEnv = pathOf(env).split(";").map(directory => directory.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(directory => FULLY_QUALIFIED.test(directory)).join(";");
   const file = await resolveExecutable("git", { pathEnv, platform, ...(exists ? { exists } : {}) });
   if (file === null) throw Object.assign(new Error("git is not on PATH"), { code: "ENOENT" });
   return file;
 }
 
-export function createGitProbe({ run, deadlineAt } = {}) {
+export function createGitProbe({ run, deadlineAt, locateGit = installedGit } = {}) {
   let installed;
+  const remaining = () => {
+    if (deadlineAt === undefined) return 0;
+    const left = deadlineAt - Date.now();
+    if (left <= 0) throw new Error("Git probe deadline expired");
+    return left;
+  };
+  // A PATH entry on a share that does not answer can hold the lookup.
+  const locate = async () => {
+    const left = remaining();
+    installed ??= locateGit();
+    if (left === 0) return installed;
+    let timer;
+    const expired = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Git probe deadline expired")), left);
+    });
+    return Promise.race([installed, expired]).finally(() => clearTimeout(timer));
+  };
   const exec = async (cwd, args) => {
-    const remaining = deadlineAt === undefined ? 0 : deadlineAt - Date.now();
-    if (deadlineAt !== undefined && remaining <= 0) throw new Error("Git probe deadline expired");
+    remaining();
     if (run !== undefined) return run(cwd, args);
-    installed ??= installedGit();
+    const git = await locate();
     // A detached hook has no console, and git would open one on Windows.
-    return (await runExecutable(await installed, args, { cwd, env: hermeticEnv(), timeout: remaining,
+    return (await runExecutable(git, args, { cwd, env: hermeticEnv(), timeout: remaining(),
       killSignal: "SIGKILL", windowsHide: true })).stdout.trim();
   };
 

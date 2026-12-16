@@ -942,15 +942,17 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
       // one has replaced acts for nobody, so its late hook changes nothing.
       // An end is sent by a client that is leaving, so it may no longer be the
       // parent of this process; the proof names the client that held the launch.
-      const launchPid = event.kind === "sessionEnd" ? launch?.clientPid : clientPid;
-      const owner = { root: context.paths.root, sessionId: bindingKey, instance: launch?.instance };
-      if (launched && binding?.clientInstance !== launch.instance) {
-        // The end can overtake a registration of the same launch. The launch is
-        // over either way, so a registration that still waits opens nothing.
-        if (event.kind === "sessionEnd") await retireNativeOwner(owner);
-        return {};
+      if (launched) {
+        const launchPid = event.kind === "sessionEnd" ? launch.clientPid : clientPid;
+        const owner = { root: context.paths.root, sessionId: bindingKey, instance: launch.instance };
+        if (binding?.clientInstance !== launch.instance) {
+          // The end can overtake a registration of the same launch. The launch is
+          // over either way, so a registration that still waits opens nothing.
+          if (event.kind === "sessionEnd") await retireNativeOwner(owner);
+          return {};
+        }
+        if (binding.clientPid !== launchPid || await isNativeOwnerRetired(owner)) return {};
       }
-      if (launched && (binding.clientPid !== launchPid || await isNativeOwnerRetired(owner))) return {};
       mark("handling the event");
       // The raw payload goes to a handler only to be handed back to the adapter
       // that produced it; nothing in core reads it.

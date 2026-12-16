@@ -258,7 +258,9 @@ test("an end that overtakes its registration leaves no open session", async t =>
   await hook({ ...event, hook_event_name: "before_agent_start" });
   assert.deepEqual(await status(session.participant), []);
 
+  // A session that closes after it registered and before its first turn has an end.
   const quick = await load("pi-hook-quick-session");
+  await until("the registration", async () => (await status(quick.participant)).length === 1);
   await quick.close("quit");
   await until("the quick session to end", async () => (await peer("acc_sync", { scope: "full" })).snapshot.sessions
     .some(item => item.participantId === quick.participant && item.state === "closed"
