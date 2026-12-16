@@ -15,6 +15,7 @@ import { assertClaudeInboxRunEvidence } from "../e2e/claude-inbox-evidence.mjs";
 import { assertRunEvidence } from "../e2e/codex-local-daemon-evidence.mjs";
 import { CODEX_STEER_SUITE, assertCodexSteerRunEvidence } from "../e2e/codex-steer-evidence.mjs";
 import { assertKimiWebRunEvidence } from "../e2e/kimi-web-evidence.mjs";
+import { assertPiWakeRunEvidence } from "../e2e/pi-wake-evidence.mjs";
 
 export const CAPTURE_CAPABILITY = "native_delivery";
 
@@ -29,6 +30,7 @@ export const INSTALLED_PRODUCT_EVIDENCE = Object.freeze({
   "antigravity-desktop": assertAntigravityDesktopRunEvidence,
   "claude-code": assertClaudeInboxRunEvidence,
   "kimi": assertKimiWebRunEvidence,
+  "pi": assertPiWakeRunEvidence,
 });
 const INSTALLED_PRODUCT_CLIENTS = Object.keys(INSTALLED_PRODUCT_EVIDENCE);
 export const UNOBSERVED = "unobserved";

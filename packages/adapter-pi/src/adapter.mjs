@@ -7,7 +7,7 @@ import { defaultRunner, defineAdapter, projectContext, projectContextResult, res
   versionOrder } from "@agents-can-communicate/adapter-sdk";
 import certification from "../certification.json" with { type: "json" };
 import { endpointName, findEndpointFiles, loopback, probeWake, readPrivateEndpoints, readSessionOwner,
-  readSmallJson, SESSION_ID, sessionOwnerStillRegistered, wakeIdentity } from "./endpoint-store.mjs";
+  readSmallJson, SESSION_ID, sessionOwnerStillRegistered, wakeHealth, wakeIdentity } from "./endpoint-store.mjs";
 import { contextReads, denyOutcome, injectOutcome, launchOfHook, normalizePiHook } from "./hooks.mjs";
 
 const CONTRACT = "pi-loopback-wake-v1";
@@ -159,10 +159,11 @@ export async function bindNativeSession({ event, clientPid, clientVersion, runti
   return handshake(endpoint, now);
 }
 
-export async function refreshNativeSession({ binding, runtimeDir, now = Date.now } = {}) {
+export async function refreshNativeSession({ binding, runtimeDir, now = Date.now, send } = {}) {
   const endpoint = await readBoundEndpoint(runtimeDir, binding?.opaqueEndpointRef);
-  if (endpoint === null || !await probeWake(endpoint)) return closed(binding?.clientVersion, "handshake_failed");
-  return handshake(endpoint, now);
+  const health = endpoint === null ? "unavailable" : await wakeHealth(endpoint, { send });
+  return health === "serving" ? handshake(endpoint, now) : closed(binding?.clientVersion,
+    health === "denied" ? "transport_permission_denied" : "handshake_failed");
 }
 
 export async function retireNativeSession({ binding, runtimeDir } = {}) {
@@ -171,18 +172,22 @@ export async function retireNativeSession({ binding, runtimeDir } = {}) {
   await rm(path.join(runtimeEndpoints(runtimeDir), `${endpointId}.json`), { force: true }).catch(() => {});
 }
 
-export async function offerMessage({ binding, message, runtimeDir, timeoutMs = 1_500 } = {}) {
+export async function offerMessage({ binding, message, runtimeDir, timeoutMs = 1_500, send } = {}) {
   const refused = safeErrorCode => ({ accepted: false, transport: TRANSPORT,
     clientVersion: binding?.clientVersion ?? null, safeErrorCode });
   if (!MESSAGE_ID.test(message?.messageId ?? "")) return refused("transport_rejected");
   const stop = Date.now() + timeoutMs;
   const endpoint = await readBoundEndpoint(runtimeDir, binding?.opaqueEndpointRef);
   const remaining = () => Math.max(1, stop - Date.now());
-  if (endpoint === null || Date.now() >= stop || !await probeWake(endpoint, remaining())) {
-    return refused("recipient_unavailable");
+  if (endpoint === null || Date.now() >= stop) return refused("recipient_unavailable");
+  const health = await wakeHealth(endpoint, { timeoutMs: remaining(), send });
+  // A sandboxed sender, such as a Codex command, can be refused the connection
+  // to a Pi session that is there. Its skill retries only for this code.
+  if (health !== "serving") {
+    return refused(health === "denied" ? "transport_permission_denied" : "recipient_unavailable");
   }
   const response = await loopback(endpoint, "/wake", {
-    body: JSON.stringify({ messageId: message.messageId }), timeoutMs: remaining(),
+    body: JSON.stringify({ messageId: message.messageId }), timeoutMs: remaining(), send,
   });
   if (response?.status !== 202) return refused(response?.status === 401 ? "delivery_disabled" : "transport_rejected");
   return { accepted: true, transport: TRANSPORT, clientVersion: endpoint.clientVersion };

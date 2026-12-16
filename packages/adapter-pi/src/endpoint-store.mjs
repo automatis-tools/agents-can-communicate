@@ -265,11 +265,14 @@ export async function readSessionOwner(dataHome, file, timeoutMs) {
 
 // A dedicated node:http agent without proxyEnv is independent of fetch's
 // environment proxy configuration. Enforce a single deadline and response cap.
-export function loopback(record, route, { token = record.token, body, timeoutMs = 750 } = {}) {
+// Resolves to the response, to null when nothing usable answered, or to
+// `{ denied: true }` when the caller's own sandbox refused the connection.
+export function loopback(record, route, { token = record.token, body, timeoutMs = 750,
+  send = request } = {}) {
   const port = Number(WAKE_URL.exec(record.url)?.[1]);
   if (!Number.isInteger(port) || port > 65535) return Promise.resolve(null);
   return new Promise(resolve => {
-    const req = request({ hostname: "127.0.0.1", port, path: route, agent: direct,
+    const req = send({ hostname: "127.0.0.1", port, path: route, agent: direct,
       method: body === undefined ? "GET" : "POST", signal: AbortSignal.timeout(timeoutMs),
       headers: { authorization: `Bearer ${token}`,
         ...(body === undefined ? {} : { "content-type": "application/json" }) } }, res => {
@@ -282,16 +285,23 @@ export function loopback(record, route, { token = record.token, body, timeoutMs 
       });
       res.on("end", () => resolve({ status: res.statusCode, text }));
     });
-    req.on("error", () => resolve(null));
+    req.on("error", error => resolve(["EPERM", "EACCES"].includes(error?.code)
+      ? { denied: true } : null));
     req.end(body);
   });
 }
 
-export async function probeWake(record, timeoutMs) {
-  const response = await loopback(record, "/health", { timeoutMs });
-  if (response?.status !== 200) return false;
+/** "serving", "denied" when this process may not connect, or "unavailable". */
+export async function wakeHealth(record, { timeoutMs, send } = {}) {
+  const response = await loopback(record, "/health", { timeoutMs, send });
+  if (response?.denied === true) return "denied";
+  if (response?.status !== 200) return "unavailable";
   try {
     const health = JSON.parse(response.text);
-    return health?.version === 1 && health.sessionId === record.sessionId && health.pid === record.pid;
-  } catch { return false; }
+    return health?.version === 1 && health.sessionId === record.sessionId && health.pid === record.pid
+      ? "serving" : "unavailable";
+  } catch { return "unavailable"; }
 }
+
+export const probeWake = async (record, timeoutMs) =>
+  await wakeHealth(record, { timeoutMs }) === "serving";
