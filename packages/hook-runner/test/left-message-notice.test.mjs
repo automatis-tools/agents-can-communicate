@@ -6,17 +6,19 @@ import path from "node:path";
 import test from "node:test";
 
 import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
-import { createCoordinationService } from "@agents-can-communicate/core";
 import { createId } from "@agents-can-communicate/protocol";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // #320: a message left for a session that ended reaches each later session's
 // context once. The notice is remembered only after its bytes are written,
 // the same post-write commit that records an offer.
 const platform = `${process.platform}-${process.arch}`;
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 const left = {
   id: "left",
   client: { command: "left", certificationName: "left", versionArgs: ["--version"] },
@@ -41,15 +43,13 @@ async function leftBehind(t) {
     ids: { next: kind => createId(kind, randomBytes) }, realpath };
   const invoke = payload => runHook({ includeSessions: true, adapterId: "left", payload,
     adapters: { left }, dataHome, readProcessTable: async () => new Map(),
-    probeClientVersion: async () => "1.0.0", platform, runtime });
+    probeClientVersion: async () => "1.0.0", platform, runtime, ...UNHURRIED });
   const recipient = await invoke(event("sessionStart", root, "harness-recipient"));
   const peer = await invoke(event("sessionStart", root, "harness-peer"));
   const recipientParticipant = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
-  const { root: storeRoot, workspaceId } = recipient.service.store;
-  const sender = createCoordinationService({ clock: runtime.clock, ids: runtime.ids,
-    store: await openFilesystemStore({ root: storeRoot, workspaceId, clock: runtime.clock,
-      ids: runtime.ids }) });
+  const sender = await serviceAfterHook(recipient);
+  const { workspaceId } = sender.store;
   const message = await sender.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_left",
     toParticipantIds: [recipientParticipant], kind: "note", obligation: "none",

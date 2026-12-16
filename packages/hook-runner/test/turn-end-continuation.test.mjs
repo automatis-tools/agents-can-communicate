@@ -4,11 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { createCoordinationService } from "@agents-can-communicate/core";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
-
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // A client whose end-of-turn hook can hold the turn open, and carries text to
 // the model when it does - Antigravity CLI's Stop, answered with
@@ -16,6 +14,9 @@ import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 // is anything worth continuing for; the adapter's part is the shape, and its
 // own ceiling, which it reads from the payload the runner hands back to it.
 const platform = `${process.platform}-${process.arch}`;
+// No case here is about the budget of a running hook, so a loaded machine must not
+// spend it. The one case about a completed hook's deadline moves the clock itself.
+const UNHURRIED = { budgetMs: 30_000 };
 const echo = sync => ({
   text: (sync.messages ?? []).map(message => `id ${message.messageId} | ${message.body}`)
     .join("\n"),
@@ -53,7 +54,7 @@ function harness(place, options) {
   const cont = adapter(options);
   return (payload) => runHook({ includeSessions: true, adapterId: "cont", payload, adapters: { cont },
     dataHome: place.dataHome, readProcessTable: async () => new Map(),
-    probeClientVersion: async () => "1.0.0", platform });
+    probeClientVersion: async () => "1.0.0", platform, ...UNHURRIED });
 }
 
 async function withPeerMessage(t, options, afterHooks = () => {}) {
@@ -64,12 +65,7 @@ async function withPeerMessage(t, options, afterHooks = () => {}) {
   const participantId = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
   await afterHooks({ recipient, peer, participantId });
-  // Peer commands and observations outlive a completed hook invocation. Its
-  // returned service still carries that invocation's publication deadline.
-  const { clock, ids } = recipient.service;
-  const { root, workspaceId } = recipient.service.store;
-  const service = createCoordinationService({ clock, ids,
-    store: await openFilesystemStore({ root, workspaceId, clock, ids }) });
+  const service = await serviceAfterHook(recipient);
   const message = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_turn_end",
     toParticipantIds: [participantId], kind: "question", obligation: "reply",
