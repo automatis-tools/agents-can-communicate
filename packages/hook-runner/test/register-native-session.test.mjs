@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -301,9 +301,18 @@ test("a launch authorized for another workspace is refused", async t => {
     instance: launch.instance, workspaceId: authorized, event: { sessionId: "thread-1", cwd: target.cwd } });
   const register = () => h.register({ mcpLaunch: { instance: "launch-one" } });
   assert.deepEqual(await register(), { registered: false, reason: "unauthorized" });
-  authorized = (await h.register({ event: { sessionId: "thread-2", cwd: h.root },
+  const workspaceOf = async (cwd, sessionId) => (await h.register({ event: { sessionId, cwd },
     adapters: { hosted: daemonHosted([]) } })).workspaceId;
+  authorized = await workspaceOf(h.root, "thread-2");
   assert.equal((await register()).registered, true);
+
+  // One session ID enrolled in a second workspace gets that workspace's inbox.
+  const elsewhere = path.join(h.root, "elsewhere");
+  await mkdir(elsewhere);
+  authorized = await workspaceOf(elsewhere, "thread-3");
+  const second = await h.register({ mcpLaunch: { instance: "launch-two" },
+    event: { sessionId: "thread-1", cwd: elsewhere } });
+  assert.equal(second.workspaceId, authorized);
 });
 
 test("a rebuilt binding follows the handoffs, not the clock", async t => {

@@ -1069,7 +1069,11 @@ export async function registerNativeSession({ adapterId, adapters, event: target
     }
     const bindingKey = shared ? `native:${adapterId}:${event.sessionId}` : event.sessionId;
     const { ACC_PARTICIPANT: _callerName, ...hostEnv } = env;
-    const context = await openContext({ event, adapterId, dataHome, runtime, env: hostEnv, deadline });
+    // A hook's first event chooses the room its session keeps. A verified launch
+    // names its own workspace, so observe here: a refused launch must not bind
+    // the session to the room it was refused in.
+    const context = await openContext({ event: shared ? { ...event, kind: "observe", sessionId: bindingKey } : event,
+      adapterId, dataHome, runtime, env: hostEnv, deadline });
     if (workspaceId !== undefined && context.descriptor.id !== workspaceId) return skipped("other_workspace");
     // A checkout can change the workspace it declares after its launch was authorized.
     if (owner?.workspaceId !== undefined && owner.workspaceId !== context.descriptor.id) return skipped("unauthorized");
