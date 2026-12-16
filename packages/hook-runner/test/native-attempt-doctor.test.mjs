@@ -11,7 +11,7 @@ import { runHook } from "../src/runner.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
-import { slowClock } from "../../../tests/helpers/slow-clock.mjs";
+import { AHEAD_MS, slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const exec = promisify(execFile);
 // A hook process ends within its own budget, 5 s, whatever its optional diagnostics do. The
@@ -28,7 +28,7 @@ async function machine(t) {
   // The in-process hooks' handshake (750 ms) and diagnostic (1.5 s) limits are no
   // subject here, or are moved past on purpose. A worker writes the diagnostic and
   // holds it to its own, real clock, so this clock also runs ahead of that one.
-  const clock = slowClock(t, { aheadMs: 60_000 });
+  const clock = slowClock(t, { aheadMs: AHEAD_MS });
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-attempt-")));
   const project = path.join(home, "project");
   const dataHome = path.join(home, "data");

@@ -69,20 +69,27 @@ test("a timer a callback arms runs in the same advance only when it falls due in
 });
 
 test("a timer's handle stays a real one: unref, and clearing it after restore", async t => {
-  const clock = slowClock(t, { times: 1 });
-  const fired = [];
-  const handle = setTimeout(() => fired.push("cleared after restore"), 1_000);
+  // The timers the clock itself starts and clears, instead of a wait for one to fire.
+  const { setTimeout: start, clearTimeout: clear } = globalThis;
+  const running = new Set();
+  globalThis.setTimeout = (...args) => { const timer = start(...args); running.add(timer); return timer; };
+  globalThis.clearTimeout = timer => { running.delete(timer); clear(timer); };
+  t.after(() => Object.assign(globalThis, { setTimeout: start, clearTimeout: clear }));
+  const clock = installSlowClock();
+  const handle = setTimeout(() => {}, 60_000);
   assert.equal(handle.hasRef(), true);
-  await clock.advance(700);
+  await clock.advance(30_000);
   assert.equal(handle.unref().hasRef(), false);
+  assert.deepEqual([running.has(handle), running.size], [true, 2], "the handle, and its shortcut");
   clock.restore();
+  assert.deepEqual([...running], [handle]);
   clearTimeout(handle);
-  await new Promise(resolve => setTimeout(resolve, 1_100));
-  assert.deepEqual(fired, []);
+  assert.equal(running.size, 0);
 });
 
 test("what a timer's callback queued runs before the next timer, as in Node", async t => {
-  const clock = slowClock(t);
+  // Only the advance moves this one: a pause of the machine is no time on it.
+  const clock = slowClock(t, { times: 100_000 });
   const order = [];
   const start = performance.now();
   const nested = depth => depth === 0 ? order.push("work done")

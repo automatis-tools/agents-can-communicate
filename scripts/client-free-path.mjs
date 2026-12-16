@@ -25,24 +25,27 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-function isRunnableScript(file) {
+function needsItsPath(file) {
   let descriptor;
   try {
     // Opening a pipe would wait for its writer.
     if (!statSync(file).isFile()) return false;
     accessSync(file, constants.X_OK);
     descriptor = openSync(file, "r");
-    const head = Buffer.alloc(2);
-    return readSync(descriptor, head, 0, 2, 0) === 2 && head.toString("latin1") === "#!";
+    const head = Buffer.alloc(256);
+    const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
+    return first.startsWith("#!") && !/[/ ]node\b/.test(first);
   } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
 }
 
 const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 // A script finds its own files from the path it was started by, so it is started
-// by its real one. A program gets a link: it can act on the name it was called.
+// by its real one. A program gets a link: it can act on the name it was called. So
+// does a script for Node, which follows the link itself, and which ACC starts as
+// `node <npm on PATH>`.
 function stand(file, replacement) {
-  if (isRunnableScript(file)) {
+  if (needsItsPath(file)) {
     writeFileSync(replacement, `#!/bin/sh\nexec ${shellWord(file)} "$@"\n`, { mode: 0o755 });
   } else symlinkSync(file, replacement);
 }

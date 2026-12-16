@@ -10,11 +10,15 @@
 //
 // Not slowed: `new Date()`, setInterval, AbortSignal.timeout, timers imported from
 // node:timers, those node:child_process and node:net keep inside Node, and other
-// processes and worker threads.
+// processes and worker threads. So this clock falls behind those, by nearly a
+// second in each: where a time of one is compared with the other, start this one
+// `AHEAD_MS` ahead, which is more than a test may take.
 import { setImmediate as settle } from "node:timers/promises";
 
 // The clock that holds the patches. One that was restored has no more say.
 let active = null;
+
+export const AHEAD_MS = 600_000;
 
 const atLeast = (least, name, value) => {
   if (typeof value !== "number" || !(value >= least)) throw new RangeError(`${name} is ${value}`);

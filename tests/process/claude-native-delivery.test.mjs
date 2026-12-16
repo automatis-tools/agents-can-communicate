@@ -14,7 +14,7 @@ import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
-import { slowClock } from "../helpers/slow-clock.mjs";
+import { AHEAD_MS, slowClock } from "../helpers/slow-clock.mjs";
 
 // The installed path end to end, short of the vendor: the real hook binds a
 // Claude Code session to its inbox, the real router offers a peer's question
@@ -30,8 +30,8 @@ const LAST = "the test's own connection, after the offer";
 async function place(t) {
   waitForWorkers(t);
   // Neither case is about a limit of the handshake (750 ms), the store lock or
-  // the offer (2 s).
-  slowClock(t);
+  // the offer (2 s). The endpoint's lease is judged on the real clock.
+  slowClock(t, { aheadMs: AHEAD_MS });
   // A socket path must stay under 104 bytes on macOS, so the whole fixture
   // lives under /tmp rather than the per-user tmpdir.
   const root = await realpath(await mkdtemp("/tmp/acc-cnd-"));

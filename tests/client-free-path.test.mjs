@@ -7,6 +7,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { ADAPTER_IDS, loadAdapters } from "../packages/cli/src/adapter-catalog.mjs";
+import { npmCli } from "../packages/cli/src/managed-runtime/download.mjs";
 import { CLIENT_COMMANDS, clientFreePath, holdsClient, withoutClients } from "../scripts/client-free-path.mjs";
 import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 import { nodeDirectory } from "./helpers/path-without-clients.mjs";
@@ -154,6 +155,9 @@ test("a command that is itself a relative link still finds its own files", { ski
   assert.notEqual(searchPath, bin);
   const env = { PATH: join(searchPath, "/usr/bin", "/bin") };
   assert.equal((await run("npm", [], { env })).stdout, "1.2.3");
+  // How ACC and the packaging tests start npm: this Node on the file PATH names.
+  const script = await npmCli(env, { platform: "linux", execPath: path.join(f.root, "node") });
+  assert.equal((await run(process.execPath, [script], { env })).stdout, "1.2.3");
 });
 
 test("only PATH changes, and Windows and a run that asks for real clients keep theirs", { skip }, async t => {

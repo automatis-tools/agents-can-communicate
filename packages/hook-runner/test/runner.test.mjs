@@ -470,13 +470,13 @@ test("the turn context names only a claim overlapping this session's published i
     const adapters = { ...ADAPTERS, unguarded };
 
     const mine = await runHook({ includeSessions: true, adapterId: "unguarded", adapters, dataHome: place.dataHome,
-      readProcessTable: noProcessTable,
+      readProcessTable: noProcessTable, probeClientVersion: testProbe,
       payload: event("sessionStart", { cwd: place.root }) });
     await service.setIntent({ sessionId: mine.accSessionId,
       generation: mine.generation, summary: "editing src", mode: "edit",
       resourceHints: ["file:src/**"] });
     const turn = await runHook({ includeSessions: true, adapterId: "unguarded", adapters, dataHome: place.dataHome,
-      readProcessTable: noProcessTable,
+      readProcessTable: noProcessTable, probeClientVersion: testProbe,
       payload: event("beforeTurn", { cwd: place.root }) });
 
     assert.match(turn.stdout, /file:src\/\*\*/);
@@ -492,18 +492,18 @@ test("a session is not warned about its own claim", async t => {
   const adapters = { ...ADAPTERS, rendering };
 
   const mine = await runHook({ includeSessions: true, adapterId: "rendering", adapters,
-    dataHome: place.dataHome, readProcessTable: noProcessTable,
+    dataHome: place.dataHome, readProcessTable: noProcessTable, probeClientVersion: testProbe,
     payload: event("sessionStart", { cwd: place.root }) });
   const service = await serviceAfterHook(mine);
   await service.acquireClaim({ sessionId: mine.accSessionId,
     generation: mine.generation, resource: "file:src/**", mode: "exclusive",
     enforcement: "guarded", reason: "mine" });
   await runHook({ includeSessions: true, adapterId: "rendering", adapters, dataHome: place.dataHome,
-    readProcessTable: noProcessTable,
+    readProcessTable: noProcessTable, probeClientVersion: testProbe,
     payload: event("sessionStart", { sessionId: "peer", cwd: place.root }) });
 
   const turn = await runHook({ includeSessions: true, adapterId: "rendering", adapters,
-    dataHome: place.dataHome, readProcessTable: noProcessTable,
+    dataHome: place.dataHome, readProcessTable: noProcessTable, probeClientVersion: testProbe,
     payload: event("beforeTurn", { cwd: place.root }) });
 
   // Telling a session to avoid the thing it deliberately reserved would be
