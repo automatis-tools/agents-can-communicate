@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { request } from "node:http";
 import { connect } from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -81,7 +82,14 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   // Silent connections over the cap give way to newer ones, so the health check
   // that comes after them is answered.
   const { port } = new URL(endpoint.url);
-  const silent = Array.from({ length: 100 }, () => {
+  // This wake has shown its token and is still sending its body meanwhile.
+  const body = JSON.stringify({ messageId: "message_slow_wake" });
+  const slow = request({ port, host: "127.0.0.1", path: "/wake", method: "POST", agent: false,
+    headers: { authorization: `Bearer ${endpoint.token}`, "content-length": body.length, expect: "100-continue" } });
+  const answered = new Promise((resolve, reject) => slow.once("response", resolve).once("error", reject));
+  answered.catch(() => {});
+  await new Promise(resolve => { slow.once("continue", resolve); slow.flushHeaders(); });
+  const silent = Array.from({ length: 40 }, () => {
     const socket = connect(Number(port), "127.0.0.1");
     let answer = "";
     const connected = new Promise(resolve => socket.once("connect", resolve).once("error", resolve));
@@ -90,6 +98,9 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     return { connected, closed };
   });
   await Promise.all(silent.map(socket => socket.connected));
+  slow.end(body);
+  assert.equal((await answered).statusCode, 202, "newer connections must not cut off an authenticated wake");
+  assert.equal(prompts.splice(0).length, 1);
   const health = await fetch(new URL("/health", endpoint.url),
     { headers: { authorization: `Bearer ${endpoint.token}` } });
   assert.equal(health.status, 200, "silent connections must not crowd out a peer");

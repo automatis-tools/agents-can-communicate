@@ -25,10 +25,9 @@ const wakeDir = join(profileDir, "acc-wake");
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_BODY = 8_192;
 const REQUEST_MS = 2_000;
-// Any local account can connect before it authenticates, so the endpoint holds
-// only this many connections and gives up the oldest for a new one: a wake takes
-// milliseconds, and one that arrives last always gets its turn.
-const MAX_CONNECTIONS = 32;
+// Any local account can connect without a token, so the endpoint holds only this
+// many connections that have not shown one, and gives up the oldest for a new one.
+const MAX_UNAUTHENTICATED = 32;
 
 // Pi creates the file, and a project's whole session directory, only when it
 // saves the first entry. Resolve what exists and keep the rest as named.
@@ -60,6 +59,7 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 	writePrivateEndpoint: (file: string, record: object) => Promise<() => Promise<void>>): Promise<() => Promise<void>> {
 	const token = randomBytes(32).toString("hex");
 	const wokenMessages = new Set<string>();
+	const unauthenticated = new Set<Socket>();
 	const server = createServer({ headersTimeout: REQUEST_MS, requestTimeout: REQUEST_MS,
 		connectionsCheckingInterval: 500, keepAliveTimeout: REQUEST_MS }, (request, response) => {
 		if (request.socket.remoteAddress !== "127.0.0.1") { response.writeHead(403).end(); return; }
@@ -72,6 +72,7 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 			response.writeHead(401, { connection: "close" }).end();
 			return;
 		}
+		unauthenticated.delete(request.socket);
 		if (health) {
 			response.writeHead(200, { "content-type": "application/json" })
 				.end(JSON.stringify({ version: 1, sessionId, pid: process.pid }));
@@ -110,13 +111,12 @@ async function startEndpoint(pi: ExtensionAPI, sessionId: string, cwd: string, f
 			} catch { response.writeHead(503).end(); }
 		});
 	});
-	const open = new Set<Socket>();
 	server.on("connection", socket => {
-		open.add(socket);
-		socket.once("close", () => open.delete(socket));
-		if (open.size > MAX_CONNECTIONS) {
-			const [oldest] = open;
-			open.delete(oldest);
+		unauthenticated.add(socket);
+		socket.once("close", () => unauthenticated.delete(socket));
+		if (unauthenticated.size > MAX_UNAUTHENTICATED) {
+			const [oldest] = unauthenticated;
+			unauthenticated.delete(oldest);
 			oldest.destroy();
 		}
 	});

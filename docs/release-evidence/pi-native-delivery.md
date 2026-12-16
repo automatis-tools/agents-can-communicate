@@ -36,7 +36,7 @@
   - a finish retry while a successor is stopped before its session opens, and after a clock
     rollback;
   - recovery that stops at the registration deadline;
-  - a hundred silent connections to the wake endpoint;
+  - more silent connections than the wake endpoint holds, opened while a wake sends its body;
   - a first session whose directory does not exist yet.
 
   Each one failed without its fix.
