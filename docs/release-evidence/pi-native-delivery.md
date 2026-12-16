@@ -2,6 +2,20 @@
 
 ## Development candidate
 
+- Source commit `ee106754302518abb1fc634426f00991e563d20d`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 700,907 bytes, 413 entries.
+- SHA-256 `7e94ece54bbfad6219b1db3a56106fba85983239df8be0781a5be692de7c8bce`.
+- The exact archive passed `scripts/verify-package.mjs` on macOS arm64. It has had no Pi run:
+  the Pi 1.8.0 checks below used the previous candidate.
+- Focused tests covered an enrolled session that reads its queued message after its native
+  binding is cleared, a participant that holds the address before and after enrollment, a
+  finish retry while a successor is stopped before its session opens, and a cyclic workspace
+  link. Each one failed on the previous candidate's source.
+
+## Previous candidates
+
+### Pi enrollment on Reload
+
 - Source commit `a9197fdc3c08cd11a0a898fcf959024c55446f73`, built from a clean worktree.
 - Archive `agents-can-communicate-0.16.0.tgz`, 700,518 bytes, 413 entries.
 - SHA-256 `1a312579d33a93c6351cd8cec35403cd84cface73d277a9ddf8f7f74d89f1837`.
@@ -17,8 +31,6 @@
   this archive and the previous one during the same rerun.
 - The archive and all smoke logs are in the Windows temporary directory
   `acc-pi-review-fixes.vO9UDE`.
-
-## Previous candidates
 
 ### Pi enrollment and handoff
 
