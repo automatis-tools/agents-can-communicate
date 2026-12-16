@@ -2,11 +2,11 @@
 
 ## Captured environment
 
-- Pi 1.8.0, Windows x64, captured 2026-12-06
-- Two independently running interactive sessions in the same ACC workspace
-- ACC 0.16.0 local experimental integration
+- Pi 1.8.0, macOS arm64, captured 2026-12-16
+- Interactive sessions with a real model, GPT-6.2 Sol through a ChatGPT plan
+- An ACC package installed into an isolated home; its SHA-256 is in the capture
 
-The turn, guard and session events were captured separately:
+The turn, guard and session payloads were captured separately:
 
 - Pi 1.8.0, macOS arm64, captured 2026-12-16
 - RPC mode with a local model stand-in, an isolated home and a recorder in place of `acc-hook`
@@ -20,15 +20,33 @@ The extension binds a durable ACC inbox address to the canonical Pi session file
 
 The active process registration is revoked when Pi switches sessions, so a different live Pi process can resume the original session without waiting for the old process to exit. The MCP child verifies its launch credential against the registration in ACC's data home. After takeover, tools that act on that session verify the current launch in the store. A superseded launch stays retired even after its successor finishes. A missing or unsafe wake record disables live delivery and leaves the verified durable inbox available.
 
-The captured Pi-to-Pi exchange completed in both directions without input in the receiving session.
+The capture passed seven cases, and the same cases passed on Pi 1.10.0:
 
-In a separate local experimental run with Pi 1.8.0 and Codex 0.174.0 on
-Windows x64, Pi sent a request that Codex App Server accepted. The Codex
-session acknowledged it by replying with the requested check string, and Pi
-retrieved that reply through its ACC inbox. A separate Codex-to-Pi question
-stayed queued with `recipient_unavailable`; Pi retrieved and answered it
-through the durable inbox. This verifies cross-client messaging and the
-fallback, not a native Codex-to-Pi wake or a run of the packed candidate.
+| Case | Observed |
+|---|---|
+| Idle session | Woke with no user input. ACC's context showed the question, and the model answered. |
+| Message during a run | Pi finished the run, then took the wake. The model read the body with `acc_inbox` and answered. |
+| Reply | Recorded in the same thread; the question became `acknowledged`. |
+| Repeated send with the same key | One message id, shown to the model once. The send reports a wake both times. |
+| Closed session | The question stayed queued. |
+| Two open sessions | Only the addressed session woke. |
+| Resume | The session kept its address, answered the queued question and woke again. |
+
+`fixtures/delivery/pi-1.8.0.json` is the capture and
+`fixtures/delivery/pi-1.8.0-product-evidence.json` holds its cases, without prompts, answers or
+transcripts.
+
+Pi 1.10.0 and Claude Code 2.1.349 also asked and answered each other. Each question woke an idle
+session, and neither user typed in the session that answered.
+
+A Codex command cannot open `127.0.0.1` from its sandbox unless Kimi's live delivery added that
+permission. ACC then reports `transport_permission_denied`, and the message stays queued. The same
+send wakes Pi after it runs with approval. This was checked with a command in the Codex sandbox,
+not with a Codex session.
+
+Earlier checks on Windows x64 used a development build. On 2026-12-06 two Pi 1.8.0 sessions woke
+each other, and Pi 1.8.0 and Codex 0.174.0 exchanged a request and a reply. The packed candidate
+was not captured there.
 
 ## Turn, guard and session hooks
 
@@ -41,7 +59,7 @@ The extension runs ACC's hook for four Pi events. It sends the session, the laun
 | `tool_call` | Refuses `write`, `edit` and `bash` calls that would change a file that another session holds with a guarded claim. |
 | `session_shutdown` | Records the end with Pi's reason. A reload is not an end. |
 
-In the capture, the model received the context in its first request. The blocked `write`, `edit` and `bash` calls changed nothing, and the model received the reason.
+In the capture, the model received the context in its first request. The blocked `write`, `edit` and `bash` calls changed nothing, and the model received the reason. Interactive sessions with a real model repeated this on 1.8.0 and 1.10.0 for a note at the next turn, a refused `edit` and a refused `bash` write. A real model often checks the claim first and does not try the write.
 
 For `write` and `edit`, the guard resolves a path the way Pi's tools do: a leading `@`, `~`, `file:` URLs, Unicode spaces, and on Windows the drive forms of POSIX shells.
 
@@ -60,4 +78,4 @@ A hook that does not start, fails or takes too long never stops Pi. The extensio
 - Offline sessions keep messages in the durable ACC inbox.
 - The first enrollment of a session ID is trusted as it comes. A local process of the same user that knows the ID of a session ACC has never seen can enroll another file with it first. The original session then gets a separate inbox without live delivery, and no existing inbox becomes readable. Same-user local processes are outside ACC's trust boundary, and a session started with the extension enrolls at once.
 - `delivery.replyRoute` is false; replies are ordinary ACC messages.
-- This capture does not establish delivery latency, remote-machine transport, or support for Pi versions below 1.8.0.
+- This capture does not establish delivery latency, remote-machine transport, a packed run on Windows or Linux, or support for Pi versions below 1.8.0.

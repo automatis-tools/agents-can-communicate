@@ -33,7 +33,7 @@ known failures in supported client footers. It reads local state; it is not a tr
 
 ## Certified support
 
-Each column names the version that recorded the capture, on `darwin-arm64`. The `livePush` capture of Pi is from `win32-x64`. Every later
+Each column names the version that recorded the capture, on `darwin-arm64`. Every later
 version of that client reads it, on every platform, until a capture of its own says
 otherwise. A client older than the version named here is unproven and gets nothing.
 
@@ -56,11 +56,8 @@ The native rows are `no` at the hook versions this matrix names.
 Separate installed-client captures establish Codex `livePush` on 0.152.1 and
 0.153.4, Claude Code `livePush` on 2.1.282 through the session inbox, Kimi Web `livePush` on
 2.4.0, and Antigravity CLI `livePush` on 1.2.7 and later through a relay the agent starts in
-its own shell. Pi 1.8.0 adds an experimental authenticated loopback wake endpoint owned by
-its extension; ACC stores only an opaque endpoint reference and sends the message id, while
-the peer body stays in the durable inbox. Local experimental checks on Windows x64 verified
-Pi-to-Pi retrieval, a Pi-to-Codex request and reply, and Codex-to-Pi durable inbox fallback.
-They did not establish native Codex-to-Pi wake. Native eligibility uses the captured minimum, a current
+its own shell. Pi 1.8.0 has it through an authenticated loopback endpoint that ACC's Pi
+extension opens; ACC sends only the message id. Native eligibility uses the captured minimum, a current
 feature probe, and an exact per-session handshake. It is experimental and requires a recipient
 policy of `actionable` or `all`, which install sets by default.
 
@@ -72,7 +69,8 @@ What may refuse live delivery is exactly three things:
 
 Nothing else: not the platform, not a prerelease suffix, not where the evidence was taken.
 A platform whose transport is technically different is refused by the probe as a fact about
-that transport. Codex, Claude Code, Kimi Web and Antigravity CLI reply through `acc reply`.
+that transport. Codex, Claude Code, Kimi Web and Antigravity CLI reply through `acc reply`,
+and Pi replies through ACC's MCP tools.
 Their native `replyRoute` remains false.
 
 The limitations belong next to the adapters they affect:
@@ -86,7 +84,7 @@ The limitations belong next to the adapters they affect:
 | Gemini CLI | Package-shipped next-turn certification starts at 0.57.0. Its TUI has no captured external wake or queue interface and `--acp` changes launch ownership, so native delivery is fallback-only; live push and reply routing remain false. |
 | Grok | The Grok 1.0.24 installed-client check observed own CLI arguments after a terminal result, followed by owned work, message, and finish calls. This identity-only path does not certify peer-context injection. Documentation-shaped payloads do not count as real captures. The public leader surface exposed no proven addressed injection into an ordinary TUI session, so native delivery is `awaiting_compatibility_capture`; all capabilities remain false. |
 | Kimi Code | Next-turn and guard evidence was captured on 0.36.1, plus a 60-second heartbeat. On 2.4.0, one structured `Stop` continuation was captured; Kimi gives its reason `system_trigger` standing, so ACC's reason names only the message ids and the commands that read and answer them, and the body arrives through ordinary next-turn context. It requires an explicit `actionable` or `all` recipient policy and is limited by Kimi to one continuation per turn. Ordinary idle TUI stays next-turn only. Kimi Web 2.4.0 adds experimental `livePush` behind a recipient policy of `actionable` or `all`, a pre-existing loopback server, `yolo`, and an exact live-session handshake. ACC posts only a fixed wake and message id; `UserPromptSubmit` shows the body and records `next-turn`, while the agent answers with `acc reply`, so native `replyRoute` stays false. Busy vendor acceptance is reported queued. Every offer re-reads the permission mode after the warm check, so a session switched out of `yolo` after binding gets no wake. A sandboxed Codex sender may reach the loopback server only while Kimi's live delivery is activated (see the security model). Installed-product captures passed idle, busy, reply, duplicate, fallback/restart and exact binding; token rotation, foreign-lock refusal and cold-reaper refusal were also observed. ACC never starts a server or resumes a reclaimed session. The lock/lease-check-to-submit race remains because Kimi has no conditional warm-only submit. |
-| Pi | Pi 1.8.0 on win32-x64, captured 2026-12-06. The Pi extension listens only on loopback and stores its random endpoint token in the local Pi profile. ACC verifies the endpoint's authenticated health response, process id, session id and working directory, then binds a random opaque reference to the current ACC generation. An accepted wake submits only the ACC message id to Pi; Pi reads the message body from its ACC inbox. The captured Pi-to-Pi request and answer were retrieved without input in the receiving session. In a separate local experimental run, Codex 0.174.0 replied after a Pi request was offered by Codex App Server. Pi retrieved the reply from its inbox. A separate Codex-to-Pi question was queued and retrieved through the inbox; it did not wake Pi natively. Native `replyRoute` is false. The wake has not been captured on other platforms or remote machines. Next-turn context, the guards and the session events were captured on darwin-arm64 with Pi 1.8.0 on 2026-12-16, in RPC mode with a local model stand-in. ACC adds its context when a run starts, so a message that arrives during a run waits for the next run or for a wake. The guard covers Pi's own `write`, `edit` and `bash` tools. It does not cover the optional Windows `powershell` tool, a tool that another extension adds, or the user's own `!` commands. ACC records why a session closed when the user quits Pi or replaces the session. A reload keeps the session open, and a killed Pi process sends no event. |
+| Pi | 1.8.0 on darwin-arm64, captured 2026-12-16. ACC's Pi extension starts ACC's MCP server and runs ACC's hook for four Pi events. ACC adds peer context when a run starts, so a message that arrives during a run waits for the next run or for a wake. The guard covers Pi's own `write`, `edit` and `bash` tools. It does not cover the optional Windows `powershell` tool, a tool that another extension adds, or the user's own `!` commands. ACC records why a session closed when the user quits Pi or replaces the session. A reload keeps the session open, and a killed Pi process sends no event. Live push (experimental, recipient policy on) uses an endpoint that the extension opens on `127.0.0.1`. The extension keeps the endpoint's random token in the private Pi profile. Before each wake, ACC checks the endpoint's authenticated answer, process id and session id. The wake carries only the message id. An installed-product capture with interactive sessions and a real model passed seven cases: an idle session woke with no user input; a message during a run was read after that run; the woken session answered; a repeated send was shown once; with Pi closed the message stayed queued; of two open sessions only the addressed one woke; and a resumed session kept its address, answered the queued question and woke again. The same cases passed on 1.10.0. Claude Code 2.1.349 and Pi 1.10.0 also asked and answered each other, and each question woke an idle session. A Codex command cannot open `127.0.0.1` from its sandbox unless Kimi's live delivery added that permission. ACC then reports `transport_permission_denied`, the message stays queued, and the wake needs approved execution. Wakes on Windows x64 were observed on 2026-12-06 with a development build. Native `replyRoute` is false. |
 | Generic MCP | As a receiver, tool polling is not next-turn injection, live push, or a native reply route. It has no write guard or client-lifecycle evidence. Outgoing messages may use an eligible recipient's native adapter with delivery on. |
 
 `certification.json` beside each adapter is machine-readable. `COMPATIBILITY.md` records the
@@ -107,7 +105,8 @@ fallback. An expired lease may be revalidated by an adapter's optional refresh m
 failure leaves the message queued. Busy behavior belongs to the transport. Codex adds a
 message for a busy target to the running turn, and the model reads it at its next request
 in that turn; a daemon that cannot list a thread's turns, or a turn that ends first, holds
-it until the turn finishes. Claude Code takes a wake between two tool calls of the running turn. An adapter that instead refuses
+it until the turn finishes. Claude Code takes a wake between two tool calls of the running turn. Pi holds a wake
+until the current run ends. An adapter that instead refuses
 with `recipient_busy` leaves the message on the durable path.
 
 An endpoint may renew its lease, or an adapter may revalidate that exact endpoint on
@@ -115,8 +114,8 @@ demand without a client heartbeat. Retirement is final: neither route may revive
 retired binding, a closed session or an old generation. Delivery lease refresh does
 not renew participant presence.
 
-Codex LocalDaemon, the Claude Code inbox wake, Kimi Web and the Antigravity CLI relay have
-captured experimental live delivery, on darwin-arm64. Those captures set the minimum that applies on
+Codex LocalDaemon, the Claude Code inbox wake, Kimi Web, the Antigravity CLI relay and the Pi
+extension have captured experimental live delivery, on darwin-arm64. Those captures set the minimum that applies on
 every platform; on a host they never named, the probe and the per-session handshake decide,
 and a transport that does not answer keeps the durable inbox. Other adapters retain their
 separately certified next-turn paths or inbox polling.
@@ -158,6 +157,7 @@ certification. Room messages are never live-push candidates.
 | exact-certified Claude Code 2.1.233 | complete peer body at the next normal prompt; `acc inbox` remains recoverable |
 | exact-certified Gemini CLI 0.57.0 | complete peer body at the next normal turn; `acc inbox` remains recoverable |
 | exact-certified Kimi Code 0.36.1 | complete peer body at the next normal turn; `acc inbox` remains recoverable |
+| exact-certified Pi 1.8.0 | complete peer body at the start of the next run; the `acc_inbox` tool remains available |
 | Grok, generic MCP, unknown version, other platform | explicit `acc inbox` polling |
 
 A send that committed durably succeeds even if a transport later fails. The delivery array

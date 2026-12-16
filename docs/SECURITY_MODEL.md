@@ -50,7 +50,7 @@ came in:
 | Next-turn hook context, every client | the ` ```acc-peer-message ` block | Only ACC opens or closes the block: every ` ``` ` in peer text is quoted |
 | Codex live delivery | a header line, then the body in an ` ```acc-peer-body ` block | Same quoting; the header comes before the block, ACC's lines after it |
 | Antigravity relay and desktop live delivery | the same, with the sender and ACC's closing line | Same quoting, also when a long body is cut |
-| Claude Code inbox wake, Kimi web wake | one fixed line with the message id | The wake carries no peer bytes; the body comes through the hook block |
+| Claude Code inbox wake, Kimi web wake, Pi wake | one fixed line with the message id | The wake carries no peer bytes; the body comes through the hook block |
 | `acc inbox --message`, `acc sync`, MCP resources and tools | JSON | The body is one JSON string, so its line breaks are escapes |
 
 The tests send one forged body through each path that shows a body as text: the hook
@@ -131,6 +131,11 @@ local service on the machine unless you run `acc install --adapter kimi --delive
 With Kimi off or absent the profile carries no domain rule. Turning Kimi's live delivery off or uninstalling
 Kimi removes the grant from an installed Codex profile in the same command; one left over any
 other way is reported by `acc doctor` and removed by the next install or update.
+
+Pi also receives on `127.0.0.1`, through an endpoint that ACC's extension opens with a random
+token. ACC adds no Codex network rule for Pi. A sandboxed Codex command therefore cannot wake Pi
+unless Kimi's rule is present: ACC reports `transport_permission_denied`, the message stays
+queued, and Codex can repeat the send with approved execution.
 
 On macOS and Linux, installing the Codex adapter also writes ACC's own Codex rules file. It
 allows ACC's wrapper and participant commands, such as `message` and `reply`, where the
