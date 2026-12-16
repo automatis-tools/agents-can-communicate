@@ -13,11 +13,16 @@
   session holds with a guarded claim (#466). ACC records why a Pi session closed
   (#467).
 - Pi is a supported client. Live delivery was captured with interactive Pi 1.8.0
-  sessions and a real model on macOS, and checked on 1.10.0 and with Claude Code (#468).
+  sessions and a real model on macOS, and checked on 1.10.0, with Claude Code
+  and with Codex (#468).
 - When a sandbox blocks a sender from waking Pi, such as a Codex command, ACC reports
   `transport_permission_denied` and how to retry, not an unavailable recipient (#471).
 - The Pi skill and the `acc_finish` description tell the model not to close its ACC
   session each time one task ends, because peers then cannot wake it (#472).
+- Live delivery to Pi adds no network rule to ACC's Codex profile. The rule opened every
+  local service to a sandboxed command and did not let that command wake Pi (#474).
+- A new Pi session gets live delivery before its first prompt even when `pi --version` is
+  slow, because the extension names the version of the Pi that runs it (#475).
 - `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
   ask peers with a write guard to refuse a change.
 - On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
@@ -25,9 +30,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `d3b90b1f04d95de4f32049804567578546ba6f17` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 720,211 bytes, 422 files |
-| sha256 | `5425115eb554034acd93338bcc40bc159ad70ace49819e9e378fb09a991f0d12` |
+| Built from | `b52ec93498282670b44bbbddbea4ed5800ca4bac` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 720,700 bytes, 422 files |
+| sha256 | `7c0027791e67e571a2579146b1673dbdefdc980e2a9438e07dbf64c3c681f9fd` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/pi-native-delivery.md) for the

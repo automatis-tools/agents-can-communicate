@@ -2,12 +2,12 @@
 
 ## Development candidate
 
-- Source commit `d3b90b1f04d95de4f32049804567578546ba6f17`, built from a clean worktree.
-  It adds the live-delivery capture below, the fixes for #471 and #472, and the documentation to
-  the previous candidate. This development build shares the version number of the published 0.16.1
-  and is not that release.
-- Archive `agents-can-communicate-0.16.1.tgz`, 720,211 bytes, 422 entries.
-- SHA-256 `5425115eb554034acd93338bcc40bc159ad70ace49819e9e378fb09a991f0d12`.
+- Source commit `b52ec93498282670b44bbbddbea4ed5800ca4bac`, built from a clean worktree.
+  It adds the live-delivery capture below, the fixes for #471, #472, #474 and #475, and the
+  documentation to the previous candidate. This development build shares the version number of the
+  published 0.16.1 and is not that release.
+- Archive `agents-can-communicate-0.16.1.tgz`, 720,700 bytes, 422 entries.
+- SHA-256 `7c0027791e67e571a2579146b1673dbdefdc980e2a9438e07dbf64c3c681f9fd`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive passed the six scripted runs of the previous candidate with real Pi 1.8.0 and
   1.10.0. They use RPC mode and a local model stand-in.
@@ -15,37 +15,46 @@
 ## Live capture on macOS, 2026-12-16 (#468)
 
 Interactive Pi sessions ran in a terminal, in an isolated home, with GPT-6.2 Sol through a ChatGPT
-plan. The home, the sign-in and the stores were removed afterwards. Three builds were used:
+plan. The home, the sign-ins and the stores were removed afterwards. Build D is the source of the
+certification capture. The candidate differs from it only in the certification files and one
+sentence of the compatibility document.
 
-| Build | SHA-256 | Difference from the candidate |
+| Build | SHA-256 | State |
 |---|---|---|
-| A, from `24011498` | `d502f10736b0513362cf41807e15d0784595adc5f42f122ffe28cc931f9d3fd2` | before #471 and #472 |
-| B, from `886abb3f` | `6b1fc85f5d7e1c2e9b16b5697d3757fb41abec94abfa0da4d4024b1597d4abd4` | before #472, which changes only text for the model |
-| C, from `e91d334d` | `d768b7cbdb58e450378b43ad831182141cb378d84ee7d27a20cc8ed971247e56` | no certification files |
+| A, from `886abb3f` | `6b1fc85f5d7e1c2e9b16b5697d3757fb41abec94abfa0da4d4024b1597d4abd4` | before #472, #474 and #475 |
+| B, from `d3b90b1f` | `5425115eb554034acd93338bcc40bc159ad70ace49819e9e378fb09a991f0d12` | before #474 and #475 |
+| C, from `61bb4602` | `993c06e4bc87c88078d61fc5b314fb35e6997db8829c285dfe88fefc445ab763` | before #475 |
+| D, from `253232f2` | `4bb03abeadbdb398c821271d4f69c11140dfd47e0c99922d0fdbbbf07754a059` | all fixes |
 
-- **Seven delivery cases, build C, Pi 1.8.0 and 1.10.0, all passed:** idle wake, a message during a
+- **Seven delivery cases, build D, Pi 1.8.0 and 1.10.0, all passed:** idle wake, a message during a
   run, reply, repeated send, closed session, exact session of two, and resume. The 1.8.0 run is the
   certification capture.
-- **Full scenario, builds A and B, Pi 1.8.0 and 1.10.0:** a note waited for the next turn and was
-  shown once; `edit` and `bash` were refused for a file under a guarded claim, and the file did not
-  change; a write to a free file ran; the end was recorded as `quit`; the resumed session answered
-  the queued question and woke again. In one run on build B the model had closed its own ACC
-  session before the user quit, so no `quit` was recorded. That is #472.
-- **Full scenario, build C:** the 1.8.0 run passed, except that the model saw the claim and did not
-  try the `edit`. The 1.10.0 run stopped at the usage limit of the plan. The model did not call
-  `acc_finish` in either run. This is too few runs to show that #472 no longer occurs.
-- **Claude Code 2.1.349 and Pi 1.10.0, builds A and B:** each session asked the other one through
-  ACC. Each question woke an idle session, and each answer reached the sender.
-- **Codex sandbox, Codex CLI command without a model session:** on build A a send to a live Pi
-  session reported `recipient_unavailable`. On build C it reported `transport_permission_denied`,
-  and the same send with the same key, run outside the sandbox, woke Pi and got its answer.
-- **Profile, build C:** install added one extension directory. An update from a local registry
-  changed only `launcher.json` in it. Removal deleted the directory. No other file of the
-  profile changed in any of the three steps: settings, MCP servers, rules, and the user's own
-  extension, skill and prompt. An empty `acc-wake` directory remains after removal.
+- **Full scenario, build D, Pi 1.8.0 and 1.10.0, all checks passed:** a note waited for the next turn
+  and was shown once; a shell write to a file under a guarded claim was refused; a write to a free
+  file ran; the end was recorded as `quit`; the resumed session answered the queued question and
+  woke again. The guard refused `edit` on 1.10.0. On 1.8.0 the model saw the claim and did not try
+  the `edit`; the guard refused it there on build C.
+- **Claude Code 2.1.349 and Pi 1.10.0, build D:** each session asked the other one through ACC. Each
+  question woke an idle session, and each answer reached the sender.
+- **Codex 0.178.0 and Pi 1.10.0, build B:** a live Codex session asked Pi. The sandbox refused the
+  connection, the Codex model asked the user to approve the same send, and Pi woke and answered. Pi
+  asked Codex, and Codex took the question in its shared local service and answered. With ACC's own
+  permission profile the send to Pi needed the same approval.
+- **Sessions that closed themselves (#472), Pi 1.10.0, 20 sessions with three small tasks each:** with
+  the text of build A the model called `acc_finish` in 10 sessions, and 30 of 60 checks after a task
+  found the session unavailable. With the text of build B there was no such call, and all 60 checks
+  found the session available.
+- **Network rule (#474), Codex 0.178.0:** the rule that Pi caused let a sandboxed command reach Pi's
+  port through Codex's proxy. ACC's direct connection was refused with the rule and without it. On
+  build D an ACC update removed the rule, and so did an install that named Codex.
+- **Slow version check (#475):** with a real Pi whose `--version` answered two seconds late, build C
+  left 12 of 12 new sessions without live delivery, and build D gave it to 12 of 12. It also gave it
+  to all of 28 ordinary new sessions on a busy machine.
+- **Profile, build D:** an update from a local registry changed only `launcher.json` in the extension
+  directory. Removal deleted that directory. No other file of the Pi profile changed. An empty
+  `acc-wake` directory remains after removal.
 
-Not captured: a live Codex session that wakes Pi, a packed run on Windows or Linux, and models
-other than the one named.
+Not captured: a packed run on Windows or Linux, and models other than the one named.
 
 ## Previous candidates
 
