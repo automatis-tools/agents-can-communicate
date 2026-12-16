@@ -10,6 +10,13 @@
 import { createCoordinationService } from "@agents-can-communicate/core";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
+/**
+ * The budget of a hook whose test is not about the budget. A hook past its budget
+ * fails open, and on a loaded machine the default five seconds run out: such a
+ * test would fail on machine speed. A test about a deadline passes its own.
+ */
+export const UNHURRIED = Object.freeze({ budgetMs: 30_000 });
+
 /** A coordination service on the store of a completed hook, with no deadline. */
 export async function serviceAfterHook(hook) {
   if (hook.service === undefined) {

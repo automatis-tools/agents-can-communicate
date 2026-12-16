@@ -9,12 +9,10 @@ import { recordInstall } from "@agents-can-communicate/installer";
 import { completeHookOutput } from "../../../bin/acc-hook.mjs";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
 import { slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const platform = `${process.platform}-${process.arch}`;
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
 const ASK = "ACC: live delivery is not running here; run the relay once.";
 
 // A client whose native endpoint the agent must start itself. Its handshake

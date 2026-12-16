@@ -4,7 +4,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
 import { slowClock } from "../helpers/slow-clock.mjs";
 
@@ -22,9 +22,8 @@ async function fixture(t) {
     payload: { kind, sessionId, cwd: packed.project, targets: [] },
     readProcessTable: async () => new Map([[process.pid, { ppid: 1, comm: "fixture" }]]),
     probeClientVersion: async () => "1.0.0",
-    // Only the case that passes its own budget is about it: a loaded machine
-    // must not make any other hook fail open.
-    budgetMs: 30_000, ...extra });
+    // Only the case that passes its own budget is about it.
+    ...UNHURRIED, ...extra });
   const prepare = async nativeId => {
     const start = await invoke("sessionStart", nativeId);
     assert.equal(start.failed, undefined, start.reason);

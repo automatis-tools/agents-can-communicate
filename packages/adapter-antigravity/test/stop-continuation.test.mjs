@@ -8,11 +8,7 @@ import { runHook } from "@agents-can-communicate/hook-runner";
 
 import { createAntigravityAdapter } from "../src/adapter.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
-
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // The whole path with the real adapter and the real runner: the Stop payload
 // this client sends, the event name as the hook command's argument, and the

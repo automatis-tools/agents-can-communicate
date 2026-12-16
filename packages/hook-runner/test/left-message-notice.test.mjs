@@ -10,15 +10,12 @@ import { createId } from "@agents-can-communicate/protocol";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // #320: a message left for a session that ended reaches each later session's
 // context once. The notice is remembered only after its bytes are written,
 // the same post-write commit that records an offer.
 const platform = `${process.platform}-${process.arch}`;
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
 const left = {
   id: "left",
   client: { command: "left", certificationName: "left", versionArgs: ["--version"] },

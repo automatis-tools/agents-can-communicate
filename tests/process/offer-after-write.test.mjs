@@ -8,7 +8,7 @@ import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { completeHookOutput, writeOutput } from "../../bin/acc-hook.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 import { slowClock } from "../helpers/slow-clock.mjs";
 
 // Kept cohesive above 300 lines because every case shares one durable
@@ -30,12 +30,6 @@ const adapter = {
 };
 
 const noProcessTable = async () => new Map();
-// Every hook here that is not about its budget gets this one. On a loaded Windows
-// runner a start that missed the default five seconds failed open, and its late
-// continuation still held the store lock the next step waited on; a turn's own
-// offer commit has to land inside its budget too, after the case's reads and
-// checks. Cases about the budget pass their own.
-const UNHURRIED = { budgetMs: 30_000 };
 const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
   model: null, parentSessionId: null, tool: null, targets: [] });
 
@@ -47,6 +41,9 @@ async function fixture(t, { clientVersion = "1.0.0", selectedAdapter = adapter }
   const invoke = (kind, sessionId, options = {}) => runHook({ includeSessions: true, adapterId: "test",
     payload: event(kind, root, sessionId), adapters: { test: selectedAdapter }, dataHome,
     readProcessTable: noProcessTable, probeClientVersion: async () => clientVersion,
+    // Cases about the budget pass their own. Any other start that ran out of it
+    // would leave a late continuation holding the store lock the next step waits
+    // on, and a turn's own offer commit has to land inside it, after the checks.
     ...UNHURRIED, ...options });
   const recipient = await invoke("sessionStart", "recipient-session");
   const sender = await invoke("sessionStart", "sender-session");

@@ -8,7 +8,7 @@ import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 
 // What one hook reads, counted on the real store. A turn used to read every
 // message and receipt the workspace held three times - twice for its context and
@@ -29,8 +29,6 @@ const adapter = {
 };
 const MESSAGES = 30;
 const PEERS = 12;
-// Setup is not what is measured, and a loaded machine must not fail it open.
-const UNHURRIED = { budgetMs: 30_000 };
 const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
   model: null, parentSessionId: null, tool: null, targets: [] });
 

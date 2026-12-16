@@ -10,13 +10,10 @@ import { hermeticEnv } from "@agents-can-communicate/cli";
 import { runHook } from "../src/runner.mjs";
 import { parseOwnerHeader } from "../../../tests/helpers/owner-header.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 const exec = promisify(execFile);
 const platform = `${process.platform}-${process.arch}`;
-// No case here is about the hook's budget, so a loaded machine must not spend it:
-// a hook past its budget fails open, and the case would fail on machine speed.
-const UNHURRIED = { budgetMs: 30_000 };
 // The adapter supplies a normalized hook contract. Storage, discovery, session
 // lifecycle, projection and guard decisions all run through production code.
 const adapter = {
