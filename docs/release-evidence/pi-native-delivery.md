@@ -2,12 +2,12 @@
 
 ## Development candidate
 
-- Source commit `b52ec93498282670b44bbbddbea4ed5800ca4bac`, built from a clean worktree.
+- Source commit `de7a97fda01a158e8c1bea4f36159ca228547467`, built from a clean worktree.
   It adds the live-delivery capture below, the fixes for #471, #472, #474 and #475, and the
   documentation to the previous candidate. This development build shares the version number of the
   published 0.16.1 and is not that release.
-- Archive `agents-can-communicate-0.16.1.tgz`, 720,700 bytes, 422 entries.
-- SHA-256 `7c0027791e67e571a2579146b1673dbdefdc980e2a9438e07dbf64c3c681f9fd`.
+- Archive `agents-can-communicate-0.16.1.tgz`, 720,708 bytes, 422 entries.
+- SHA-256 `e63f13074072488e40f78a81620a4986374042b1eef60c4d81dedc6c6809887f`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive passed the six scripted runs of the previous candidate with real Pi 1.8.0 and
   1.10.0. They use RPC mode and a local model stand-in.
@@ -16,8 +16,10 @@
 
 Interactive Pi sessions ran in a terminal, in an isolated home, with GPT-6.2 Sol through a ChatGPT
 plan. The home, the sign-ins and the stores were removed afterwards. Build D is the source of the
-certification capture. The candidate differs from it only in the certification files and one
-sentence of the compatibility document.
+certification capture. The candidate differs from it in the certification files, one sentence of
+the compatibility document, and two changes from the review: a wake that the sandbox refuses after
+a passed health check reports `transport_permission_denied`, and the extension reads its version in
+place. A unit test covers the first change, and the scripted runs above cover the second.
 
 | Build | SHA-256 | State |
 |---|---|---|
