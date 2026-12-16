@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { ciWorker, ciRouteDigest } from "../../scripts/ci-plan.mjs";
 import { verifyCiAggregate } from "../../scripts/ci-results.mjs";
 import { ciRunnerFixture } from "../helpers/ci-runner-fixture.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -106,7 +107,7 @@ test("PR metadata passes hostile description bytes as data to the actual checker
     assert.equal(shouldRun(body, context("pull_request", action)), true, action);
   }
   const temporary = await mkdtemp(path.join(tmpdir(), "acc-metadata-body-"));
-  t.after(() => rm(temporary, { recursive: true, force: true }));
+  t.after(() => removeFixture(temporary));
   const sentinel = path.join(temporary, "executed");
   const shellLooking = `quotes ' "\n$(touch '${sentinel}')\n\`touch '${sentinel}'\``;
   for (const [description, code] of [["A clean description", 0], ["", 0],

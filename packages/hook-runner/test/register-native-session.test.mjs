@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { clearSessionBinding, storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
+import { createCoordinationService } from "@agents-can-communicate/core";
 import { recordInstall } from "@agents-can-communicate/installer";
+import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
-import { participantFor, registerDiscoveredSessions, registerNativeSession, runHook }
+import { retireNativeOwner } from "../src/session-lifecycle.mjs";
+import { ownedSession, participantFor, registerDiscoveredSessions, registerNativeSession, runHook }
   from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 
 const platform = `${process.platform}-${process.arch}`;
 // A live process, so presence reads the session as alive: the test's own.
@@ -38,8 +45,8 @@ function daemonHosted(binds) {
 async function setup(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   await recordInstall({ dataHome, adapterId: "hosted", version: "1.0.0", artifacts: [],
     deliveryPolicy: "actionable" });
   const binds = [];
@@ -55,7 +62,7 @@ async function setup(t) {
     dataHome, env: { HOME: "/Users/someone" },
     readProcessTable: async () => new Map([[DAEMON, { comm: "hosted", ppid: 1 }]]),
     probeClientVersion: async () => "1.0.0", platform });
-  return { root, dataHome, binds, register, hook };
+  return { root, dataHome, binds, adapters, register, hook };
 }
 
 test("a chat is registered with the participant and process its own hook would record", async t => {
@@ -89,6 +96,293 @@ test("a chat that already has a session is left alone", async t => {
   assert.equal(again.registered, false);
   assert.equal(first.binds.length, 1);
   assert.ok(once.sessionId);
+});
+
+test("an opted-in adapter resolves only its exact native generation across launches", async t => {
+  const h = await setup(t);
+  const hosted = daemonHosted(h.binds);
+  const participantId = "shared_thread";
+  hosted.participantForSession = () => participantId;
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({
+    participantId, instance: launch?.instance ?? target.instance,
+    event: { sessionId: "thread-1", cwd: target.cwd },
+  });
+  const event = { sessionId: "thread-1", cwd: h.root, instance: "launch-1" };
+  const register = overrides => h.register({ adapters: { hosted }, event, ...overrides });
+  const discovered = await register({});
+  assert.equal(discovered.registered, true);
+  assert.equal(discovered.ownerToken, "launch-1");
+  for (const [index, instance] of ["launch-1", "launch-2", "launch-2"].entries()) {
+    const result = await register({ mcpLaunch: { instance } });
+    assert.equal(result.sessionId, discovered.sessionId);
+    assert.equal(result.generation, discovered.generation);
+    assert.equal(result.ownerToken, instance);
+    assert.equal(h.binds.length, index + 2, "retry a missing binding or refresh it after a new launch");
+    assert.equal(h.binds.at(-1).clientPid, DAEMON);
+  }
+});
+
+test("a relinquished Pi launch does not block another live process from resuming the same session", async t => {
+  const h = await setup(t);
+  const participantId = "pi_thread-1";
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => participantId;
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId,
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  let previousOwnerActive = true;
+  hosted.isMcpSessionOwnerActive = async () => previousOwnerActive;
+  const startPrior = () => h.register({ mcpLaunch: { instance: "launch-before-switch" },
+    event: { sessionId: "thread-1", cwd: h.root }, clientPid: DAEMON });
+  const prior = await startPrior();
+  assert.equal(prior.registered, true);
+
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  t.after(() => child.kill());
+  const resume = (clientPid = child.pid) => h.register({ mcpLaunch: { instance: "launch-after-resume" },
+    event: { sessionId: "thread-1", cwd: h.root }, clientPid });
+  assert.deepEqual(await resume(DAEMON), { registered: false, reason: "owner_still_running" });
+  assert.deepEqual(await resume(), { registered: false, reason: "owner_still_running" });
+  previousOwnerActive = false; // Pi switched sessions and revoked the prior launch record.
+  const resumed = await resume();
+  assert.equal(resumed.registered, true);
+  assert.equal(resumed.sessionId, prior.sessionId);
+  assert.equal(resumed.generation, prior.generation);
+  assert.equal(resumed.ownerToken, "launch-after-resume");
+
+  // Model a crash after publishing the session's new owner and before
+  // replacing the binding. Its older bytes must not authorize another switch.
+  previousOwnerActive = true;
+  await storeSessionBinding({ runtimeDir: path.join(h.dataHome, "acc", "workspaces", prior.workspaceId),
+    harnessSessionId: "native:hosted:thread-1", accSessionId: prior.sessionId, generation: prior.generation,
+    clientInstance: prior.ownerToken, clientPid: DAEMON });
+  assert.deepEqual(await startPrior(), { registered: false, reason: "owner_still_running" });
+  const retried = await resume();
+  assert.equal(retried.sessionId, prior.sessionId);
+  assert.equal(retried.ownerToken, resumed.ownerToken);
+});
+
+test("a superseded launch stays retired after its successor finishes", async t => {
+  const h = await setup(t);
+  const participantId = "pi_thread-1";
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => participantId;
+  // All three launches still have verifiable credentials after finish.
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId,
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const register = (instance, overrides = {}) => h.register({ mcpLaunch: { instance }, ...overrides });
+  const first = await register("launch-one");
+  assert.equal(first.registered, true);
+  const { workspaceId } = first;
+  const clock = { now: () => new Date().toISOString() };
+  const ids = createFakeIds();
+  const store = await openFilesystemStore({ root: path.join(h.dataHome, "acc", "workspaces", workspaceId),
+    workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  const finish = owner => service.finishSession({ ...owner,
+    clientMessageId: `client_${owner.ownerToken}`, goal: "finished" });
+
+  const firstFinish = await finish(first);
+  const interrupted = await register("launch-two", { probeClientVersion() { throw new Error("interrupted"); } });
+  assert.equal(interrupted.registered, false);
+  const firstRetry = await register(first.ownerToken);
+  assert.equal((await finish(firstRetry)).message.messageId, firstFinish.message.messageId);
+
+  const second = await register("launch-two");
+  assert.equal(second.registered, true);
+  assert.notEqual(second.sessionId, first.sessionId);
+  const finished = await finish(second);
+  const retry = await register(second.ownerToken);
+  assert.equal(retry.sessionId, second.sessionId);
+  assert.equal((await finish(retry)).message.messageId, finished.message.messageId);
+  assert.deepEqual(await register(first.ownerToken), { registered: false, reason: "owner_retired" });
+
+  const third = await register("launch-three");
+  assert.equal(third.registered, true);
+  await finish(third);
+  for (const old of [first, second]) {
+    assert.deepEqual(await register(old.ownerToken), { registered: false, reason: "owner_retired" });
+  }
+});
+
+test("a successor stopped before its session opens leaves the prior launch its finish retry", async t => {
+  const h = await setup(t);
+  const participantId = "pi_thread-1";
+  const hosted = h.adapters.hosted;
+  let stopAfterProvisional = false;
+  let asked = 0;
+  // The runner names the participant a second time right after it has written
+  // the provisional binding and right before it opens the session.
+  hosted.participantForSession = () => {
+    asked += 1;
+    if (stopAfterProvisional && asked === 2) throw new Error("stopped");
+    return participantId;
+  };
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId,
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const register = instance => { asked = 0; return h.register({ mcpLaunch: { instance } }); };
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const clock = { now: () => new Date().toISOString() };
+  const ids = createFakeIds();
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  const finish = owner => service.finishSession({ ...owner, clientMessageId: "client_finish", goal: "finished" });
+  const finished = await finish(first);
+
+  stopAfterProvisional = true;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.equal((await register("launch-two")).registered, false);
+    assert.equal(asked, 2, "the successor stopped after its provisional binding");
+  }
+  stopAfterProvisional = false;
+
+  const retry = await register("launch-one");
+  assert.equal(retry.sessionId, first.sessionId);
+  assert.equal((await finish(retry)).message.messageId, finished.message.messageId);
+  assert.equal((await service.locateSession(first.sessionId, first.workspaceId)).record.state, "closed");
+
+  const second = await register("launch-two");
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal((await register("launch-one")).registered, false,
+    "once the successor has its session the prior launch is done");
+});
+
+test("a lost native binding is rebuilt to the exact session, its claims and its owner", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  let previousOwnerActive = true;
+  hosted.isMcpSessionOwnerActive = async () => previousOwnerActive;
+  const register = instance => h.register({ mcpLaunch: { instance } });
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const clear = () => clearSessionBinding({ runtimeDir, harnessSessionId: "native:hosted:thread-1" });
+  const clock = { now: () => new Date().toISOString() };
+  const ids = createFakeIds();
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  // An ordinary session at the same address, with no verified launch behind it.
+  await service.openSession({ workspaceId: first.workspaceId, participantId: first.participantId,
+    displayName: "squatter", harness: "hosted", heartbeatCadenceMs: 60_000 });
+  const claim = await service.acquireClaim({ ...first, resource: "file:a.md", reason: "edit" });
+
+  await clear();
+  const same = await register("launch-one");
+  assert.equal(same.sessionId, first.sessionId);
+  assert.equal(same.generation, first.generation);
+  await service.releaseClaim({ ...same, claimId: claim.claimId });
+
+  await clear();
+  assert.deepEqual(await register("launch-two"), { registered: false, reason: "owner_still_running" },
+    "losing the binding does not hide a launch that still owns the session");
+  previousOwnerActive = false;
+  await clear();
+  const successor = await register("launch-two");
+  assert.equal(successor.sessionId, first.sessionId);
+
+  const input = { clientMessageId: "client_finish", goal: "finished" };
+  const finished = await service.finishSession({ ...successor, ...input });
+  await clear();
+  const retry = await register("launch-two");
+  assert.equal((await service.finishSession({ ...retry, ...input })).message.messageId, finished.message.messageId);
+});
+
+test("a launch authorized for another workspace is refused", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  let authorized = "workspace_other";
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, workspaceId: authorized, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const register = () => h.register({ mcpLaunch: { instance: "launch-one" } });
+  assert.deepEqual(await register(), { registered: false, reason: "unauthorized" });
+  const workspaceOf = async (cwd, sessionId) => (await h.register({ event: { sessionId, cwd },
+    adapters: { hosted: daemonHosted([]) } })).workspaceId;
+  authorized = await workspaceOf(h.root, "thread-2");
+  assert.equal((await register()).registered, true);
+
+  // One session ID enrolled in a second workspace gets that workspace's inbox.
+  const elsewhere = path.join(h.root, "elsewhere");
+  await mkdir(elsewhere);
+  authorized = await workspaceOf(elsewhere, "thread-3");
+  const second = await h.register({ mcpLaunch: { instance: "launch-two" },
+    event: { sessionId: "thread-1", cwd: elsewhere } });
+  assert.equal(second.workspaceId, authorized);
+});
+
+test("a rebuilt binding follows the handoffs, not the clock", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  let now = "2026-10-02T00:00:00.000Z";
+  const clock = { now: () => now };
+  const ids = createFakeIds();
+  const register = instance => h.register({ mcpLaunch: { instance }, runtime: { clock, ids } });
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  const finish = owner => service.finishSession({ ...owner, clientMessageId: `client_${owner.ownerToken}`, goal: "done" });
+  await finish(first);
+  now = "2026-10-01T00:00:00.000Z";
+  const second = await register("launch-two");
+  const finished = await finish(second);
+  await clearSessionBinding({ runtimeDir, harnessSessionId: "native:hosted:thread-1" });
+  const retry = await register("launch-two");
+  assert.equal(retry.sessionId, second.sessionId);
+  assert.equal((await finish(retry)).message.messageId, finished.message.messageId);
+});
+
+test("a session promoted to durable storage during recovery is still found", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-owned-")));
+  t.after(() => removeFixture(root));
+  const record = { sessionId: "session_1", generation: "generation_1", harness: "hosted",
+    participantId: "pi_thread-1", state: "open", startedAt: "2026-10-01T00:00:00.000Z", pid: 42,
+    extensions: { ownerToken: "launch-one" } };
+  // Whichever tier is read first, the promotion completes right after it.
+  let promoted = false;
+  const read = value => { promoted = true; return value; };
+  const store = { stateRecord: async () => null,
+    ephemeral: { get: async () => ({}), list: async () => read(promoted ? [] : [record]) },
+    snapshot: async () => read({ sessions: promoted ? [record] : [] }) };
+  const found = await ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() + 5_000 });
+  assert.equal(found?.accSessionId, "session_1");
+  await assert.rejects(ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() - 1 }),
+  /deadline|budget/, "recovery stops at the registration deadline");
+});
+
+test("recovery picks the same session in whatever order the store lists them", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-owned-")));
+  t.after(() => removeFixture(root));
+  const lifecycle = { root, sessionId: "native:hosted:thread-1" };
+  await retireNativeOwner({ ...lifecycle, instance: "retired" });
+  const session = (sessionId, ownerToken, state, startedAt) => ({ sessionId, generation: `generation_${sessionId}`,
+    harness: "hosted", participantId: "pi_thread-1", state, startedAt, pid: 42, extensions: { ownerToken } });
+  const pick = async sessions => (await ownedSession({ store: { stateRecord: async () => ({}),
+    ephemeral: { get: async () => null, list: async () => [] }, snapshot: async () => ({ sessions }) },
+  workspaceId: "workspace_1", adapterId: "hosted", participantId: "pi_thread-1", lifecycle,
+  deadline: Date.now() + 5_000 })).accSessionId;
+  for (const [expected, other] of [
+    [session("current", "current", "closed", "2026-10-01T00:00:00.000Z"),
+      session("past", "retired", "open", "2026-10-03T00:00:00.000Z")],
+    [session("running", "current", "open", "2026-10-01T00:00:00.000Z"),
+      session("finished", "other", "closed", "2026-10-03T00:00:00.000Z")],
+    [session("later", "current", "open", "2026-10-03T00:00:00.000Z"),
+      session("earlier", "other", "open", "2026-10-01T00:00:00.000Z")],
+  ]) {
+    assert.equal(await pick([expected, other]), expected.sessionId);
+    assert.equal(await pick([other, expected]), expected.sessionId);
+  }
 });
 
 test("the caller's own participant name never names the chat", async t => {

@@ -12,6 +12,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 
 import { COMMANDS, parseArgs } from "../src/args.mjs";
 import { describeCommands, helpText } from "../src/help.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -81,7 +82,7 @@ test("help and version answer even when the store cannot be opened", async t => 
   // file makes every command that opens the store fail, which is what proves
   // these two never reach it - rather than restating the routing table.
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-help-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const blocked = path.join(home, "not-a-directory");
   await writeFile(blocked, "");
 

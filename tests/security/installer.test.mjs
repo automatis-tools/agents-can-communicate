@@ -9,6 +9,7 @@ import { ALL_ADAPTERS, clientContext } from "@agents-can-communicate/cli";
 import { applyPlan, loadOwnership, planInstallation, recordInstall, removeOwned }
   from "@agents-can-communicate/installer";
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 /**
  * The installer edits files ACC does not own.
@@ -21,8 +22,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sec-inst-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sec-data-")));
-  t.after(() => Promise.all([rm(home, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(home), removeFixture(dataHome)]));
   await writeFile(path.join(home, "config.toml"), 'default_model = "k3"\n');
   return { home, dataHome, context: { home, dataHome } };
 }
@@ -160,7 +160,7 @@ test("install and uninstall restore a foreign JSON config byte for byte", async 
  */
 async function claudeHome(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sec-claude-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const context = clientContext(home);
   const settings = path.join(context.configDir, "settings.json");
   const adapter = ALL_ADAPTERS().find(item => item.id === "claude_code");

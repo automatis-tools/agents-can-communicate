@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Every record read walked its directory from the store root twice, lstat and
 // realpath per level: about a thousand calls a hook, 130 ms of one on
@@ -19,7 +20,7 @@ const { assertManagedDirectory } = await import("../src/safe-directory.mjs");
 
 async function tree(t) {
   const root = await original(await mkdtemp(path.join(tmpdir(), "acc-validated-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const leaf = path.join(root, "state", "session");
   await mkdir(leaf, { recursive: true });
   return { root, leaf };
@@ -40,7 +41,7 @@ test("an ancestor replaced by a link is walked again, and refused", async t => {
   await assertManagedDirectory(root, leaf);
   const state = path.join(root, "state");
   const elsewhere = path.join(path.dirname(root), `${path.basename(root)}-decoy`);
-  t.after(() => rm(elsewhere, { recursive: true, force: true }));
+  t.after(() => removeFixture(elsewhere));
   await cp(state, elsewhere, { recursive: true });
   await rename(state, path.join(root, "state-parked"));
   await symlink(elsewhere, state, "junction");

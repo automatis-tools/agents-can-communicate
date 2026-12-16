@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { inboxSocketIsSafe, readPeerKey, readSessionRecord, verifyInbox }
   from "../src/inbox-registry.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // What Claude Code 2.1.286 published on windows-latest (measure/windows-live):
 // the session record names a named pipe in the session-local namespace, and a
@@ -21,7 +22,7 @@ const win32 = { platform: "win32", listPipes: async () => [LISTED], profileDir: 
 
 async function config(t, { record = {}, key = {} } = {}) {
   const configDir = await mkdtemp(path.join(tmpdir(), "acc-claude-win-"));
-  t.after(() => rm(configDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(configDir));
   const sessions = path.join(configDir, "sessions");
   await mkdir(sessions);
   await writeFile(path.join(sessions, "1524.json"), JSON.stringify({ pid: 1524,

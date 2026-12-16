@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { PATHS, childCpuMs, measure, measured, percentile, renderTable, summarize }
   from "../../scripts/measure/cold-start.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 test("CPU time is the children line of times, in bash and in dash format", () => {
   assert.deepEqual(childCpuMs("0m0.003s 0m0.004s\n0m0.120s 0m0.035s\n"),
@@ -52,7 +53,7 @@ test("a command that exits without reading its input is measured, not failed by 
   // can only finish after the command has exited, which is the EPIPE a loaded
   // runner hit with `node -e 0` and a few bytes.
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cold-epipe-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const cwd = path.join(root, "project");
   await mkdir(cwd);
 

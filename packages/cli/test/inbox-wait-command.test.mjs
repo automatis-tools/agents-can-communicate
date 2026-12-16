@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -18,8 +19,8 @@ const binary = path.join(repoRoot, "bin", "acc.mjs");
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wait-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wait-home-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const env = { ...process.env, ACC_DATA_HOME: dataHome, HOME: dataHome, ACC_NO_UPDATE_CHECK: "1" };
   const run = async (argv, json = true) => {
     try {

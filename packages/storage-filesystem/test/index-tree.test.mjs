@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { INDEX_DIRECTORY } from "../src/index-io.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Missing exports are the initial RED, rather than a broken fixture import.
 const optional = specifier => import(specifier).catch(error => {
@@ -209,7 +210,7 @@ test("closed index definitions preserve tuple boundaries and exclude bodies", ()
 test("real filesystem pages publish safely without flushing or following junctions", async t => {
   assert.equal(typeof ios.createIndexIO, "function", "safe index IO missing");
   const root = await mkdtemp(path.join(tmpdir(), "acc-index-tree-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = { tmp: path.join(root, "tmp"), stage: path.join(root, "stage") };
   let flushes = 0;
   const io = ios.createIndexIO({ root, paths, publishOptions: {

@@ -13,10 +13,11 @@ import { allowResponse, denyResponse, injectResponse, normalizeGrokHook }
 import { hooksFile, shimPath, skillPath } from "../src/install.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
 import { POSIX_SH, SHELL_HOSTILE, shWords } from "../../../tests/helpers/posix-sh.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-grok-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const grokHome = path.join(home, ".grok");
   const claudeDir = path.join(home, ".claude");
   await mkdir(path.join(grokHome, "hooks"), { recursive: true });
@@ -245,7 +246,7 @@ test("windows: detection recognises the Node shim ACC wires there", async t => {
 
 test("posix: the shell reads the shim's path exactly as written", { skip: POSIX_SH }, async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), SHELL_HOSTILE)));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const grokHome = path.join(home, ".grok");
   const runner = path.join(home, "acc-hook.mjs");
   await writeFile(runner, "// stand-in for the runner\n");

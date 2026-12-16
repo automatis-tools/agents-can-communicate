@@ -12,10 +12,11 @@ import { readMaintenance } from "../src/managed-runtime/maintenance-state.mjs";
 import { acquireRuntime } from "../src/managed-runtime/leases.mjs";
 import { managedUpdateDiagnostic } from "../src/managed-runtime/diagnostics.mjs";
 import { readControl, writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, { storeVersion } = {}) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-maintenance-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const contract = storeVersion === undefined ? {} : { storeVersion };
   const active = { version: "0.4.3", root: path.join(root, "generations", "old"), ...contract };

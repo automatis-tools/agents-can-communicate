@@ -8,6 +8,7 @@ import { createCoordinationService } from "../../packages/core/src/service.mjs";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // #306: an inbox read touches the reader's records, never the backlog addressed
 // to other participants, and a page never the reader's acknowledged history.
@@ -16,7 +17,7 @@ const owner = session => ({ workspaceId, sessionId: session.sessionId, generatio
 
 async function fixture(t, failAt) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-inbox-cost-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock("2026-10-27T12:00:00.000Z"), ids = createFakeIds();
   const openStore = (options = {}) => openFilesystemStore({ root, workspaceId, clock, ids, ...options });
   const reopen = options => openStore(options).then(store => createCoordinationService({ store, clock, ids }));

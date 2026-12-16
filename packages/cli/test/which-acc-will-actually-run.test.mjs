@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { wiredVersion } from "../src/doctor-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * Which ACC a client will actually run.
@@ -24,7 +25,7 @@ import { wiredVersion } from "../src/doctor-command.mjs";
  */
 async function shim(t, runnerPackageVersion, { withPackage = true } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wired-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
 
   const pkg = path.join(root, "lib", "node_modules", "agents-can-communicate");
   await mkdir(path.join(pkg, "bin"), { recursive: true });
@@ -55,7 +56,7 @@ test("a shim pointing at a runner with no manifest answers null, not a guess", a
 
 test("a file that is not a shim is not read as one", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wired-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const file = path.join(root, "settings.json");
   await writeFile(file, '{"theme":"dark"}\n');
 

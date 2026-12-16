@@ -12,6 +12,7 @@ import { ALL_ADAPTERS, clientContext } from "@agents-can-communicate/cli";
 import { describeOutcome, failureOf }
   from "../../packages/cli/src/install-command.mjs";
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -41,7 +42,7 @@ const BROKEN = '{ "enabledPlugins": ';
 
 async function home(t, { broken } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-badcfg-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const env = { ...process.env, ACC_DATA_HOME: path.join(base, "data"),
     GIT_DIR: "", GIT_WORK_TREE: "" };
   const place = path.join(base, "home");

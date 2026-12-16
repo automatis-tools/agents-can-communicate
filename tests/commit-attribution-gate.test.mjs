@@ -11,6 +11,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..");
@@ -67,7 +68,7 @@ async function attempt(file, args, options) {
 
 async function scratch(t, extraEnv) {
   const base = await mkdtemp(path.join(tmpdir(), "acc-attribution-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const env = gitEnv(extraEnv);
   const root = path.join(base, "work");
   const git = args => attempt("git", ["-C", root, ...args], { env });
@@ -208,7 +209,7 @@ test("a trailer in a comment or in the `git commit -v` diff is not the message",
 // The real pre-push hook, with a stub npm standing in for the eight-minute suite.
 async function stubNpmEnv(t, script = "#!/bin/sh\nexit 0\n") {
   const stub = await mkdtemp(path.join(tmpdir(), "acc-attribution-npm-"));
-  t.after(() => rm(stub, { recursive: true, force: true }));
+  t.after(() => removeFixture(stub));
   await writeFile(path.join(stub, "npm"), script);
   await chmod(path.join(stub, "npm"), 0o755);
   // Model both query and final execution with a private real npm bin package.

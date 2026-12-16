@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -17,7 +18,7 @@ const acc = path.join(repo, "bin", "acc.mjs");
 async function machine(t, { delivery = "actionable", settings = {} } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-inbound-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-inbound-data-")));
-  t.after(() => Promise.all([home, dataHome].map(dir => rm(dir, { recursive: true, force: true }))));
+  t.after(() => Promise.all([home, dataHome].map(dir => removeFixture(dir))));
   const project = path.join(home, "project");
   const bin = path.join(home, "bin");
   await mkdir(project, { recursive: true });

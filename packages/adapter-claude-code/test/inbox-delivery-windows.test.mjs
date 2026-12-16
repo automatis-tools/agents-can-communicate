@@ -9,6 +9,7 @@ import test from "node:test";
 
 import { bindNativeSession, offerMessage, probeNativeDelivery, wakeText } from "../src/inbox-delivery.mjs";
 import { ENDPOINTS_DIRECTORY, readInboxEndpoint } from "../src/inbox-endpoint.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Claude Code on Windows (2.1.286, measured on windows-latest): the inbox is
 // \\.\pipe\LOCAL\cc-msg-<32 hex>; a frame without an auth line, or with a wrong
@@ -22,7 +23,7 @@ const CHILD_TOKEN = "ffffffffffffffffffffffffffffffff";
 async function machine(t, { pipe = `\\\\.\\pipe\\LOCAL\\cc-msg-${randomBytes(16).toString("hex")}`,
   key = true } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-claude-winbind-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const configDir = path.join(root, "claude");
   const runtimeDir = path.join(root, "runtime");
   const sessions = path.join(configDir, "sessions");
@@ -157,7 +158,7 @@ test("windows: the probe reads the executable an npm shim runs", async () => {
 test("windows: a Claude configuration outside the user's profile is not bound", async t => {
   const place = await machine(t);
   const elsewhere = await mkdtemp(path.join(tmpdir(), "acc-profile-"));
-  t.after(() => rm(elsewhere, { recursive: true, force: true }));
+  t.after(() => removeFixture(elsewhere));
   const refused = await bind(place, { profileDir: elsewhere });
   assert.equal(refused.supported, false);
   assert.equal(refused.reasonCode, "native_endpoint_unavailable");

@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..");
 const planner = await import("../scripts/change-plan.mjs").catch(() => ({}));
@@ -50,7 +51,7 @@ test("runtime, unknown paths, boundary crossings and malformed records cannot pr
 test("shared filesystem discovery preserves the old complete collector including untracked files", async t => {
   assert.equal(typeof discovery.discoverTestFiles, "function", "discovery is not implemented");
   const into = await mkdtemp(path.join(tmpdir(), "acc-discovery-"));
-  t.after(() => rm(into, { recursive: true, force: true }));
+  t.after(() => removeFixture(into));
   for (const file of ["tests/new.test.mjs", "packages/a/test/a.test.mjs", "tests/docs/new.test.mjs",
     "tests/node_modules/no.test.mjs", "packages/.git/no.test.mjs", "tests/helper.mjs"]) {
     await mkdir(path.dirname(path.join(into, file)), { recursive: true });

@@ -23,6 +23,19 @@ const HEARTBEAT_CADENCE_MS = 60_000;
  * session instead of creating a second participant.
  */
 async function resolveSession(context, { forFinish = false } = {}) {
+  // An adapter-owned launch never consults the generic, name-keyed MCP binding.
+  if (typeof context.resolveNativeOwner === "function") {
+    const owner = await context.resolveNativeOwner();
+    if (!owner || typeof owner.ownerToken !== "string" || owner.ownerToken === ""
+      || owner.participantId !== context.participantId || owner.workspaceId !== context.workspaceId) {
+      throw new AccError(EXIT.CONFLICT, "native session ownership could not be verified");
+    }
+    const { sessionId, generation, workspaceId, ownerToken } = owner;
+    // Keep the verifier's token even if a different launch takes over before
+    // the tool commits. Finish must accept a retry without reopening presence.
+    if (!forFinish) await context.service.heartbeatSession({ sessionId, generation, workspaceId, ownerToken });
+    return owner;
+  }
   const key = `mcp:${context.participantId}:${context.workspaceId}`;
   const existing = await loadSessionBinding({ runtimeDir: context.runtimeDir,
     harnessSessionId: key });
@@ -114,7 +127,8 @@ function obligationFor(kind, explicit, addressed) {
 async function callTool(name, args, context) {
   const session = await resolveSession(context, { forFinish: name === "acc_finish" });
   const owner = { sessionId: session.sessionId, generation: session.generation,
-    workspaceId: context.workspaceId, descriptor: context.descriptor };
+    workspaceId: context.workspaceId, descriptor: context.descriptor,
+    ...(session.ownerToken === undefined ? {} : { ownerToken: session.ownerToken }) };
   const service = context.service;
 
   switch (name) {

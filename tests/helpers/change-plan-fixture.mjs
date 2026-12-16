@@ -9,6 +9,7 @@ export const run = promisify(execFile);
 export const source = path.resolve(import.meta.dirname, "../..");
 import * as planner from "../../scripts/change-plan.mjs";
 import * as gitModule from "../../scripts/change-plan-git.mjs";
+import { removeFixture } from "./fixture-cleanup.mjs";
 export const event = { kind: "push", ref: "refs/heads/topic" };
 export const git = async (repo, ...args) => {
   const env = cleanEnv();
@@ -36,7 +37,7 @@ export async function audit(repo) {
 }
 export async function fixture(t, format = "sha1") {
   const repo = await mkdtemp(path.join(tmpdir(), "acc-plan-git-"));
-  t.after(() => rm(repo, { recursive: true, force: true }));
+  t.after(() => removeFixture(repo));
   await git(repo, "init", "-q", `--object-format=${format}`);
   await git(repo, "config", "user.email", "fixture@example.test");
   await git(repo, "config", "user.name", "Fixture");

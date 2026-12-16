@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { startCodexDaemonServer } from "./helpers/codex-daemon.mjs";
 import { posixTransportTest as test } from "./helpers/platform-scope.mjs";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 // A client that connects but never sends its upgrade must not keep fixture
 // teardown alive. Tracking only upgrade sockets leaves this connection behind.
@@ -19,7 +20,7 @@ test("daemon cleanup closes connections that have not upgraded", async t => {
     clearTimeout(timer);
     socket.destroy();
     await daemon.close();
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await once(socket, "connect");
   // Give the HTTP server its connection callback; no HTTP request is sent.

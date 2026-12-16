@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile }
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, writeFile }
   from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { runtimePaths } from "@agents-can-communicate/cli";
@@ -43,7 +44,7 @@ const WORKSPACE = "workspace_turn_budget";
  */
 async function workspace(t, { budgetBytes }) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-turn-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const root = path.join(base, "repo");
   const clientBin = path.join(base, "bin");
   await Promise.all([mkdir(root, { recursive: true }), mkdir(clientBin, { recursive: true })]);

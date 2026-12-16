@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { flushesDuring } from "../../../tests/helpers/flush-recorder.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const { writeManagedJson } = await import("../src/managed-runtime/state.mjs");
 
@@ -14,7 +15,7 @@ const { writeManagedJson } = await import("../src/managed-runtime/state.mjs");
 // finds a torn record.
 test("a managed record can leave its name to the next flush, never its bytes", async t => {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "acc-managed-flush-")));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   const file = path.join(directory, "record.json");
 
   const full = await flushesDuring(() => writeManagedJson(file, { a: 1 }));

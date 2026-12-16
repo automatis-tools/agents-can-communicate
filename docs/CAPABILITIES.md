@@ -37,17 +37,17 @@ Each column names the version that recorded the capture, on `darwin-arm64`. Ever
 version of that client reads it, on every platform, until a capture of its own says
 otherwise. A client older than the version named here is unproven and gets nothing.
 
-| Capability | Antigravity 1.2.7 | Codex 0.147.0 | Claude Code 2.1.233 | Gemini CLI 0.57.0 | Grok 1.0.13 | Kimi 0.36.1 |
-|---|---:|---:|---:|---:|---:|---:|
-| `lifecycle.sessionStart` | yes | yes | yes | yes | no | yes |
-| `lifecycle.sessionEnd` | no | yes | yes | yes | no | no |
-| `lifecycle.heartbeat` | no | no | no | no | no | yes |
-| `context.beforeTurnInjection` | yes | yes | yes | yes | no | yes |
-| `guards.beforeWrite` | no | yes | yes | yes | no | yes |
-| `guards.beforeShell` | no | no | yes | yes | no | yes |
-| `delivery.nextTurn` | yes | yes | yes | yes | no | yes |
-| `delivery.livePush` | yes | no | no | no | no | no |
-| `delivery.replyRoute` | no | no | no | no | no | no |
+| Capability | Antigravity 1.2.7 | Codex 0.147.0 | Claude Code 2.1.233 | Gemini CLI 0.57.0 | Grok 1.0.13 | Kimi 0.36.1 | Pi 1.8.0 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `lifecycle.sessionStart` | yes | yes | yes | yes | no | yes | no |
+| `lifecycle.sessionEnd` | no | yes | yes | yes | no | no | no |
+| `lifecycle.heartbeat` | no | no | no | no | no | yes | no |
+| `context.beforeTurnInjection` | yes | yes | yes | yes | no | yes | no |
+| `guards.beforeWrite` | no | yes | yes | yes | no | yes | no |
+| `guards.beforeShell` | no | no | yes | yes | no | yes | no |
+| `delivery.nextTurn` | yes | yes | yes | yes | no | yes | no |
+| `delivery.livePush` | yes | no | no | no | no | no | yes |
+| `delivery.replyRoute` | no | no | no | no | no | no | no |
 
 Every other capability in the closed shape defaults to false, including session resume,
 child sessions, startup or safe-point injection, and before-read guards.
@@ -56,8 +56,13 @@ The native rows are `no` at the hook versions this matrix names.
 Separate installed-client captures establish Codex `livePush` on 0.152.1 and
 0.153.4, Claude Code `livePush` on 2.1.282 through the session inbox, Kimi Web `livePush` on
 2.4.0, and Antigravity CLI `livePush` on 1.2.7 and later through a relay the agent starts in
-its own shell. Native eligibility uses the captured minimum, a current feature probe, and an
-exact per-session handshake. It is experimental and requires a recipient policy of `actionable` or `all`, which install sets by default.
+its own shell. Pi 1.8.0 adds an experimental authenticated loopback wake endpoint owned by
+its extension; ACC stores only an opaque endpoint reference and sends the message id, while
+the peer body stays in the durable inbox. Local experimental checks on Windows x64 verified
+Pi-to-Pi retrieval, a Pi-to-Codex request and reply, and Codex-to-Pi durable inbox fallback.
+They did not establish native Codex-to-Pi wake. Native eligibility uses the captured minimum, a current
+feature probe, and an exact per-session handshake. It is experimental and requires a recipient
+policy of `actionable` or `all`, which install sets by default.
 
 What may refuse live delivery is exactly three things:
 
@@ -81,6 +86,7 @@ The limitations belong next to the adapters they affect:
 | Gemini CLI | Package-shipped next-turn certification starts at 0.57.0. Its TUI has no captured external wake or queue interface and `--acp` changes launch ownership, so native delivery is fallback-only; live push and reply routing remain false. |
 | Grok | The Grok 1.0.24 installed-client check observed own CLI arguments after a terminal result, followed by owned work, message, and finish calls. This identity-only path does not certify peer-context injection. Documentation-shaped payloads do not count as real captures. The public leader surface exposed no proven addressed injection into an ordinary TUI session, so native delivery is `awaiting_compatibility_capture`; all capabilities remain false. |
 | Kimi Code | Next-turn and guard evidence was captured on 0.36.1, plus a 60-second heartbeat. On 2.4.0, one structured `Stop` continuation was captured; Kimi gives its reason `system_trigger` standing, so ACC's reason names only the message ids and the commands that read and answer them, and the body arrives through ordinary next-turn context. It requires an explicit `actionable` or `all` recipient policy and is limited by Kimi to one continuation per turn. Ordinary idle TUI stays next-turn only. Kimi Web 2.4.0 adds experimental `livePush` behind a recipient policy of `actionable` or `all`, a pre-existing loopback server, `yolo`, and an exact live-session handshake. ACC posts only a fixed wake and message id; `UserPromptSubmit` shows the body and records `next-turn`, while the agent answers with `acc reply`, so native `replyRoute` stays false. Busy vendor acceptance is reported queued. Every offer re-reads the permission mode after the warm check, so a session switched out of `yolo` after binding gets no wake. A sandboxed Codex sender may reach the loopback server only while Kimi's live delivery is activated (see the security model). Installed-product captures passed idle, busy, reply, duplicate, fallback/restart and exact binding; token rotation, foreign-lock refusal and cold-reaper refusal were also observed. ACC never starts a server or resumes a reclaimed session. The lock/lease-check-to-submit race remains because Kimi has no conditional warm-only submit. |
+| Pi | Pi 1.8.0 on win32-x64, captured 2026-12-06. The Pi extension listens only on loopback and stores its random endpoint token in the local Pi profile. ACC verifies the endpoint's authenticated health response, process id, session id and working directory, then binds a random opaque reference to the current ACC generation. An accepted wake submits only the ACC message id to Pi; Pi reads the message body from its ACC inbox. The captured Pi-to-Pi request and answer were retrieved without input in the receiving session. In a separate local experimental run, Codex 0.174.0 replied after a Pi request was offered by Codex App Server. Pi retrieved the reply from its inbox. A separate Codex-to-Pi question was queued and retrieved through the inbox; it did not wake Pi natively. Native `replyRoute` is false. The transport has not been captured on other platforms or remote machines. |
 | Generic MCP | As a receiver, tool polling is not next-turn injection, live push, or a native reply route. It has no write guard or client-lifecycle evidence. Outgoing messages may use an eligible recipient's native adapter with delivery on. |
 
 `certification.json` beside each adapter is machine-readable. `COMPATIBILITY.md` records the

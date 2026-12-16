@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -11,6 +11,7 @@ import { migrateOlderStores, STORE_UPGRADE_MARKER } from "../src/managed-runtime
 import { STORE_UPGRADE_RETRY_MS, storeUpgradeDue } from "../src/managed-runtime/schedule.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { exactMessage, EXACT_NOW as NOW } from "../../../tests/helpers/exact-transaction-contract.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * The new generation moves its data home's older stores itself (2026-10-06).
@@ -22,7 +23,7 @@ import { exactMessage, EXACT_NOW as NOW } from "../../../tests/helpers/exact-tra
 
 async function fixture(t, { activeStoreVersion = STORE_VERSION } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-store-upgrade-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const dataHome = path.join(root, "data");
   const manager = path.join(dataHome, "acc", "runtime");
   const generation = path.join(manager, "generations", "new");

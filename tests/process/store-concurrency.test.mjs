@@ -12,6 +12,7 @@ import { EXIT, SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
 import { readOpenJournals } from "../../packages/storage-filesystem/src/journal.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 import { exactMessage } from "../helpers/exact-transaction-contract.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -63,7 +64,7 @@ try {
 
 test("seeded independent-process contention", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-concurrency-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const barrier = path.join(root, "start");
 
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW),
@@ -131,8 +132,8 @@ test("seeded independent-process contention", async t => {
 async function freshWorkspace(t) {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-fresh-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-fresh-data-")));
-  t.after(() => Promise.all([rm(cwd, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(cwd),
+    removeFixture(dataHome)]));
   const env = { ...process.env, ACC_DATA_HOME: dataHome, GIT_DIR: "", GIT_WORK_TREE: "" };
   const attach = participant => execFileAsync(process.execPath,
     [path.join(repoRoot, "bin", "acc.mjs"), "attach", "--participant", participant,
@@ -186,7 +187,7 @@ test("a directory belonging to another workspace is still refused", async t => {
 
 test("a reopened process uses the warm index and invalidates an earlier negative", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-index-process-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW),
     ids: createFakeIds(), workspaceId: WORKSPACE });
   await store.transaction(tx => {

@@ -9,6 +9,7 @@ import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Two ACC data homes on one machine: the operator's own, and a separate one -
 // an isolated test home, say - that installed nothing for this client. On
@@ -19,7 +20,7 @@ async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-own-home-")));
   const own = await realpath(await mkdtemp(path.join(tmpdir(), "acc-own-data-")));
   const other = await realpath(await mkdtemp(path.join(tmpdir(), "acc-other-data-")));
-  t.after(() => Promise.all([home, own, other].map(dir => rm(dir, { recursive: true, force: true }))));
+  t.after(() => Promise.all([home, own, other].map(dir => removeFixture(dir))));
   await writeFile(path.join(home, "config.toml"), 'default_model = "k3"\n');
   const context = dataHome => ({ home, dataHome, configDir: home, codexHome: path.join(home, ".codex") });
   return { home, own, other, context };

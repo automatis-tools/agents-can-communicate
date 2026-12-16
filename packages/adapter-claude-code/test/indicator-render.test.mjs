@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { installClaudePlugin } from "../src/install.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 for (const [health, reception, symbol, color] of [
   ["ready", "automatic", "●", "#2c7a39"],
@@ -13,7 +14,7 @@ for (const [health, reception, symbol, color] of [
   ["starting", null, "…", "inactive"],
 ]) test(`${health}/${reception}: only the status glyph gets its non-dim color, without a background`, async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-dot-render-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   await installClaudePlugin({ configDir: root, clientVersion: "2.1.295", indicator: "on" });
   const file = path.join(root, "plugins", "marketplaces", "acc-local", "agents-can-communicate", "hooks", "indicator.mjs");
   const module = await import(pathToFileURL(file).href);

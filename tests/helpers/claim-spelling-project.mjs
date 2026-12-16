@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { resolveExecutable } from "@agents-can-communicate/adapter-sdk";
 import { fixtureOwnerEnv } from "./fixture-owner.mjs";
 import { processFixtureEnv } from "./process-env.mjs";
+import { removeFixture } from "./fixture-cleanup.mjs";
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
@@ -31,7 +32,7 @@ function runWriteHook(input, options) {
 export async function claimSpellingProject(t,
   { owner = "hook", hookEnv = {}, runWrite = runWriteHook } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-spelling-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const env = await processFixtureEnv(base);
   const git = await resolveExecutable("git");
   assert.notEqual(git, null, "claim fixture: Git is required to create its repository");

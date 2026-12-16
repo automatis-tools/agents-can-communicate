@@ -5,6 +5,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const server = path.join(path.resolve(import.meta.dirname, "..", ".."), "bin", "acc-mcp.mjs");
@@ -46,7 +47,7 @@ test("with no arguments it serves, and stops when the input ends", async t => {
   const project = await realpath(await mkdtemp(path.join(tmpdir(), "acc-mcp-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-mcp-data-")));
   t.after(() => Promise.all([project, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   const served = await start([], { ACC_MCP_WORKSPACE: project, ACC_DATA_HOME: dataHome });
 
@@ -65,7 +66,7 @@ test("outside a workspace it lists its tools, and a tool call says why it cannot
   const { mkdir, mkdtemp, realpath, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-mcp-home-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const dataHome = path.join(home, "acc-data");
   await mkdir(dataHome);
   const child = spawn(process.execPath, [server], { cwd: home, stdio: ["pipe", "pipe", "pipe"],

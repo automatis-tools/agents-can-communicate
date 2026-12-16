@@ -8,10 +8,11 @@ import { EXIT } from "@agents-can-communicate/protocol";
 
 import { clearSessionBinding, listSessionBindings, loadSessionBinding, storeSessionBinding }
   from "../src/session-binding.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function runtimeDir(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-binding-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

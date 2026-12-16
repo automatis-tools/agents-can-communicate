@@ -6,6 +6,7 @@ import { AccError, EXIT } from "@agents-can-communicate/protocol";
 import { completeHookOutput } from "../../../bin/acc-hook.mjs";
 import { ownerHeader } from "../src/owner-context.mjs";
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const binding = { accSessionId: "session_a", generation: "generation_b" };
 
@@ -95,7 +96,7 @@ test("windows: a directory whose header is refused opens no session", async t =>
   const { tmpdir } = await import("node:os");
   const path = await import("node:path");
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-unquotable-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const cwd = path.join(base, "o'brien$x");
   await mkdir(cwd);
   const dataHome = path.join(base, "data");

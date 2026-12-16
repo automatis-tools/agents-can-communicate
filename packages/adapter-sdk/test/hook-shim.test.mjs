@@ -7,6 +7,7 @@ import nodeTest from "node:test";
 import { promisify } from "node:util";
 
 import { removeInstalledTree, writeCliShim, writeHookShim } from "../src/hook-shim.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 
@@ -26,7 +27,7 @@ const test = (name, fn) => nodeTest(name, { skip: process.platform === "win32"
  */
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-shim-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const bin = path.join(root, "bin");
   await mkdir(bin, { recursive: true });
 
@@ -254,7 +255,7 @@ test("a CLI path with a space in it survives being written into a shell script",
 // inside it, or one that holds it, deletes that work just the same.
 nodeTest("a tree kept by ownership survives removal of a directory inside it or around it", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-keep-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const marketplace = path.join(root, "marketplaces", "acc-local");
   const plugin = path.join(marketplace, "agents-can-communicate");
   await mkdir(plugin, { recursive: true });

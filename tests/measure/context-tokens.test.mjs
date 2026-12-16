@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { parseClaude, parseCodex, parseGemini, parseKimi } from "../../scripts/measure/context-clients.mjs";
 import { renderSurfaces, skillListing } from "../../scripts/measure/context-surfaces.mjs";
 import { median, renderTables, withData } from "../../scripts/measure/context-tokens.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 
@@ -76,7 +77,7 @@ test("a surface is the median sample; tables say when no count was possible", ()
 // The surfaces are rendered by the checkout's own hooks, with no client and no model.
 test("every surface renders from a real store: owner header, peers, three messages, reminders", async t => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "acc-surfaces-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const project = path.join(root, "project");
   await mkdir(project);
   await run("git", ["init", "-q", project]);

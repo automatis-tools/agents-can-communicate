@@ -10,6 +10,7 @@ import { createRelay, renderMessage } from "../src/relay.mjs";
 import { FORGED_BODY, assertBodyContained } from "../../../tests/helpers/forged-frame.mjs";
 import { listRegistrations, readRegistration } from "../src/relay-endpoint.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 
@@ -17,8 +18,8 @@ async function place(t) {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-relay-rt-")));
   // Short on purpose: a Unix socket path must stay under 104 bytes.
   const socketDir = path.join("/tmp", `acc-rt-${randomBytes(4).toString("hex")}`);
-  t.after(() => Promise.all([rm(runtimeDir, { recursive: true, force: true }),
-    rm(socketDir, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(runtimeDir),
+    removeFixture(socketDir)]));
   return { runtimeDir, socketDir };
 }
 

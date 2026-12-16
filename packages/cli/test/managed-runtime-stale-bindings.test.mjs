@@ -13,6 +13,7 @@ import { activatePending, sweepStaleBindings } from "../src/managed-runtime/acti
 import { prepareRefresh } from "../src/managed-runtime/refresh.mjs";
 import { writeControl } from "../src/managed-runtime/state.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * A binding that names no client process (#273).
@@ -30,7 +31,7 @@ const alive = pid => pid === process.pid;
 
 async function fixture(t) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-stale-bindings-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const active = { version: "0.9.1", root: path.join(root, "generations", "old"), storeVersion: 6 };
   const pending = { version: "0.10.1", root: path.join(root, "generations", "new"), storeVersion: 7 };

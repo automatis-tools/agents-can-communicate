@@ -16,11 +16,12 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { assertManagedDirectory } from "../../packages/storage-filesystem/src/safe-directory.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 test("an ancestor swapped for a symlink cannot serve another directory in the store",
   async t => {
     const root = await mkdtemp(path.join(tmpdir(), "acc-ancestor-race-"));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    t.after(() => removeFixture(root));
     const depth = ["l1", "l2", "l3"];
     const asked = path.join(root, "target");
     const parked = path.join(root, "target.parked");

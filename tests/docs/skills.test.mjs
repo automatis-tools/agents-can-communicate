@@ -61,6 +61,15 @@ test("every adapter ships a skill", async () => {
 
 test("each skill teaches the operations an agent is expected to use", async () => {
   for (const { file, text } of await skills()) {
+    if (file.replaceAll("\\", "/").startsWith("packages/adapter-pi/")) {
+      for (const tool of ["acc_status", "acc_sync", "acc_work", "acc_claim", "acc_release",
+        "acc_message", "acc_request", "acc_inbox", "acc_reply", "acc_finish", "acc_ack"]) {
+        assert.match(text, new RegExp("`" + tool + "`"), `${file} never teaches the Pi ${tool} MCP tool`);
+      }
+      assert.match(text, /acc_message[^\n]*withdraws|withdraw[^\n]*acc_message/i,
+        `${file} does not explain the withdraw operation`);
+      continue;
+    }
     for (const command of TAUGHT) {
       // `{{ACC}}` is the placeholder the installer replaces with this
       // machine's absolute invocation. The shipped file carries it; a skill

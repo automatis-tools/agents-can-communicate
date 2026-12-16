@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { otherWindowsWriters, readWindowsAcls, windowsPrincipal } from "../src/windows-acl.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const USER = "S-1-5-21-1-2-3-1001";
 const SYSTEM = "S-1-5-18";
@@ -107,7 +108,7 @@ test("Windows reads a real access list and sees a write grant to Users", {
   const os = await import("node:os");
   const path = await import("node:path");
   const dir = await mkdtemp(path.join(os.tmpdir(), "acc-acl-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   const icacls = (...args) => promisify(execFile)("icacls.exe", [dir, ...args]);
   const first = await readWindowsAcls([dir]);
   assert.match(first.user ?? "", /^S-1-5-21-/);
@@ -124,11 +125,16 @@ test("Windows reads a real access list and sees a write grant to Users", {
   // Through the shells the reader uses, by absolute path and in its order.
   const { powershellCandidates } = await import("../src/process-table.mjs");
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
+  // Change only the DACL so the fixture does not need audit (SACL) privileges.
+  const script = "$ErrorActionPreference = 'Stop'; $dir = [IO.DirectoryInfo]::new($env:ACC_DIR); "
+    + "$acl = [Security.AccessControl.DirectorySecurity]::new(); "
+    + "$acl.SetSecurityDescriptorSddlForm('D:NO_ACCESS_CONTROL', [Security.AccessControl.AccessControlSections]::Access); "
+    + "$dir.SetAccessControl($acl)";
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
   let applied = null;
   for (const shell of powershellCandidates(process.env)) {
-    applied = await promisify(execFile)(shell, ["-NoProfile", "-NonInteractive", "-Command",
-      "$a = Get-Acl -LiteralPath $env:ACC_DIR; $a.SetSecurityDescriptorSddlForm('D:NO_ACCESS_CONTROL'); "
-        + "Set-Acl -LiteralPath $env:ACC_DIR -AclObject $a"], { env: { ...env, ACC_DIR: dir } }).then(() => shell, () => null);
+    applied = await promisify(execFile)(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+      "-EncodedCommand", encoded], { env: { ...env, ACC_DIR: dir } }).then(() => shell, () => null);
     if (applied !== null) break;
   }
   assert.notEqual(applied, null, "no PowerShell could remove the access list");

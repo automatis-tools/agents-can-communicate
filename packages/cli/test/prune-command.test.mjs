@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { main } from "../src/main.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const START = Date.parse("2026-09-24T01:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -13,7 +14,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // directory that contains its own state as a workspace, and says so.
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-prune-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const cwd = path.join(root, "project");
   await mkdir(cwd, { recursive: true });
   return { root, cwd, dataHome: path.join(root, "home") };

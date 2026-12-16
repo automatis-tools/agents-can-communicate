@@ -8,13 +8,14 @@ import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "../src/store.mjs";
 import { createFakeClock, createFakeIds, createMemoryStore }
   from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 for (const storage of ["memory", "filesystem"]) {
   test(`${storage} conditional ephemeral deletion checks the record under the writer lock`, async t => {
     const clock = createFakeClock("2026-09-07T10:00:00.000Z");
     const ids = createFakeIds();
     const root = await mkdtemp(path.join(os.tmpdir(), "acc-delete-guard-"));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    t.after(() => removeFixture(root));
     const store = storage === "memory" ? createMemoryStore({ clock, ids })
       : await openFilesystemStore({ root, clock, ids, workspaceId: "workspace_a" });
     const original = { schemaVersion: SCHEMA_VERSION, sessionId: "session_reader",

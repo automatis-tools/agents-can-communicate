@@ -5,6 +5,7 @@ import test from "node:test";
 import inbox from "../../scripts/measure/probes/inbox.mjs";
 import { fixedIds, openInstance } from "../../scripts/measure/store-fixture.mjs";
 import { treeSnapshot } from "../../scripts/tree-snapshot.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
@@ -30,7 +31,7 @@ test("private probe forks preserve real state while isolating ports, expectation
   const seed = await inbox.build(inbox.scenario({ messages: 2, backlog: 1, operation: "exact", seed: 3 }), side);
   t.after(() => inbox.dispose(seed));
   const roots = new Set();
-  t.after(() => Promise.all([...roots].map(root => rm(root, { recursive: true, force: true }))));
+  t.after(() => Promise.all([...roots].map(root => removeFixture(root))));
   const original = await treeSnapshot(seed.fixture.root);
   const first = await forkInboxFixture(seed); roots.add(first.fixture.root);
   const second = await forkInboxFixture(seed); roots.add(second.fixture.root);

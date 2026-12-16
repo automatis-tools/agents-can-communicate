@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 const binary = path.resolve(import.meta.dirname, "../../../bin/acc.mjs");
@@ -13,8 +14,8 @@ const owner = session => ["--session", session.sessionId, "--generation", sessio
 async function fixture(t) {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-batch-cli-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-batch-data-")));
-  t.after(() => Promise.all([rm(cwd, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(cwd),
+    removeFixture(dataHome)]));
   const env = { ...process.env, ACC_DATA_HOME: dataHome, GIT_DIR: "", GIT_WORK_TREE: "" };
   delete env.ACC_SESSION; delete env.ACC_GENERATION;
   const run = async args => {

@@ -7,6 +7,7 @@ import test from "node:test";
 import { storeNativeAttempt, storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { lastNativeReason } from "../src/native-reason.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const attempt = (state, reasonCode, extra = {}) => ({ at: "2026-09-29T04:00:00.000Z",
   event: "beforeTurn", state, reasonCode, policy: "actionable", policySource: "installation-record",
@@ -14,7 +15,7 @@ const attempt = (state, reasonCode, extra = {}) => ({ at: "2026-09-29T04:00:00.0
 
 async function runtime(t) {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-reason-")));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
   const owner = { runtimeDir, harnessSessionId: "thread-1", accSessionId: "session_one",
     generation: "generation_one" };
   await storeSessionBinding(owner);

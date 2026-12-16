@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { ENDPOINT_VARIABLES, agentApiCommand, childEnv, classifyAnswer, createAgentApi, endpointFrom }
   from "../src/agentapi.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 const endpoint = { lsAddress: "127.0.0.1:63476", csrfToken: "fake-token-value",
@@ -87,7 +88,7 @@ test("the relay runs the agy the client names, and falls back to the PATH", asyn
   const { tmpdir } = await import("node:os");
   const path = (await import("node:path")).default;
   const dir = await mkdtemp(path.join(tmpdir(), "acc-agy-exe-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   // On Windows the client's binary is agy.exe, the one name the relay runs there.
   const agy = path.join(dir, process.platform === "win32" ? "agy.exe" : "agy");
   await writeFile(agy, "#!/bin/sh\n");

@@ -7,6 +7,7 @@ import { STORE_VERSION } from "@agents-can-communicate/storage-filesystem";
 import { installManaged } from "../src/managed-runtime/install.mjs";
 import { readControl } from "../src/managed-runtime/state.mjs";
 import { scheduleWorker } from "../src/managed-runtime/schedule.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const serviceFailure = { adapterId: "codex", stage: "service-setup", error: "download failed" };
 const integrationFailure = { adapterId: "claude_code", error: "config write failed" };
@@ -23,7 +24,7 @@ const cases = [
 
 for (const entry of cases) test(entry.name, async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-install-failure-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const source = path.join(base, "source"), dataHome = path.join(base, "data");
   const managerRoot = path.join(dataHome, "acc", "runtime");
   await mkdir(path.join(source, "bin"), { recursive: true });
@@ -48,7 +49,7 @@ for (const entry of cases) test(entry.name, async t => {
 // worker just to find nothing left to reclaim.
 test("a completed install reclaims as its own generation and records it", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-install-reclaim-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const source = path.join(base, "source"), dataHome = path.join(base, "data");
   const managerRoot = path.join(dataHome, "acc", "runtime");
   await mkdir(path.join(source, "bin"), { recursive: true });

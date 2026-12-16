@@ -6,13 +6,14 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { createCodexAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // #329: another program rewrote the maintainer's config.toml, sorted its tables
 // and dropped every comment, ACC's ownership markers included. ACC then took its
 // own entries for foreign ones, and the update failed for every client.
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-codex-unmarked-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const codexHome = path.join(home, ".codex");
   await mkdir(codexHome);
   const file = path.join(codexHome, "config.toml");

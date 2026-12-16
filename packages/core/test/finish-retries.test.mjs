@@ -63,6 +63,21 @@ async function expectRetryConflict(environment, sender) {
   assert.equal(after.events.length, before.events.length);
 }
 
+test("an existing launch can adopt a legacy closed record for a finish retry", async () => {
+  const { service } = makeService();
+  const sender = await pair(service);
+  const input = finishInput(sender);
+  const finished = await service.finishSession(input);
+  const closed = await service.resumeSession({ ...owner(sender), ownerToken: "original-launch", adoptClosedOwner: true });
+  assert.equal(closed.state, "closed");
+  assert.equal(closed.heartbeatAt, finished.session.heartbeatAt);
+  const retry = await service.finishSession({ ...input, ownerToken: "original-launch" });
+  assert.equal(retry.message.messageId, finished.message.messageId);
+  assert.equal(await service.resumeSession({ ...owner(sender), ownerToken: "another-launch", adoptClosedOwner: true }), null);
+  await assert.rejects(service.finishSession({ ...input, ownerToken: "another-launch" }),
+    error => error.code === EXIT.CONFLICT);
+});
+
 test("ordinary handoff, release, and close cannot masquerade as finish response loss",
   async () => {
     const environment = makeService();

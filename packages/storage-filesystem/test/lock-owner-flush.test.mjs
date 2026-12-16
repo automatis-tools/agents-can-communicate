@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { flushesDuring } from "../../../tests/helpers/flush-recorder.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const { storePaths } = await import("../src/index.mjs");
 const { withWriterMutex } = await import("../src/writer-mutex.mjs");
@@ -22,7 +23,7 @@ const clock = { now: () => new Date().toISOString() };
 
 async function lockRoot(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-owner-flush-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.locks, { recursive: true });
   return { root, paths };

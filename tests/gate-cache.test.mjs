@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const cache = await import("../scripts/gate-cache.mjs").catch(() => ({}));
@@ -15,7 +16,7 @@ const gitNames = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"
 
 async function repository(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-cache-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const env = { ...process.env };
   for (const name of gitNames) delete env[name];
   await run("git", ["init", "-q", root], { env });
@@ -107,7 +108,7 @@ test("unknown installed dependencies and unresolved workspace links disable reus
 
 test("a non-Git directory never certifies a suite", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-cache-no-git-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   assert.equal(typeof cache.testFingerprint, "function", "full-suite snapshot implementation is missing");
   assert.equal(await cache.testFingerprint(root), null);
   assert.equal(await cache.hasPassed("tests", null), false);

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..", "..");
 
@@ -37,7 +38,7 @@ test("every detached spawn ACC ships hides its console window", async () => {
 
 test("a detached, hidden worker outlives the process that started it", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "acc-detached-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   const marker = path.join(directory, "worker-ran");
   const worker = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ok"), 700);`;
   const parent = `const { spawn } = require("node:child_process");

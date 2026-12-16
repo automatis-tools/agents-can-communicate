@@ -1,0 +1,18 @@
+{
+  "client": "pi",
+  "version": "1.8.0",
+  "platform": "win32-x64",
+  "observed": {
+    "sender": "pi-sender",
+    "recipient": "pi-receiver",
+    "mcpDelivery": { "outcome": "queued", "errorCode": "no_live_transport" },
+    "receipt": { "state": "retrieved", "updatedAt": "2026-12-06T11:09:56.284Z" },
+    "wake": "authenticated HTTP POST to 127.0.0.1; message id only",
+    "userPrompt": "ACC reports a peer message for this session; read that exact message with the ACC inbox tool"
+  },
+  "limitations": [
+    "local participant and message identifiers omitted from the published summary",
+    "local experimental bridge supplied the native endpoint",
+    "the ACC router integration is being added in this adapter"
+  ]
+}

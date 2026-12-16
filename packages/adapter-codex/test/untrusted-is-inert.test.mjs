@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createCodexAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A saved hash is not current readiness: the real client listed partial,
 // commented and stale trust as untrusted/modified, and allows trusted hooks
@@ -13,7 +14,7 @@ async function home(t) {
   const dir = await mkdtemp(path.join(tmpdir(), "acc-inert-"));
   const state = await mkdtemp(path.join(tmpdir(), "acc-inert-state-"));
   t.after(() => Promise.all([dir, state]
-    .map(one => rm(one, { recursive: true, force: true }))));
+    .map(one => removeFixture(one))));
   return { home: dir, stateRoot: state };
 }
 

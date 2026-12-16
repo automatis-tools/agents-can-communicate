@@ -22,7 +22,7 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
-import { withSessionLifecycle } from "./session-lifecycle.mjs";
+import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
   from "./owner-context.mjs";
 
@@ -499,6 +499,7 @@ const HANDLERS = {
   // generation runs for the session until its first real hook pins its own.
   async sessionStart({ event, context, adapter, adapterId, binding, paths,
     readProcessTable, probeClientVersion, platform, deadline, knownClientPid, pins = true,
+    bindingKey = event.sessionId, clientInstance, prior,
     tableRead: started = null, mark = () => {}, clientRestarted = false }) {
     // Where this session's pin lives, resolved once and reused at every write
     // below. Beside `paths.root`, never inside it: see `managerRootFor`.
@@ -507,9 +508,10 @@ const HANDLERS = {
     // A repeated start refreshes the client's version/platform. Remove the old
     // certified facts before any probe, PID lookup, resume, or open can fail;
     // keep only the generation identity needed for a successful resume.
-    if (binding !== null) {
+    // Keep the native binding recoverable until the owner change commits in the store.
+    if (binding !== null && clientInstance === undefined) {
       const facts = await runtimeFacts(import.meta.url);
-      await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: event.sessionId,
+      await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey,
         accSessionId: binding.accSessionId, generation: binding.generation, ...facts });
       // The pid this binding already knew keeps the refreshed pin reapable if
       // the lookup below cannot find the client.
@@ -553,6 +555,7 @@ const HANDLERS = {
     };
     const metadata = {
       pid,
+      ownerToken: clientInstance,
       enforcement: capabilities.guards?.beforeWrite === true ? "guarded" : "advisory",
       lifecycle: capabilities.lifecycle?.sessionEnd === true ? "managed" : "manual",
       heartbeatCadenceMs: CADENCE_MS,
@@ -582,9 +585,9 @@ const HANDLERS = {
       });
       if (resumed !== null) {
         const hookBinding = { accSessionId: resumed.sessionId, generation: resumed.generation,
-          ...clientFacts, clientPid };
+          ...clientFacts, clientPid, clientInstance };
         const facts = await runtimeFacts(import.meta.url);
-        await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: event.sessionId,
+        await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey,
           ...hookBinding, ...facts });
         await writePin({ root: pinRoot, harnessSessionId: event.sessionId, runtimeRoot: facts.runtimeRoot,
           version: facts.version, storeVersion: facts.storeVersion, clientPid });
@@ -598,15 +601,16 @@ const HANDLERS = {
     const opening = { sessionId: context.service.ids.next("session"),
       generation: context.service.ids.next("generation") };
     const openingFacts = await runtimeFacts(import.meta.url);
-    await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: event.sessionId,
-      accSessionId: opening.sessionId, generation: opening.generation, ...openingFacts });
+    await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey,
+      accSessionId: opening.sessionId, generation: opening.generation, clientInstance, prior, ...openingFacts });
     await writePin({ root: pinRoot, harnessSessionId: event.sessionId, runtimeRoot: openingFacts.runtimeRoot,
       version: openingFacts.version, storeVersion: openingFacts.storeVersion, clientPid });
+    const participantId = adapter.participantForSession?.(event)
+      ?? participantFor(adapterId, event.sessionId, context.env);
     const session = await context.service.openSession({
       ...opening,
       workspaceId: context.descriptor.id,
-      participantId: participantFor(adapterId, event.sessionId, context.env),
-      displayName: participantFor(adapterId, event.sessionId, context.env),
+      participantId, displayName: participantId,
       harness: adapterId,
       parentSessionId: null,
       // Declared from what this adapter proved, not from the fact that it is an
@@ -618,9 +622,9 @@ const HANDLERS = {
       descriptor: context.descriptor,
     });
     const hookBinding = { accSessionId: session.sessionId, generation: session.generation,
-      ...clientFacts, clientPid };
+      ...clientFacts, clientPid, clientInstance };
     const openedFacts = await runtimeFacts(import.meta.url);
-    await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: event.sessionId,
+    await storeSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey,
       ...hookBinding, ...openedFacts });
     await writePin({ root: pinRoot, harnessSessionId: event.sessionId, runtimeRoot: openedFacts.runtimeRoot,
       version: openedFacts.version, storeVersion: openedFacts.storeVersion, clientPid });
@@ -1000,6 +1004,38 @@ function migrationNotice(adapter, kind) {
 }
 
 /**
+ * The session an adapter-verified launch last held at this address, as the
+ * binding that should name it. The binding is only an index: when it is lost,
+ * the store still knows the exact generation, its claims and its launch.
+ */
+export async function ownedSession({ store, workspaceId, adapterId, participantId, lifecycle, deadline }) {
+  if (await store.stateRecord(workspaceId, "participant", participantId) === null
+    && await store.ephemeral.get("participant", participantId) === null) return null;
+  // Promotion writes the durable record before it removes the ephemeral one, so
+  // this order sees a session that moves between the two reads.
+  const ephemeral = await store.ephemeral.list("session");
+  const { sessions } = await store.snapshot(workspaceId, { kinds: ["session"] });
+  const isRetired = await retiredNativeOwners(lifecycle);
+  assertHookBudget(deadline);
+  // A launch is retired before its successor opens, so the one not retired is
+  // current whatever the clock says. Time only orders what that leaves equal.
+  let latest = null;
+  let best = null;
+  for (const tier of [sessions, ephemeral]) {
+    for (const item of tier) {
+      if (item.harness !== adapterId || item.participantId !== participantId
+        || item.extensions?.ownerToken === undefined) continue;
+      const rank = [Number(!isRetired(item.extensions.ownerToken)), Number(item.state === "open"),
+        Date.parse(item.startedAt)];
+      const differs = best === null ? 0 : rank.findIndex((value, index) => value !== best[index]);
+      if (best === null || differs !== -1 && rank[differs] > best[differs]) { latest = item; best = rank; }
+    }
+  }
+  return latest === null ? null : { accSessionId: latest.sessionId, generation: latest.generation,
+    clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };
+}
+
+/**
  * Register a client session before its first turn (#167).
  *
  * Exactly what SessionStart writes - binding, session, native binding and its
@@ -1012,30 +1048,145 @@ function migrationNotice(adapter, kind) {
  */
 export async function registerNativeSession({ adapterId, adapters, event: target, clientPid,
   workspaceId, dataHome, env = {}, runtime = defaultRuntime(), budgetMs = DEFAULT_BUDGET_MS,
-  probeClientVersion = defaultProbeClientVersion, platform = `${process.platform}-${process.arch}` }) {
+  probeClientVersion = defaultProbeClientVersion, platform = `${process.platform}-${process.arch}`,
+  mcpLaunch }) {
   const deadline = Date.now() + budgetMs;
   const skipped = reason => ({ registered: false, reason });
   const register = async () => {
     const adapter = adapters?.[adapterId];
     if (adapter === undefined || !Number.isInteger(clientPid) || clientPid <= 0) return skipped("unsupported");
-    const event = normalizedEvent({ kind: "sessionStart", sessionId: target?.sessionId, cwd: target?.cwd });
+    const shared = typeof adapter.authorizeMcpSession === "function";
+    if (mcpLaunch !== undefined && !shared) return skipped("unsupported");
+    const resolvedDataHome = dataHome ?? platformDataHome({ env });
+    const verifyOwner = () => adapter.authorizeMcpSession({
+      launch: mcpLaunch, target, clientPid, dataHome: resolvedDataHome,
+      timeoutMs: Math.max(1, Math.min(1_500, deadline - Date.now())) });
+    const owner = shared ? await verifyOwner() : null;
+    if (shared && (typeof owner?.instance !== "string" || owner.instance === "")) return skipped("unauthorized");
+    assertHookBudget(deadline);
+    const normalized = normalizedEvent({ kind: "sessionStart", sessionId: owner?.event.sessionId ?? target?.sessionId,
+      cwd: owner?.event.cwd ?? target?.cwd });
+    const event = owner ? { ...owner.event, instance: owner.instance, ...normalized } : normalized;
+    const clientInstance = owner?.instance;
+    const participantId = shared ? adapter.participantForSession?.(event) : null;
+    if (shared && (participantId == null || owner.participantId !== participantId)) {
+      return skipped("unauthorized");
+    }
+    const bindingKey = shared ? `native:${adapterId}:${event.sessionId}` : event.sessionId;
     const { ACC_PARTICIPANT: _callerName, ...hostEnv } = env;
-    const context = await openContext({ event, adapterId, dataHome, runtime, env: hostEnv, deadline });
+    // A hook's first event chooses the room its session keeps. A verified launch
+    // names its own workspace, so observe here: a refused launch must not bind
+    // the session to the room it was refused in.
+    const context = await openContext({ event: shared ? { ...event, kind: "observe", sessionId: bindingKey } : event,
+      adapterId, dataHome, runtime, env: hostEnv, deadline });
     if (workspaceId !== undefined && context.descriptor.id !== workspaceId) return skipped("other_workspace");
-    return withSessionLifecycle({ root: context.paths.root, sessionId: event.sessionId,
-      clock: runtime.clock, deadlineAt: deadline }, async () => {
-      // As in runHook: recover a write a previous holder journalled before
-      // interpreting the binding.
+    // A checkout can change the workspace it declares after its launch was authorized.
+    if (owner?.workspaceId !== undefined && owner.workspaceId !== context.descriptor.id) return skipped("unauthorized");
+    const lifecycle = { root: context.paths.root, sessionId: bindingKey };
+    return withSessionLifecycle({ ...lifecycle, clock: runtime.clock, deadlineAt: deadline }, async () => {
+      // Recover interrupted store writes before comparing the native owner.
       const store = await openFilesystemStore({ root: context.paths.root, clock: runtime.clock,
         ids: runtime.ids, workspaceId: context.descriptor.id, deadlineAt: deadline });
       context.service = createCoordinationService({ store, clock: runtime.clock, ids: runtime.ids });
-      if (await loadSessionBinding({ runtimeDir: context.paths.root,
-        harnessSessionId: event.sessionId }) !== null) return skipped("known");
-      const started = await HANDLERS.sessionStart({ event, context, adapter, adapterId, binding: null,
-        paths: context.paths, readProcessTable: async () => new Map(), probeClientVersion,
+      assertHookBudget(deadline);
+      let binding = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
+      if (binding !== null && !shared) return skipped("known");
+      if (binding === null && shared) {
+        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId, lifecycle,
+          deadline });
+        if (binding !== null) {
+          await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,
+            deadlineAt: deadline, ...binding, ...await runtimeFacts(import.meta.url) });
+        }
+      }
+      const locate = () => context.service.locateSession(binding.accSessionId, context.descriptor.id);
+      let located = binding === null ? null : await locate();
+      // A successor stopped between its provisional binding and its session:
+      // nothing replaced the finished session yet, so judge this launch by it.
+      if (located === null && binding?.prior !== undefined) {
+        binding = binding.prior;
+        located = await locate();
+      }
+      let incumbent = false;
+      let supersededInstance;
+      let prior;
+      if (binding !== null) {
+        const record = located?.record;
+        const matches = record?.generation === binding.generation && record.harness === adapterId
+          && record.participantId === participantId;
+        // After an interrupted handoff the binding can still name the prior
+        // launch. The session store agrees with the checks made by tool writes.
+        const previousInstance = (matches ? record.extensions?.ownerToken : undefined) ?? binding.clientInstance;
+        const previousPid = (matches ? record.pid : undefined) ?? binding.clientPid;
+        incumbent = matches && previousPid === clientPid && previousInstance === clientInstance;
+        if (previousInstance !== clientInstance) supersededInstance = previousInstance;
+        if (!matches) binding = null;
+        else if (incumbent && binding.clientInstance === clientInstance && binding.clientPid === clientPid
+          && record.extensions?.ownerToken === clientInstance) {
+          // A short discovery call may have opened presence before its wake
+          // handshake ran out of time. Retry delivery without replacing the
+          // exact generation, and renew an expired lease on later discovery.
+          if (record.state === "open") {
+            const live = await store.ephemeral.get("deliveryBinding", record.sessionId);
+            if (live?.generation !== record.generation || live.retiredAt != null
+              || !(Date.parse(live.leaseUntil) > Date.parse(context.service.clock.now()))) {
+              try {
+                const clientVersion = binding.clientVersion ?? await probeClientVersion(adapter, {
+                  timeoutMs: Math.max(1, Math.min(1_000, deadline - Date.now())),
+                });
+                await bindNative({ adapter, event, hookBinding: binding, clientVersion,
+                  platform, context, paths: context.paths, deadline });
+              } catch { /* Delivery can fail open; never discard an authenticated owner. */ }
+            }
+          }
+          // Do not reopen an explicitly finished session on a tool retry from
+          // this launch. A genuine fresh launch can allocate a new generation.
+          return mcpLaunch === undefined ? skipped("known") : {
+            registered: true, sessionId: record.sessionId, generation: record.generation,
+            participantId, workspaceId: context.descriptor.id, ownerToken: clientInstance,
+          };
+        } else if (record.state !== "open") {
+          if (incumbent) {
+            if (mcpLaunch === undefined) return skipped("known");
+            if ((await verifyOwner())?.instance !== clientInstance) return skipped("unauthorized");
+            const adopted = await context.service.resumeSession({ sessionId: record.sessionId,
+              generation: record.generation, ownerToken: clientInstance, adoptClosedOwner: true });
+            return adopted === null ? skipped("known") : { registered: true,
+              sessionId: adopted.sessionId, generation: adopted.generation, ownerToken: clientInstance,
+              participantId, workspaceId: context.descriptor.id };
+          }
+          prior = binding;
+          binding = null;
+        } else if (!incumbent && previousPid && !clientGone({ clientPid: previousPid })) {
+          const previousOwnerActive = typeof adapter.isMcpSessionOwnerActive === "function"
+            ? await adapter.isMcpSessionOwnerActive({ dataHome: resolvedDataHome,
+              instance: previousInstance, sessionId: event.sessionId, clientPid: previousPid })
+            : previousPid !== clientPid;
+          if (previousOwnerActive) return skipped("owner_still_running");
+          assertHookBudget(deadline);
+        }
+      }
+      // A launch proof read before the lifecycle lock may have been released
+      // while we waited. In particular it must never retake a resumed session.
+      if (shared) {
+        if (!incumbent && await isNativeOwnerRetired({ ...lifecycle, instance: clientInstance })) {
+          return skipped("owner_retired");
+        }
+        if ((await verifyOwner())?.instance !== clientInstance) return skipped("unauthorized");
+        // Persist retirement before replacing the binding. If interrupted,
+        // the still-current launch keeps its finish retry until superseded.
+        if (supersededInstance !== undefined) {
+          assertHookBudget(deadline);
+          await retireNativeOwner({ ...lifecycle, instance: supersededInstance });
+        }
+      }
+      assertHookBudget(deadline);
+      const started = await HANDLERS.sessionStart({ event, context, adapter, adapterId, binding,
+        bindingKey, clientInstance, prior, paths: context.paths, readProcessTable: async () => new Map(), probeClientVersion,
         platform, deadline, knownClientPid: clientPid, pins: false });
       const session = await context.service.locateSession(started.accSessionId);
       return { registered: true, sessionId: started.accSessionId,
+        ...(shared ? { generation: session?.record.generation, ownerToken: clientInstance } : {}),
         participantId: session?.record.participantId ?? null, workspaceId: context.descriptor.id,
         nativeBinding: started.nativeBinding };
     });
@@ -1059,7 +1210,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
  * answer lists what was registered and is otherwise informational.
  */
 export async function registerDiscoveredSessions({ adapters, loadAdapters, workspaceId, dataHome,
-  env = {}, budgetMs = 2_500, runtime, probeClientVersion, platform }) {
+  env = {}, budgetMs = process.platform === "win32" ? 5_000 : 2_500, runtime, probeClientVersion, platform }) {
   const deadline = Date.now() + budgetMs;
   const remaining = () => Math.max(0, deadline - Date.now());
   // An adapter that ignores its timeout must not hold status: its answer is
@@ -1092,7 +1243,9 @@ export async function registerDiscoveredSessions({ adapters, loadAdapters, works
     for (const candidate of Array.isArray(found) ? found : []) {
       if (remaining() === 0) return registered;
       const result = await registerNativeSession({ adapterId: adapter.id, adapters: registry,
-        event: { sessionId: candidate?.sessionId, cwd: candidate?.cwd }, clientPid: candidate?.clientPid,
+        event: { sessionId: candidate?.sessionId, cwd: candidate?.cwd,
+          instance: candidate?.instance, wakeDir: candidate?.wakeDir },
+        clientPid: candidate?.clientPid,
         workspaceId, dataHome, env, budgetMs: remaining(),
         ...(runtime ? { runtime } : {}), ...(probeClientVersion ? { probeClientVersion } : {}),
         ...(platform ? { platform } : {}) });

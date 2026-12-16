@@ -7,13 +7,14 @@ import test from "node:test";
 
 import { EXIT } from "@agents-can-communicate/protocol";
 
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { listDirectoryEntries, listJsonFiles, publishAtomic, readJsonIfPresent }
   from "../src/atomic-json.mjs";
 import { readRegularNoFollow } from "../src/safe-file.mjs";
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-atomic-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const tmpDir = path.join(root, "tmp");
   const stageDir = path.join(root, "stage");
   const records = path.join(root, "records");
@@ -91,7 +92,7 @@ test("concurrent immutable conflicts retain only the published bytes", async t =
 test("publication rejects a symlinked destination directory", async t => {
   const { root, records, options } = await fixture(t);
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   await rm(records, { recursive: true });
   await symlink(outside, records);
 
@@ -105,7 +106,7 @@ test("publication rejects a symlinked destination directory", async t => {
 test("publication rejects a destination outside the managed root", async t => {
   const { root, options } = await fixture(t);
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
 
   await assert.rejects(publishAtomic(path.join(outside, "escaped.json"), bytes("x"), options),
     error => error.code === EXIT.DATA);
@@ -119,7 +120,7 @@ test("publication rejects a destination outside the managed root", async t => {
 test("a refused publication leaves no directory creation running", async t => {
   const { root, options } = await fixture(t);
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
 
   await assert.rejects(publishAtomic(path.join(outside, "escaped.json"), bytes("x"), options),
     error => error.code === EXIT.DATA);

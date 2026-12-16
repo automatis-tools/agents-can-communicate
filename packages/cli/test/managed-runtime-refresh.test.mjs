@@ -14,10 +14,11 @@ import { outgoingStatus, prepareLivePermissions }
 import { prepareRefresh } from "../src/managed-runtime/refresh.mjs";
 import { writeFakeClient } from "../../../tests/helpers/fake-client.mjs";
 import { POSIX_LIVE_TRANSPORT } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("automatic integration refresh retains recorded delivery provenance", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-refresh-decision-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const home = path.join(base, "home");
   const root = path.join(dataHome, "acc", "runtime");
@@ -54,7 +55,7 @@ test("automatic integration refresh retains recorded delivery provenance", async
  */
 test("a background refresh leaves the version it wrote and the one it moved off", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-refresh-cache-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const home = path.join(base, "home");
   const root = path.join(dataHome, "acc", "runtime");
@@ -85,7 +86,7 @@ test("a background refresh leaves the version it wrote and the one it moved off"
 // would leave it alone as "customized".
 test("a background refresh brings an older ACC's Codex grants up to date", { skip: POSIX_LIVE_TRANSPORT }, async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-refresh-grants-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const home = path.join(base, "home");
   const bin = path.join(base, "bin");
@@ -120,7 +121,7 @@ test("a background refresh brings an older ACC's Codex grants up to date", { ski
 
 async function refreshOffCodex(t, deliveryDecision) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-refresh-default-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const home = path.join(base, "home");
   const bin = path.join(base, "bin");
@@ -162,7 +163,7 @@ test("an automatic update keeps a person's own off", { skip: POSIX_LIVE_TRANSPOR
 // new copy, and Codex asked to trust every ACC hook again.
 async function refreshCodexShim(t, configured) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-refresh-link-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const link = path.join(base, "link");
   const home = path.join(base, "home");

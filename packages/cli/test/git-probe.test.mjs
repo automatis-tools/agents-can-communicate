@@ -8,12 +8,13 @@ import { promisify } from "node:util";
 
 import { createGitProbe, hermeticEnv } from "../src/git-probe.mjs";
 import { discoverWorkspace } from "../src/workspace-discovery.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 
 async function gitRepository(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-git-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const main = path.join(root, "main");
   await mkdir(main);
   const run = args => execFileAsync("git", args, { cwd: main, env: hermeticEnv() });
@@ -66,7 +67,7 @@ test("two real worktrees discover one workspace identity", async t => {
 
 test("a directory that is not a repository yields no Git enrichment", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-plain-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
 
   const descriptor = await discoverWorkspace({ cwd: root, env: {},
     gitProbe: createGitProbe() });

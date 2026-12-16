@@ -2,6 +2,7 @@ import { AccError, EXIT, SCHEMA_VERSION, validateRecord }
   from "@agents-can-communicate/protocol";
 
 import { isMaterialised } from "./materialisation.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 /**
  * Does this record still answer "what is this session doing now?".
@@ -25,7 +26,7 @@ export function isCurrentIntent(intent) {
 export function createIntentService(ports, sessions) {
   const { store, clock, ids } = ports;
 
-  async function requireOwner(sessionId, workspaceId, generation, tx) {
+  async function requireOwner({ sessionId, workspaceId, generation, ownerToken }, tx) {
     const current = tx === undefined
       ? (await sessions.locateSession(sessionId, workspaceId))?.record
       : tx.get("session", sessionId);
@@ -39,11 +40,12 @@ export function createIntentService(ports, sessions) {
     if (current.state !== "open") {
       throw new AccError(EXIT.CONFLICT, "a closed session cannot publish intent", { sessionId });
     }
+    assertOwnerToken(current, ownerToken);
     return current;
   }
 
   async function setIntent(input) {
-    const owner = await requireOwner(input.sessionId, input.workspaceId, input.generation);
+    const owner = await requireOwner(input);
     const workspaceId = owner.workspaceId;
     const now = clock.now();
     const intent = validateRecord("intent", {
@@ -62,13 +64,13 @@ export function createIntentService(ports, sessions) {
         // Promotion may have won since the branch above. Never publish a new
         // ephemeral copy that durable readers cannot see or cleanup could erase.
         if (await isMaterialised(store, workspaceId)) return null;
-        await requireOwner(input.sessionId, workspaceId, input.generation);
+        await requireOwner(input);
         return intent;
       });
       if (written !== null) return written;
     }
     await store.transaction(async tx => {
-      await requireOwner(input.sessionId, workspaceId, input.generation, tx);
+      await requireOwner(input, tx);
       tx.put("intent", input.sessionId, intent, tx.generationOf("intent", input.sessionId));
       tx.append({ schemaVersion: SCHEMA_VERSION, eventId: ids.next("event"), workspaceId,
         actorSessionId: input.sessionId, type: "intent.published", occurredAt: now,
@@ -78,25 +80,25 @@ export function createIntentService(ports, sessions) {
   }
 
   async function clearIntent(input) {
-    const owner = await requireOwner(input.sessionId, input.workspaceId, input.generation);
+    const owner = await requireOwner(input);
     const workspaceId = owner.workspaceId;
     if (!await isMaterialised(store, workspaceId)) {
       let cleared = false;
       await store.ephemeral.delete("intent", input.sessionId, async () => {
         if (await isMaterialised(store, workspaceId)) return false;
-        await requireOwner(input.sessionId, workspaceId, input.generation);
+        await requireOwner(input);
         cleared = true;
         return true;
       });
       if (cleared) return;
       // A missing intent bypasses the delete guard. A close may have removed
       // it, or promotion may have moved it to durable storage while we waited.
-      await requireOwner(input.sessionId, workspaceId, input.generation);
+      await requireOwner(input);
       if (!await isMaterialised(store, workspaceId)) return;
     }
     const now = clock.now();
     await store.transaction(async tx => {
-      await requireOwner(input.sessionId, workspaceId, input.generation, tx);
+      await requireOwner(input, tx);
       const current = tx.get("intent", input.sessionId);
       if (current === null) return;
       tx.put("intent", input.sessionId, { ...current, state: "done", updatedAt: now },

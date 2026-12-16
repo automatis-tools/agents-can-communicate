@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import progress, { progressTracker } from "../../scripts/test-progress-reporter.mjs";
 import { nodeTestArguments, PROGRESS_REPORTER } from "../../scripts/test-runner-plan.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 // A child run inside this test's own runner would report to it instead.
@@ -62,7 +63,7 @@ test("ACC_TEST_PROGRESS adds the reporter only beside the timing reporter", () =
 // and no done line, which is what names it at a deadline.
 test("the real test runner reports start and end lines for each file", async t => {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-progress-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   for (const name of ["one", "two"]) {
     await writeFile(path.join(dir, `${name}.test.mjs`), "import test from 'node:test';\ntest('ok', () => {});\n");
   }

@@ -14,6 +14,7 @@ import { activateAntigravityRelay } from "../../bin/entrypoints/antigravity-rela
 import { createFakeIds } from "../helpers/memory-store.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 
@@ -46,7 +47,7 @@ async function place(t) {
     api: { sendMessage: async text => { pushed.push(text); return { ok: true, reasonCode: null }; },
       conversationMetadata: async () => ({ ok: true, reasonCode: null }) } });
   await relay.listen();
-  t.after(async () => { await relay.close("test_end"); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await relay.close("test_end"); await removeFixture(root); });
   const adapter = createAntigravityAdapter();
   const activation = await activateAntigravityRelay({ session: { sessionId: receiver.sessionId,
     generation: receiver.generation, clientPid: process.pid, harnessSessionId: CONVERSATION },

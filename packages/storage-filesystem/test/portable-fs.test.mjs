@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { openNoFollow, removeTree, renameEntry, renameReplacing, syncEntry }
   from "../src/portable-fs.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Each Windows rule below was measured on a windows-latest runner (see
 // docs/design/2026-09-30-native-windows-support.md). The fakes replay those
@@ -27,7 +28,7 @@ const later = () => Date.now() + 60_000;
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-portable-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 

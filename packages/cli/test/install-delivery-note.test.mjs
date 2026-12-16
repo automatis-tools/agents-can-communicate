@@ -7,12 +7,13 @@ import test from "node:test";
 import { runInstallCommand } from "../src/install-command.mjs";
 import { writeFakeClient } from "../../../tests/helpers/fake-client.mjs";
 import { POSIX_LIVE_TRANSPORT } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const ANNOUNCED = /turned live delivery on for Kimi/;
 
 async function machine(t) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-delivery-note-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const home = path.join(base, "home");
   const bin = path.join(base, "bin");
   await mkdir(bin, { recursive: true });

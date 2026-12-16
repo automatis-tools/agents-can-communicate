@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { installClaudePlugin } from "../src/install.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const ready = { health: "ready", reception: "automatic", reasonCode: null, label: "ACC ●",
   detail: "This chat can receive addressed requests without another user prompt." };
@@ -18,7 +19,7 @@ const unstarted = { reject: "start" };
  * the next outcome: a report object, `timedOut` or `unstarted`. */
 async function indicator(t, outcomes) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-indicator-refresh-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   await installClaudePlugin({ configDir: root, clientVersion: "2.1.295", indicator: "on" });
   const file = path.join(root, "plugins", "marketplaces", "acc-local", "agents-can-communicate", "hooks", "indicator.mjs");
   const module = await import(pathToFileURL(file).href);

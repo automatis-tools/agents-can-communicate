@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { resolveClient } from "../src/client-pid.mjs";
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // The binary on PATH is not always the program a session runs in. Claude.app
 // runs its own claude build; Antigravity 2.0 runs a language server and no agy
@@ -51,8 +52,7 @@ const adapter = (overrides = {}) => ({
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-running-client-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-running-client-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root), removeFixture(dataHome)]));
   return { root, dataHome };
 }
 
@@ -144,7 +144,7 @@ test("a reading that fails or answers nonsense leaves the PATH probe's version",
 test("a client started by full path answers for itself", { skip: process.platform === "win32" },
   async t => {
     const bin = await realpath(await mkdtemp(path.join(tmpdir(), "acc-own-exe-")));
-    t.after(() => rm(bin, { recursive: true, force: true }));
+    t.after(() => removeFixture(bin));
     const executable = path.join(bin, "fixture");
     await writeFile(executable, "#!/bin/sh\necho 'fixture-cli 0.159.2'\n");
     await chmod(executable, 0o755);

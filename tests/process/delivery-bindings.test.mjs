@@ -16,6 +16,7 @@ import { recordAndOffer } from "../../packages/cli/src/main.mjs";
 import { fakePath, platformEnv, writeFakeClient } from "../helpers/fake-client.mjs";
 import { createFakeIds } from "../helpers/memory-store.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -39,7 +40,7 @@ appendFileSync(${JSON.stringify(argvLog)},
 console.log("codex-cli 0.153.4");
 ` });
   t.after(() => Promise.all([home, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+    .map(directory => removeFixture(directory))));
   // The ACC process needs only this disposable fake client plus system shell
   // tools. Do not inherit operator ACC, Codex, or Node environment state.
   // Windows resolves configuration and cache from LOCALAPPDATA, as POSIX does

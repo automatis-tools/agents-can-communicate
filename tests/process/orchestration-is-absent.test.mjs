@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,10 +10,11 @@ import test, { after } from "node:test";
 
 import { createFakeClock, createFakeIds, createMemoryStore } from "../helpers/memory-store.mjs";
 import { preparePackedArchive } from "../helpers/packed-template.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const temporary = await mkdtemp(path.join(os.tmpdir(), "acc-packed-surface-"));
-after(() => rm(temporary, { recursive: true, force: true }));
+after(() => removeFixture(temporary));
 
 async function packedTextFiles(root) {
   const found = [];

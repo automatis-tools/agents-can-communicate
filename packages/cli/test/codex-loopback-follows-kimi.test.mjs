@@ -12,6 +12,7 @@ import { clientContext, runInstallCommand } from "../src/install-command.mjs";
 import { prepareRefresh } from "../src/managed-runtime/refresh.mjs";
 import { writeFakeClient } from "../../../tests/helpers/fake-client.mjs";
 import { POSIX_LIVE_TRANSPORT } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Review of #400. A Codex domain rule cannot name a port, so 127.0.0.1 in the
 // sandboxed sender's profile opens every local service. Kimi Web is the only
@@ -32,7 +33,7 @@ test("the loopback declaration follows Kimi's recorded live policy", () => {
 
 async function machine(t, { kimi = true } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-kimi-loopback-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const home = path.join(base, "home");
   const dataHome = path.join(base, "data");
   const bin = path.join(base, "bin");

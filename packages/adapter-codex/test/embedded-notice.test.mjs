@@ -7,12 +7,13 @@ import test from "node:test";
 import { createCodexAdapter } from "../src/adapter.mjs";
 import { injectOutcome } from "../src/hooks.mjs";
 import { nativeActivationHint } from "../src/native-delivery.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const embedded = Object.freeze({ state: "degraded", reasonCode: "client_session_embedded", modes: [] });
 
 async function runtime(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cx-notice-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

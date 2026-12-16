@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const adapter = {
   id: "test_harness",
@@ -18,8 +19,8 @@ const adapter = {
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-compaction-ws-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-compaction-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   return { root, dataHome };
 }
 

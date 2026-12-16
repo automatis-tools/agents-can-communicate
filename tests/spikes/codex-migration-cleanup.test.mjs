@@ -9,10 +9,11 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { ownMigrationCleanup } from "../../scripts/e2e/codex-migration-cleanup.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 const run = promisify(execFile);
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-legacy-migration-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 
@@ -58,7 +59,7 @@ test("migration cleanup refuses a replacement root and preserves its bytes", asy
   const root = await fixture(t);
   const cleanup = await ownMigrationCleanup(root, []);
   const retained = `${root}-retained`;
-  t.after(() => rm(retained, { recursive: true, force: true }));
+  t.after(() => removeFixture(retained));
   await rename(root, retained);
   await mkdir(root);
   await writeFile(path.join(root, "unowned"), "preserve");
@@ -73,7 +74,7 @@ test("migration cleanup refuses a replacement root and preserves its bytes", asy
 test("migration cleanup distinguishes file IDs that round to the same Number", async t => {
   const root = await fixture(t);
   const retained = `${root}-retained`;
-  t.after(() => rm(retained, { recursive: true, force: true }));
+  t.after(() => removeFixture(retained));
   const original = fs.lstat;
   let replaced = false;
   // Model the Windows 64-bit file-ID boundary while keeping directories,

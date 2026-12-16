@@ -9,6 +9,7 @@ import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem"
 import { EXIT, SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 
 import { createFakeClock, createFakeIds, createMemoryStore } from "../helpers/memory-store.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..", "..");
 
@@ -128,7 +129,7 @@ test("declaring nothing still reads everything", async () => {
 test("the two stores enforce the same contract", async t => {
   const clock = createFakeClock("2026-08-23T00:00:00.000Z");
   const root = await mkdtemp(path.join(tmpdir(), "acc-scoped-contract-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const options = { clock, ids: createFakeIds(), workspaceId: "workspace_a" };
   const stores = [createMemoryStore(options), await openFilesystemStore({ root, ...options })];
   const record = { schemaVersion: SCHEMA_VERSION, workspaceId: "workspace_a",

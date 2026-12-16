@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { resolveOwner } from "../src/session-owner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function setup(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-owner-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const participants = [
     { sessionId: "session_peer", participantId: "peer", harness: "claude_code",
       checkoutRoot: "/same-checkout", presence: "online" },

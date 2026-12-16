@@ -7,10 +7,11 @@ import test from "node:test";
 import { effectiveCapabilities } from "@agents-can-communicate/adapter-sdk";
 
 import { createCodexAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("doctor explains per-session native eligibility and durable fallback", async t => {
   const home = await mkdtemp(path.join(tmpdir(), "acc-codex-fallback-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
 
   const report = await createCodexAdapter().doctor({ home });
   const diagnostics = report.diagnostics.join(" ");

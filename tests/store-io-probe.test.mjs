@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { createStoreIoProbe, measureTransactionIO } from "./helpers/store-io-probe.mjs";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const nativeReadFile = fs.readFile, nativeOpen = fs.open;
 const methods = ["readFile", "read", "readv", "writeFile", "write", "sync", "datasync"];
@@ -15,7 +16,7 @@ async function fixture(t) {
   t.after(async () => {
     for (const probe of probes) probe.stop();
     for (const handle of handles) await handle.close();
-    await fs.rm(parent, { recursive: true, force: true });
+    await removeFixture(parent);
   });
   const root = path.join(parent, "store"), message = path.join(root, "state/message/one.json");
   const receipt = path.join(root, "state/receipt/one.json"), page = path.join(root, "indexes/v2/pages/one.json");

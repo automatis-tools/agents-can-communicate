@@ -6,10 +6,11 @@ import test from "node:test";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-service-install-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const calls = [], file = path.join(home, "owned"), context = { home };
   const dataHome = path.join(home, "data");
   const adapter = { id: "service_fixture", displayName: "Service Fixture", capabilities: {},

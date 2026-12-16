@@ -8,12 +8,13 @@ import { EXIT } from "@agents-can-communicate/protocol";
 
 import { fingerprint, loadOwnership, recordInstall, removeOwned, verifyOwned }
   from "../src/ownership.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function place(t) {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-own-")));
   const target = await realpath(await mkdtemp(path.join(tmpdir(), "acc-own-target-")));
-  t.after(() => Promise.all([rm(dataHome, { recursive: true, force: true }),
-    rm(target, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(dataHome),
+    removeFixture(target)]));
   return { dataHome, target };
 }
 

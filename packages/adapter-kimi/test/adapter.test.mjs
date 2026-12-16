@@ -15,6 +15,7 @@ import { allowResponse, denyResponse, injectResponse, normalizeKimiHook }
   from "../src/hooks.mjs";
 import { BEGIN, END, renderBlock, stripBlock } from "../src/install.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A config the user owns: comments, formatting, their own hook, and a table at
 // the very end - the position where an appended block is most likely to be
@@ -33,7 +34,7 @@ type = "kimi"
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-kimi-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await writeFile(path.join(home, "config.toml"), EXISTING);
   // A real runner file, because install refuses to wire one that is not there.
   const runner = path.join(home, "acc-hook.mjs");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { raiseEventFloor } from "../src/event-floor.mjs";
 import { readOpenJournals } from "../src/journal.mjs";
 import { ZERO_CURSOR, openFilesystemStore } from "../src/store.mjs";
+import { removeFixture, waitForWorkers } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 
 // A wait for the next message starts from the newest event (#147). Reading the
@@ -21,7 +22,8 @@ const NOW = "2026-11-25T01:00:00.000Z";
 
 async function open(t, failAt) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cursor-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  waitForWorkers(t);
+  t.after(() => removeFixture(root));
   const options = { clock: createFakeClock(NOW), ids: createFakeIds(), workspaceId: WORKSPACE };
   return { root, options, store: await openFilesystemStore({ root, ...options, failAt }) };
 }

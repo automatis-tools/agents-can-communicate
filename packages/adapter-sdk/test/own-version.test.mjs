@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { keepVersions } from "../src/own-version.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * What survives in a client's versioned plugin cache, and why more than one may.
@@ -20,7 +21,7 @@ const io = { readdir, rm };
 
 async function cacheWith(t, names) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-keep-versions-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   for (const name of names) await mkdir(path.join(root, name), { recursive: true });
   return root;
 }

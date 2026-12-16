@@ -7,6 +7,7 @@ import test from "node:test";
 import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // What one hook reads, counted on the real store. A turn used to read every
 // message and receipt the workspace held three times - twice for its context and
@@ -35,8 +36,8 @@ const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
 test("a turn reads each message and receipt once, and its heartbeat one session", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hook-reads-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hook-reads-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const invoke = (kind, sessionId, options = {}) => runHook({ adapterId: "test",
     payload: event(kind, root, sessionId), adapters: { test: adapter }, dataHome,
     readProcessTable: async () => new Map(), probeClientVersion: async () => "1.0.0",

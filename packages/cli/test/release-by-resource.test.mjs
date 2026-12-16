@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -25,8 +26,8 @@ const binary = path.join(repoRoot, "bin", "acc.mjs");
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-release-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-release-home-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
 
   const json = async argv => {
     const argument = [...argv, "--json"];

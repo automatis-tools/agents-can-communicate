@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { createCoordinationService } from "../src/service.mjs";
 import { receiptId, recordMessageInTransaction } from "../src/conversations.mjs";
 import { createFakeClock, createFakeIds, createMemoryStore }
   from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const workspaceId = "workspace_indexed_conversations";
 const owner = session => ({ sessionId: session.sessionId, generation: session.generation });
@@ -16,7 +17,7 @@ async function fixture(t, backend) {
   const clock = createFakeClock("2026-09-01T18:00:00.000Z"), ids = { ...createFakeIds() };
   const root = backend === "filesystem"
     ? await realpath(await mkdtemp(path.join(tmpdir(), "acc-indexed-core-"))) : null;
-  if (root) t.after(() => rm(root, { recursive: true, force: true }));
+  if (root) t.after(() => removeFixture(root));
   const raw = backend === "filesystem" ? await openFilesystemStore({ root, clock, ids, workspaceId })
     : createMemoryStore({ clock, ids, workspaceId });
   const store = { ...raw, transaction(callback, options) {

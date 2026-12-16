@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { clientContext } from "@agents-can-communicate/cli";
 import { createClaudeCodeAdapter } from "@agents-can-communicate/adapter-claude-code";
 import { createCodexAdapter } from "@agents-can-communicate/adapter-codex";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -33,7 +34,7 @@ async function home(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-plugin-version-")));
   const state = await realpath(await mkdtemp(path.join(tmpdir(), "acc-plugin-state-")));
   t.after(() => Promise.all([dir, state]
-    .map(one => rm(one, { recursive: true, force: true }))));
+    .map(one => removeFixture(one))));
   return clientContext(dir, state);
 }
 

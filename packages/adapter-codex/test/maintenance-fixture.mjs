@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createCodexMaintenance } from "../src/maintenance.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 export async function maintenanceFixture(t, { binLayout = false } = {}) {
   const root = await realpath(await mkdtemp(path.join(
@@ -85,7 +86,7 @@ export async function maintenanceFixture(t, { binLayout = false } = {}) {
     if (socket) { await new Promise(resolve => socket.close(resolve)); socket = null; }
     state.running = false; await rm(layoutPid(), { force: true });
   }
-  t.after(async () => { await stop(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await stop(); await removeFixture(root); });
   await start();
   const context = { home, env: { HOME: home, CODEX_HOME: codexHome, PATH: bin }, platform: "darwin-arm64" };
   const commands = [], requests = [];

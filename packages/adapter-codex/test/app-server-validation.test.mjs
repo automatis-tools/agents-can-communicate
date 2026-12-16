@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { locateCodexThread, probeCodexQueue } from "../src/app-server-client.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const THREAD = "01a063ed-a384-7fe2-b443-7fedf1593f6b";
 const peerFor = responses => ({
@@ -42,7 +43,7 @@ test("thread discovery rejects malformed, cycling, and unbounded pages", async (
 
 test("thread cwd comparison accepts a real alias and rejects another directory", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cwd-proof-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const alias = `${root}-alias`;
   await symlink(root, alias, "dir");
   t.after(() => rm(alias, { force: true }));

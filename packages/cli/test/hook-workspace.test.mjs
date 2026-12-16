@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { resolveHookWorkspace, resolveSavedHookWorkspace } from "../src/hook-workspace.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("a bound Git room remains available when Git later cannot be probed", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-room-git-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const repo = path.join(root, "repo");
   const sub = path.join(repo, "src");
   const commonDir = path.join(repo, ".git");
@@ -30,7 +31,7 @@ test("a bound Git room remains available when Git later cannot be probed", async
 
 test("Git becoming available does not move a room initially opened without Git", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-room-git-return-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const repo = path.join(root, "repo");
   const sub = path.join(repo, "src");
   const commonDir = path.join(repo, ".git");
@@ -50,7 +51,7 @@ test("Git becoming available does not move a room initially opened without Git",
 
 test("saved room selectors reject path escape, missing records, symlinks and a changed identity", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-room-selector-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const cwd = path.join(root, "project");
   await mkdir(cwd);
   const options = { cwd, dataHome: path.join(root, "data"), env: {}, gitProbe: async () => null,
@@ -83,7 +84,7 @@ test("saved room selectors reject path escape, missing records, symlinks and a c
 // linked worktree lost its repository-relative claims.
 test("a linked worktree is recognised however Git spelled the common directory", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-room-spelling-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const repo = path.join(root, "repo");
   const linked = path.join(root, "linked");
   const sub = path.join(repo, "src");

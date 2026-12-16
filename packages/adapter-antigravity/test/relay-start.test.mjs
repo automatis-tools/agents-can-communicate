@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import test from "node:test";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { REFUSALS, cleanEnv, findConversation, spawnRelay, startRelay } from "../src/relay-start.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 const ENV = { PATH: "/usr/bin", HOME: "/Users/someone", ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:1",
@@ -73,7 +74,7 @@ test("cleanEnv removes exactly the endpoint", () => {
 
 test("the conversation is found by its id, in whichever workspace opened it", async t => {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-find-")));
-  t.after(() => rm(dataHome, { recursive: true, force: true }));
+  t.after(() => removeFixture(dataHome));
   const workspace = id => path.join(dataHome, "acc", "workspaces", id);
   await storeSessionBinding({ runtimeDir: workspace("w_other"), harnessSessionId: "another-conversation",
     accSessionId: "session_0", generation: "g0", clientPid: 4242 });

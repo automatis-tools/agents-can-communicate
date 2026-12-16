@@ -7,6 +7,7 @@ import test from "node:test";
 import { discoverWorkspace, platformPaths, runtimePaths }
   from "@agents-can-communicate/cli";
 import { EXIT, validateProjectConfig } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 /**
  * The managed root is the boundary.
@@ -18,7 +19,7 @@ import { EXIT, validateProjectConfig } from "@agents-can-communicate/protocol";
  */
 async function place(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sec-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

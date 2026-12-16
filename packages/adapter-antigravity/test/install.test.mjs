@@ -13,6 +13,7 @@ import { ACC_NAMESPACE, ACC_REGISTERED_EVENTS, HOOK_LOCATIONS, detectAntigravity
   registeredEvents, uninstallAntigravity, workspaceHooksPath } from "../src/install.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
 import { POSIX_SH, SHELL_HOSTILE, shWords } from "../../../tests/helpers/posix-sh.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const captured = async name => JSON.parse(await readFile(
   new URL(`../fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -26,7 +27,7 @@ const GEMINI_SETTINGS = { theme: "dark", hooks: {
 
 async function fixture(t, { location } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const workspace = path.join(home, "project");
   await mkdir(path.join(home, ".gemini", "extensions", "agents-can-communicate"),
     { recursive: true });

@@ -7,6 +7,7 @@ import test from "node:test";
 import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { completeHookOutput, writeOutput } from "../../bin/acc-hook.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // Kept cohesive above 300 lines because every case shares one durable
 // two-session hook fixture and jointly proves the stdout/deadline/receipt
@@ -43,8 +44,8 @@ async function fixture(t, { clientVersion = "1.0.0", selectedAdapter = adapter,
   setup = SETUP } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-offer-write-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-offer-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const invoke = (kind, sessionId, options = {}) => runHook({ includeSessions: true, adapterId: "test",
     payload: event(kind, root, sessionId), adapters: { test: selectedAdapter }, dataHome,
     readProcessTable: noProcessTable, probeClientVersion: async () => clientVersion,

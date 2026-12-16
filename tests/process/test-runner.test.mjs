@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { COMMAND_LINE_LIMIT, FILE_WATCHDOG_PRELOAD, SKIP_FSYNC_PRELOAD, TEST_FILE_CONCURRENCY, commandLineLength, fileConcurrency,
   nodeTestArguments, skipsFsync, testBatches, testEnvironment } from "../../scripts/test-runner-plan.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -161,7 +162,7 @@ test("the suite's processes cannot write the runner's own diagnostics", () => {
 
 test("with the preload, no flush reaches the disk and the bytes are still written", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-skip-fsync-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const file = path.join(root, "written.txt");
   // A flush that made its system call would fail on a closed handle and on a
   // descriptor that does not exist (EBADF); a skipped one cannot.

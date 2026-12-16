@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { renderCommandShim } from "../helpers/legacy-shell-bootstrap.mjs";
 import { NO_LEGACY_ON_WINDOWS } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // A `claude` shim that ACC 0.7.x wrote stays on a user's PATH until the next
 // `acc install` or `acc update` retires it. Until then it must launch the plain
@@ -38,7 +39,7 @@ async function fakeBootstrapIn(root) {
 
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-shim-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const { vendor, out } = await vendorIn(root);
   const bootstrap = await fakeBootstrapIn(root);
   return { root, vendor, out, bootstrap };

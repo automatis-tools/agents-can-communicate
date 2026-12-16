@@ -4,6 +4,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { acceptKey, decodeFrames, encodeFrame } from "../../packages/adapter-codex/src/ws-json-rpc.mjs";
+import { removeFixture } from "./fixture-cleanup.mjs";
 
 export const THREAD = "01a063ed-a384-7fe2-b443-7fedf1593f6b";
 
@@ -65,6 +66,6 @@ export async function controlledCodexDaemon(t, { cwd }) {
   assert.ok(Buffer.byteLength(socketPath) < 104,
     `socket path is too long for this platform: ${socketPath}`);
   const daemon = await startCodexDaemonServer({ socketPath, cwd });
-  t.after(async () => { await daemon.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { await daemon.close(); await removeFixture(home); });
   return { env: { CODEX_HOME: home }, state: daemon.state, home };
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,10 +7,11 @@ import test from "node:test";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership, recordInstall, removeEmptyOwnedDirectories }
   from "../src/ownership.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, { preexistingParent = false } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-parent-own-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const home = path.join(root, "home");
   const dataHome = path.join(root, "data");
   const parent = path.join(home, ".fixture");

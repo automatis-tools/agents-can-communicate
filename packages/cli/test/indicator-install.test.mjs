@@ -12,12 +12,13 @@ import { installAntigravity, uninstallAntigravity, ACC_REGISTERED_EVENTS }
 import { fakeAgy } from "../../adapter-antigravity/test/fake-agy.mjs";
 import { configureIndicator } from "../../adapter-antigravity/src/indicator-install.mjs";
 import { planInstallation } from "../../installer/src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 const json = async file => JSON.parse(await readFile(file, "utf8"));
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-indicator-install-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   return { home, dataHome: path.join(home, "data"), configDir: path.join(home, ".claude"),
     indicator: "on", clientVersion: "2.1.295", runAgy: fakeAgy().run,
     probeHooks: async () => ({ hooks: [{ name: "acc", enabled: true,

@@ -8,12 +8,13 @@ import { createCoordinationService } from "../../packages/core/src/service.mjs";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const workspaceId = "workspace_read_cost";
 const owner = session => ({ sessionId: session.sessionId, generation: session.generation });
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-read-cost-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock("2026-09-01T21:00:00.000Z"), ids = createFakeIds();
   const store = await openFilesystemStore({ root, workspaceId, clock, ids });
   const service = createCoordinationService({ store, clock, ids });

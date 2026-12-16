@@ -6,6 +6,7 @@ import test from "node:test";
 import { Worker } from "node:worker_threads";
 
 import { waitForWorkers } from "./helpers/fixture-cleanup.mjs";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 // Worker construction precedes process's asynchronous `worker` event. A
 // cleanup called immediately after an optional writer starts must still wait.
@@ -21,7 +22,7 @@ test("worker cleanup drains a writer whose registration event is still queued", 
     setTimeout(() => writeFileSync(workerData, "writer finished"), 25);
   `, { eval: true, workerData: file });
   worker.unref();
-  t.after(async () => { await worker.terminate(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await worker.terminate(); await removeFixture(root); });
 
   await cleanup();
   assert.equal(await readFile(file, "utf8").catch(() => null), "writer finished",
@@ -44,7 +45,7 @@ test("worker cleanup also drains a writer started during cleanup", async t => {
   workers.push(first);
   t.after(async () => {
     await Promise.all(workers.map(worker => worker.terminate()));
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await new Promise(resolve => first.once("online", resolve));
   first.once("message", () => {

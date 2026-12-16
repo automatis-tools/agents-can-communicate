@@ -9,12 +9,13 @@ import { ACC_PLUGIN_NAME, ACC_SKILL_ID, detectAntigravity, doctorAntigravity,
   vendorManifestPath } from "../src/install.mjs";
 import { fakeAgy } from "./fake-agy.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exists = async target => stat(target).then(() => true, () => false);
 
 async function machine(t, agyOptions) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-skill-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await mkdir(path.join(home, ".gemini", "config"), { recursive: true });
   const agy = fakeAgy(agyOptions);
   const context = { home, dataHome: path.join(home, "acc-data"),
@@ -54,7 +55,7 @@ test("the skill names the wrapper bare when its path is one shell word",
   // (issue #214). A path that needs quotes to stay one word keeps them.
   for (const [prefix, bare] of [["acc-agy-skill-", true], ["acc agy skill ", false]]) {
     const home = await realpath(await mkdtemp(path.join(tmpdir(), prefix)));
-    t.after(() => rm(home, { recursive: true, force: true }));
+    t.after(() => removeFixture(home));
     await mkdir(path.join(home, ".gemini", "config"), { recursive: true });
     const wrapper = path.join(home, ".gemini", "config", "acc", "acc-cli.sh");
 

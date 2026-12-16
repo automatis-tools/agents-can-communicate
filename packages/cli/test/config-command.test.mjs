@@ -8,10 +8,11 @@ import { CONFIG_FILENAME, EXIT } from "@agents-can-communicate/protocol";
 
 import { parseArgs } from "../src/args.mjs";
 import { runConfigCommand } from "../src/config-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function workspace(t) {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-config-")));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
+  t.after(() => removeFixture(cwd));
   const configPath = path.join(cwd, CONFIG_FILENAME);
   const read = () => readFile(configPath, "utf8");
   return { cwd, configPath, read };

@@ -8,6 +8,7 @@ import { createCoordinationService } from "@agents-can-communicate/core";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A client whose end-of-turn hook can hold the turn open, and carries text to
 // the model when it does - Antigravity CLI's Stop, answered with
@@ -40,8 +41,8 @@ const adapter = ({ continues = true } = {}) => ({
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-turnend-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-turnend-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   return { root, dataHome };
 }
 

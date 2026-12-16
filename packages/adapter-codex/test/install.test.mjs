@@ -14,6 +14,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { createCodexAdapter } from "../src/adapter.mjs";
 import { CODEX_HOOK_EVENTS, injectOutcome, normalizeCodexHook } from "../src/hooks.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 
@@ -40,7 +41,7 @@ const named = (marketplace, name) =>
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const marketplace = path.join(home, ".agents", "plugins", "marketplace.json");
   await mkdir(path.dirname(marketplace), { recursive: true });
   await writeFile(marketplace, `${JSON.stringify(EXISTING, null, 2)}\n`);
@@ -488,7 +489,7 @@ test("the installed hook command preserves literal metacharacters and exports it
     && "runs the POSIX form through sh; the next test holds Windows' answer for such a path" },
   async t => {
     const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-command-")));
-    t.after(() => rm(base, { recursive: true, force: true }));
+    t.after(() => removeFixture(base));
     const home = path.join(base, "space ' $() `printf tick`");
     const dataHome = path.join(base, "data space ' $() `literal`");
     const node = path.join(base, "node");
@@ -522,7 +523,7 @@ test("the installed hook command preserves literal metacharacters and exports it
 // hook that would run somewhere else.
 test("on Windows a home PowerShell would expand is refused, by name", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-command-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const home = path.join(base, "space $() `printf tick`");
   await mkdir(home, { recursive: true });
   const runner = path.join(base, "acc-hook.mjs");
@@ -631,7 +632,7 @@ test("a marketplace ACC creates itself is still its own", async t => {
   // Nothing here before ACC: it writes the manifest, names it, and the id and
   // the cache follow that name.
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-fresh-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const context = { home, codexHome: path.join(home, ".codex") };
 
   await createCodexAdapter().install(context);

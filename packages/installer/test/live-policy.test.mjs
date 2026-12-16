@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,10 +7,11 @@ import test from "node:test";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership, recordInstall } from "../src/ownership.mjs";
 import { livePolicyOf, readInstalledLivePolicy, readInstalledLivePolicyState } from "../src/live-policy.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function dataHome(t, name = "acc-live-policy-") {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), name)));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 

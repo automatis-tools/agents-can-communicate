@@ -14,6 +14,7 @@ import { channelSocketDirectory, tomlString } from "@agents-can-communicate/adap
 import { askConfirmation } from "../src/confirm.mjs";
 import { clientConfigHome, clientContext, decideDelivery, runInstallCommand } from "../src/install-command.mjs";
 import { writeFakeClient } from "../../../tests/helpers/fake-client.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Kept cohesive above 300 lines because each case drives the same installer
 // command boundary and machine-home fixture; splitting would duplicate consent,
@@ -115,7 +116,7 @@ test("uninstall is planned from the record, not only from the machine", async t 
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cmd-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cmd-data-")));
   t.after(() => Promise.all([home, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   // What a Gemini install leaves behind, recorded the way the installer records
   // it. The fingerprints matter: an artifact whose hash does not match is held
@@ -186,7 +187,7 @@ test("a removal can be previewed, the same way an install can", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-dry-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-dry-data-")));
   t.after(() => Promise.all([home, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   const extension = path.join(home, ".gemini", "extensions", "agents-can-communicate");
   await mkdir(extension, { recursive: true });
@@ -277,7 +278,7 @@ test("the install tells an adapter where ACC keeps its state", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-state-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-state-data-")));
   t.after(() => Promise.all([home, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   // A client of this test's own, so it asks the same question everywhere. On the
   // real PATH, because detection spawns the client's binary and a spawn

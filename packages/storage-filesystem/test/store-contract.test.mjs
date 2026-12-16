@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import { runStoreContract } from "../../../tests/helpers/store-contract.mjs";
 import { createFakeClock, createFakeIds, createMemoryStore }
   from "../../../tests/helpers/memory-store.mjs";
 import { openFilesystemStore } from "../src/store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const NOW = "2026-08-16T01:00:00.000Z";
 const roots = [];
@@ -17,7 +18,7 @@ const delay = milliseconds => new Promise(resolve => { setTimeout(resolve, milli
 // The runner owns the lifecycle of each store, so roots are collected and
 // removed once rather than wrapped per test.
 after(async () => {
-  await Promise.all(roots.map(root => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.map(root => removeFixture(root)));
 });
 
 async function filesystemStore() {

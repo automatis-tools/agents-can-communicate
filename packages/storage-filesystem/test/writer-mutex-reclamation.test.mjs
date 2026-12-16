@@ -11,6 +11,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 
 import { storePaths } from "../src/index.mjs";
 import { withWriterMutex } from "../src/writer-mutex.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const WORKER_FLAG = "--writer-reclaim-worker";
 const DEAD_PID = 2_147_483_647;
@@ -94,7 +95,7 @@ if (!workerMode) test("a delayed legacy owner publication cannot overwrite its s
 
 if (!workerMode) test("candidate cleanup survives timeout and operation errors", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-candidate-cleanup-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.locks, { recursive: true });
 
@@ -115,7 +116,7 @@ if (!workerMode) test("candidate cleanup survives timeout and operation errors",
 
 if (!workerMode) test("concurrent stale-lock reclaimers never overlap writer operations", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-reclaim-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.locks, { recursive: true });
   await mkdir(paths.tmp, { recursive: true });
@@ -142,7 +143,7 @@ if (!workerMode) test("concurrent stale-lock reclaimers never overlap writer ope
 
 async function ownerlessLock(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-ownerless-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.locks, { recursive: true });
   await mkdir(paths.tmp, { recursive: true });

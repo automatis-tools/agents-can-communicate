@@ -11,6 +11,7 @@ import { withWriterMutex } from "../../packages/storage-filesystem/src/writer-mu
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -33,7 +34,7 @@ const hook = path.join(repo, "bin", "acc-hook.mjs");
  */
 async function locked(t, owner) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-lock-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const paths = { locks: path.join(base, "locks"), tmp: path.join(base, "tmp") };
   await mkdir(paths.locks, { recursive: true });
   await mkdir(paths.tmp, { recursive: true });
@@ -90,7 +91,7 @@ test("a pid that has been recycled does not hold the lock forever", async t => {
 /** The same thing through the real binaries, with a pid that is really gone. */
 async function workspace(t) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-leak-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);

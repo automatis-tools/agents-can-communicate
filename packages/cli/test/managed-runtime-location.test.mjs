@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { installManaged } from "../src/managed-runtime/install.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Invalid source is intentional: unsafe locations must fail before any staging access.
 test("managed install checks declared and plain workspace boundaries before touching source", async t => {
   const base = await mkdtemp(path.join(tmpdir(), "acc-location-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const cwd = path.join(base, "project"), other = path.join(base, "declared");
   await mkdir(cwd); await mkdir(other);
   const install = managerRoot => installManaged({ packageRoot: path.join(base, "missing-source"),
@@ -21,7 +22,7 @@ test("managed install checks declared and plain workspace boundaries before touc
 // HOME/root launch locations are not implicit project declarations.
 test("managed install permits external data from HOME and root but honors explicit workspace markers", async t => {
   const base = await mkdtemp(path.join(tmpdir(), "acc-location-home-"));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const source = path.join(base, "missing-source");
   const options = { packageRoot: source, managerRoot: path.join(base, "data", "acc", "runtime"),
     home: base, cwd: base, env: { HOME: base } };

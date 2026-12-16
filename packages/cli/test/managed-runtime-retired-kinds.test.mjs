@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import { ENTRY_KINDS } from "../src/managed-runtime/entry.mjs";
 import { writeLaunchers } from "../src/managed-runtime/launchers.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..", "..", "..");
 // What a 0.7.x updater requires of a package it downloads: an entrypoint for
@@ -17,7 +18,7 @@ const KINDS_0_7 = ["acc", "acc-hook", "acc-mcp", "acc-bootstrap", "acc-claude-ch
 
 test("writing launchers removes the entry point of a retired kind", async t => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "acc-retired-kinds-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   await mkdir(path.join(root, "bin"), { recursive: true, mode: 0o700 });
   await writeFile(path.join(root, "bin", "acc-claude-channel.mjs"), "// 0.7.x launcher\n", { mode: 0o700 });
 

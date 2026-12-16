@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { activateJournal } from "../src/active-journal.mjs";
 import { openFilesystemStore, storePaths } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A session's heartbeat, every turn, is one record replaced and no event. It
 // went through the whole journal: an entry prepared, activated, the record
@@ -24,7 +25,7 @@ const workspace = displayName => ({ schemaVersion: SCHEMA_VERSION, workspaceId: 
 
 async function store(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-one-record-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const opened = await openFilesystemStore({ root, clock: createFakeClock(NOW),
     ids: createFakeIds(), workspaceId: WORKSPACE });
   return { root, store: opened, paths: storePaths(root) };

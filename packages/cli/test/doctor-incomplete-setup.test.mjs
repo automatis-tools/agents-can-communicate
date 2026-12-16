@@ -5,10 +5,11 @@ import path from "node:path";
 import test from "node:test";
 
 import { diagnoseAdapters } from "../src/doctor-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function diagnosed(t, deliveryDecision) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-doctor-incomplete-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const dataHome = path.join(home, "data");
   const record = path.join(dataHome, "acc", "installs.json");
   await mkdir(path.dirname(record), { recursive: true });

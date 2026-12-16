@@ -10,6 +10,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { npmCli } from "../../packages/cli/src/managed-runtime/download.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 const driver = path.join(repo, "scripts/ci-real-clients.mjs");
@@ -20,7 +21,7 @@ const identity = { CI: "true", GITHUB_EVENT_NAME: "pull_request", GITHUB_REF: "r
 
 async function fixture(t, changes = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-clients spaces & % ! `$()-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const evidenceDir = path.join(root, "evidence");
   const calls = path.join(root, "calls.jsonl");
   const program = path.join(root, "fake-cli.mjs");

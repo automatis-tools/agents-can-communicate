@@ -1,15 +1,16 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { removeFixture } from "./fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 export const repo = path.resolve(import.meta.dirname, "..", "..");
 
 export const ADAPTER_PACKAGES = Object.freeze(["adapter-antigravity", "adapter-claude-code",
-  "adapter-codex", "adapter-gemini-cli", "adapter-grok", "adapter-kimi"]);
+  "adapter-codex", "adapter-gemini-cli", "adapter-grok", "adapter-kimi", "adapter-pi"]);
 export const adapterPackage = adapterId => `adapter-${adapterId.replaceAll("_", "-")}`;
 
 /**
@@ -19,7 +20,7 @@ export const adapterPackage = adapterId => `adapter-${adapterId.replaceAll("_", 
  */
 export async function loadedModules(t, args, { stdin = "", cwd = repo } = {}) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-loads-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const list = path.join(home, "loaded.json");
   const hooks = path.join(home, "count.mjs");
   await writeFile(hooks, `import { registerHooks } from "node:module";

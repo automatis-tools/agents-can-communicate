@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile }
+import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile }
   from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { activateJournal, readActiveJournal } from "../src/active-journal.mjs";
 import { readOpenJournals } from "../src/journal.mjs";
 import { openFilesystemStore } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const NOW = "2026-08-16T01:00:00.000Z";
 const WORKSPACE = "workspace_a";
@@ -22,7 +23,7 @@ const workspaceRecord = (displayName = "Example") => ({ schemaVersion: SCHEMA_VE
 
 async function fixture(t, { failAt, ids = createFakeIds() } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-active-journal-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW), ids,
     workspaceId: WORKSPACE, failAt });
   return { ids, root, store };

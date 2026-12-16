@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -34,7 +35,7 @@ async function brokenStore(t) {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-broken-data-")));
   const project = await realpath(await mkdtemp(path.join(tmpdir(), "acc-broken-proj-")));
   t.after(() => Promise.all([home, dataHome, project]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   const run = (...argv) => execFileAsync(process.execPath, [binary, ...argv],
     { cwd: home, env: { ...process.env, HOME: home, ACC_DATA_HOME: dataHome } })
@@ -96,7 +97,7 @@ test("a healthy store is still diagnosed the same way", async t => {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ok-data-")));
   const project = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ok-proj-")));
   t.after(() => Promise.all([home, dataHome, project]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   const { stdout } = await execFileAsync(process.execPath,
     [binary, "doctor", "--cwd", project],

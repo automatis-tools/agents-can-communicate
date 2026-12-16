@@ -11,6 +11,7 @@ import { createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // #320: a message left for a session that ended reaches each later session's
 // context once. The notice is remembered only after its bytes are written,
@@ -34,8 +35,8 @@ const event = (kind, root, sessionId, extra = {}) => ({ kind, sessionId, cwd: ro
 async function leftBehind(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-left-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-left-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const runtime = { clock: { now: () => new Date().toISOString() },
     ids: { next: kind => createId(kind, randomBytes) }, realpath };
   const invoke = payload => runHook({ includeSessions: true, adapterId: "left", payload,

@@ -1,0 +1,23 @@
+{
+  "captures": [
+    {
+      "id": "pi-loopback-wake-cross-session",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "win32-x64",
+      "observedAt": "2026-12-06",
+      "fixture": "fixtures/pi-loopback-wake-1.8.0.json",
+      "sha256": "e1d139d76164506d32be8cdb0978d3a92096a97951bf2c06c06e23b273aa6a33",
+      "date": "2026-12-06",
+      "summary": "Two independently running Pi 1.8.0 sessions exchanged a question and answer through ACC. The sender's MCP result reported no_live_transport, the sender extension posted the reply message id to the recipient's authenticated loopback endpoint, and the recipient's ACC receipt advanced to retrieved without operator input in that session.",
+      "evidence": [
+        "An ACC question and matching answer between two local Pi participants (identifiers omitted)",
+        "receipt for answer became retrieved at 2026-12-06T11:09:56.284Z"
+      ],
+      "limitations": [
+        "captured on this host only",
+        "the endpoint implementation was the local experimental Pi extension; the ACC router adapter is not yet installed"
+      ]
+    }
+  ]
+}

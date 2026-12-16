@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const acc = fileURL => path.join(fileURL, "bin", "acc.mjs");
@@ -22,8 +23,8 @@ const repo = path.resolve(import.meta.dirname, "..", "..");
 async function plainDirectory(t) {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-nogit-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-nogit-data-")));
-  t.after(() => Promise.all([rm(cwd, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(cwd),
+    removeFixture(dataHome)]));
   return { cwd, dataHome };
 }
 

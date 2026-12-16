@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { runProcess } from "../helpers/run-process.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // #304: a comparison alternates its sides, keeps what makes two runs
 // comparable, and says what its evidence supports. Both sides are this
@@ -17,14 +18,14 @@ const runner = path.resolve(import.meta.dirname, "..", "..", "scripts", "measure
 // whatever else runs on the machine.
 async function runnerTemp(t) {
   const directory = await mkdtemp(path.join(tmpdir(), "acc-measure-tmp-"));
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeFixture(directory));
   return { directory, env: { GIT_DIR: "", TMPDIR: directory, TEMP: directory, TMP: directory } };
 }
 const childDirectories = async directory => (await readdir(directory)).filter(name => name.startsWith("acc-measure-child-"));
 
 async function measure(t, args) {
   const out = await mkdtemp(path.join(tmpdir(), "acc-measure-run-"));
-  t.after(() => rm(out, { recursive: true, force: true }));
+  t.after(() => removeFixture(out));
   const temp = await runnerTemp(t);
   const child = await runProcess([runner, ...args, "--baseline", "worktree", "--candidate", "worktree",
     "--out", out], { timeoutMs: 120_000, env: temp.env });
@@ -92,7 +93,7 @@ test("repeated --vary runs every combination of the values in one run", async t 
 test("a runner stopped by SIGINT ends its child and removes its directory",
   { skip: process.platform === "win32" && "Windows ends a process without running its signal handlers" }, async t => {
     const out = await mkdtemp(path.join(tmpdir(), "acc-measure-run-"));
-    t.after(() => rm(out, { recursive: true, force: true }));
+    t.after(() => removeFixture(out));
     const temp = await runnerTemp(t);
     const runnerProcess = spawn(process.execPath, [runner, "--probe", "attention", "--set", "ownRequests=3000",
       "--rounds", "4", "--samples", "200", "--baseline", "worktree", "--candidate", "worktree", "--out", out],

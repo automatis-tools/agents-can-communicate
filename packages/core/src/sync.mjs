@@ -2,6 +2,7 @@ import { AccError, EXIT } from "@agents-can-communicate/protocol";
 
 import { computeAttention } from "./attention.mjs";
 import { classifySessionPresence } from "./sessions.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 import { assertMessageId, messagePage } from "./message-pages.mjs";
 import { decisionView, isCurrentDecision } from "./decision-state.mjs";
 import { offerFacts, publicReceipt } from "./receipts.mjs";
@@ -61,7 +62,13 @@ export function createSyncService(ports, sessions) {
 
   async function sync(input = {}) {
     assertScope(input.scope);
-    if (input.scope === "history") return history(input);
+    if (input.scope === "history") {
+      if (input.ownerToken !== undefined) {
+        const located = await sessions.locateSession(input.sessionId, input.workspaceId);
+        assertOwnerToken(located?.record, input.ownerToken);
+      }
+      return history(input);
+    }
     if (input.messageId !== undefined || input.kind !== undefined || input.current !== undefined) {
       throw new AccError(EXIT.USAGE, "message, type and current require history scope");
     }
@@ -78,6 +85,9 @@ export function createSyncService(ports, sessions) {
       : { ...durable,
         sessions: await store.ephemeral.list("session"),
         intents: await store.ephemeral.list("intent") };
+    if (input.ownerToken !== undefined) {
+      assertOwnerToken(snapshot.sessions.find(item => item.sessionId === input.sessionId), input.ownerToken);
+    }
     const page = await store.eventsSince(workspaceId, input.cursor ?? null,
       input.limit ?? DEFAULT_LIMIT);
     const attention = computeAttention(snapshot, { session,

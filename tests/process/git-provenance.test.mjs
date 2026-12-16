@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { gitProvenance } from "../../scripts/git-provenance.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..", "..");
 
@@ -59,7 +60,7 @@ test("an inherited empty GIT_DIR does not silence the revision", async () => {
 
 test("a directory outside any checkout says so instead of guessing", async t => {
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-provenance-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
 
   // `GIT_CEILING_DIRECTORIES` stops discovery walking up into whatever
   // repository the temporary directory happens to sit under on this machine.

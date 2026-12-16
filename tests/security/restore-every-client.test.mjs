@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { ALL_ADAPTERS, clientContext } from "@agents-can-communicate/cli";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 /**
  * Every client's home, put back exactly as it was found.
@@ -48,7 +49,7 @@ async function fingerprint(root) {
  */
 async function livedIn(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-restore-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
 
   const write = async (relative, content) => {
     const file = path.join(home, relative);
@@ -76,7 +77,7 @@ async function livedIn(t) {
   return home;
 }
 
-for (const adapterId of ["codex", "claude_code", "gemini_cli", "grok", "kimi"]) {
+for (const adapterId of ["codex", "claude_code", "gemini_cli", "grok", "kimi", "pi"]) {
   test(`${adapterId}: install then uninstall leaves the home as it was found`, async t => {
     const home = await livedIn(t);
     const adapter = ALL_ADAPTERS().find(item => item.id === adapterId);
@@ -144,6 +145,8 @@ test("a home that had nothing is left with nothing", async t => {
         hook.type === "command" && typeof hook.command === "string" && hook.command.length > 0))],
     "kimi/global": [".kimi-code/plugins/installed.json",
       config => config.plugins?.some(plugin => plugin.id === "agents-can-communicate")],
+    "pi/global": [".pi/agent/extensions/agents-can-communicate/package.json",
+      config => config.name === "agents-can-communicate-pi"],
     "antigravity/global": [".gemini/config/hooks.json", antigravityRegistered],
     "antigravity/workspace": ["project/.agents/hooks.json", antigravityRegistered],
   };
@@ -158,7 +161,7 @@ test("a home that had nothing is left with nothing", async t => {
         assert.ok(Object.hasOwn(expectedArtifacts, label),
           `${label} needs an explicit expected install artifact`);
         const temporaryHome = await mkdtemp(path.join(tmpdir(), "acc-empty-"));
-        t.after(() => rm(temporaryHome, { recursive: true, force: true }));
+        t.after(() => removeFixture(temporaryHome));
         const home = await realpath(temporaryHome);
         const context = clientContext(home, undefined,
           { env: { ACC_ANTIGRAVITY_HOOKS: location }, cwd: path.join(home, "project") });

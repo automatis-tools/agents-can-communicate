@@ -10,12 +10,13 @@ import { listRegistrations, newRelayId, writeRegistration } from "../src/relay-e
 import { relayShimPath } from "../src/relays.mjs";
 import { fakeAgy } from "./fake-agy.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const RELAY_BINARY = "/opt/acc/bin/acc-antigravity-relay.mjs";
 
 async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-relay-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await mkdir(path.join(home, ".gemini", "config"), { recursive: true });
   const signalled = [];
   const context = { home, dataHome: path.join(home, "acc-data"), runAgy: fakeAgy().run,

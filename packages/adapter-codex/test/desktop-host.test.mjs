@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { desktopAppServer, embeddedHost } from "../src/embedded-host.mjs";
 import { nativeActivationHint } from "../src/native-delivery.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // The Codex app (inside ChatGPT.app 26.928, bundled codex 0.159.2) runs every
 // window on a private app server over stdio, never the shared daemon, because
@@ -43,7 +44,7 @@ test("a thread on the Codex app's server is embedded, with no option to blame", 
 test("a Codex app thread is told once that its app runs it apart, with nothing to change",
   async t => {
     const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cx-desktop-")));
-    t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+    t.after(() => removeFixture(runtimeDir));
     const ask = () => nativeActivationHint({ event: { sessionId: "thread-1", cwd: "/work" },
       nativeBinding: { state: "degraded", reasonCode: "client_session_embedded", modes: [] },
       runtimeDir, clientPid: 74775, env: {}, argvOf: async () => DESKTOP });

@@ -7,10 +7,11 @@ import test from "node:test";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function stage(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-tool-owner-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const dataHome = path.join(root, "data");
   const adapter = createGrokAdapter();
   // The data home must be outside the workspace even in a test.

@@ -15,13 +15,14 @@ import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-st
 import { exactMessage, EXACT_WORKSPACE as WS, EXACT_NOW as NOW }
   from "../../../tests/helpers/exact-transaction-contract.mjs";
 import { INDEX_DIRECTORY } from "../src/index-io.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exact = { kinds: ["message", "receipt"], exactKinds: ["message", "receipt"] };
 const lookup = (store, client = "client_a") => store.transaction(
   tx => tx.lookup("messageByClientKey", [WS, "participant_a", client]), exact);
 async function fixture(t, failAt) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-index-reclaim-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock(NOW), ids = createFakeIds();
   const store = await openFilesystemStore({ root, workspaceId: WS, clock, ids, failAt });
   await store.transaction(tx => {

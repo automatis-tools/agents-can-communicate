@@ -12,6 +12,7 @@ import { AccError, EXIT } from "@agents-can-communicate/protocol";
 import { storePaths } from "../src/index.mjs";
 import { openNoFollow } from "../src/portable-fs.mjs";
 import { withWriterMutex } from "../src/writer-mutex.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * A lock changing hands is not an attack.
@@ -40,7 +41,7 @@ import { withWriterMutex } from "../src/writer-mutex.mjs";
  */
 async function store(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-lock-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.locks, { recursive: true });
   await mkdir(paths.tmp, { recursive: true });

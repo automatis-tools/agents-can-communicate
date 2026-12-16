@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,10 +7,11 @@ import { listActivationBlockers } from "../src/managed-runtime/activation.mjs";
 import { stageOwnGeneration } from "../src/managed-runtime/generation.mjs";
 import { acquireRuntime } from "../src/managed-runtime/leases.mjs";
 import { readControl, writeManagedJson } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, manifestChanges = {}) {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "acc-legacy-contract-")));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   const root = path.join(directory, "runtime"), source = path.join(directory, "source");
   await mkdir(path.join(source, "bin"), { recursive: true });
   await writeFile(path.join(source, "package.json"), JSON.stringify({

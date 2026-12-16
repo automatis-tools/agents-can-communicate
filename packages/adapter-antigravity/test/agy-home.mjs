@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { ACC_NAMESPACE, ACC_REGISTERED_EVENTS } from "../src/install.mjs";
 import { fakeAgy } from "./fake-agy.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * A home with Antigravity CLI's own settings in it, for the allow-rule tests.
@@ -16,7 +17,7 @@ import { fakeAgy } from "./fake-agy.mjs";
  */
 export async function agyHome(t, { name = "acc-agy-allow-" } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), name)));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await mkdir(path.join(home, ".gemini", "config"), { recursive: true });
   const wrapper = path.join(home, ".gemini", "config", "acc", "acc-cli.sh");
   const settings = path.join(home, ".gemini", "antigravity-cli", "settings.json");

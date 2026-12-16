@@ -9,6 +9,7 @@ import { EXIT, SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { measureTransactionIO } from "../../../tests/helpers/store-io-probe.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // #307: a transaction found the next event sequence before its callback ran, by listing
 // the whole event log, also when it only read. The sequence is now found when the
@@ -22,7 +23,7 @@ const event = index => ({ schemaVersion: SCHEMA_VERSION, eventId: `event_${index
 
 async function store(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sequence-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const opened = await openFilesystemStore({ root, clock: createFakeClock(NOW), ids: createFakeIds(),
     workspaceId: WORKSPACE });
   let appended = 0;

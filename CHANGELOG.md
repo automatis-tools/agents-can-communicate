@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — experimental Pi adapter
+
+- The Pi extension connects the session to ACC over MCP and supports an
+  authenticated loopback wake that carries a message ID, not the message body.
+  The durable inbox remains available when live delivery is unavailable.
+- Existing Pi sessions can enroll on their first Resume or Reload. Identity
+  records are published atomically. Once a new launch takes over, the previous
+  launch loses access, including after the successor finishes.
+
+| Development artifact | Value |
+|---|---|
+| Built from | `b679f63aa60881f50c03a5753320891237844bcd` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 709,667 bytes, 415 files |
+| sha256 | `d02f21f961d0dd6574413aafc85279a4813a52b32d3d8ec498f24779964ef3d5` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/pi-native-delivery.md) for the
+real-client observations and their limits.
+
 ## 0.16.1 — release candidate
 
 This release carries the work merged to main after 0.16.0: #462 and the README link to the

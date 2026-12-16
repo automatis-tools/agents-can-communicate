@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // One client hands its hooks no event name at all: Antigravity CLI sends no
 // `hook_event_name`, and two of its four events carry byte-identical payloads.
@@ -30,8 +31,8 @@ const adapterWith = seen => ({
 async function harness(t) {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-args-")));
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-args-ws-")));
-  t.after(() => Promise.all([rm(dataHome, { recursive: true, force: true }),
-    rm(cwd, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(dataHome),
+    removeFixture(cwd)]));
   return { dataHome, payload: { conversationId: "conv-1", workspacePaths: [cwd] } };
 }
 

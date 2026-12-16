@@ -13,6 +13,7 @@ import { createClaudeCodeAdapter } from "../src/adapter.mjs";
 import { allowResponse, denyResponse, injectResponse, normalizeClaudeHook }
   from "../src/hooks.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Settings the user already owns, including a hook of their own that looks a
 // lot like one of ours.
@@ -24,7 +25,7 @@ const EXISTING = {
 
 async function fixture(t) {
   const configDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cc-")));
-  t.after(() => rm(configDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(configDir));
   await writeFile(path.join(configDir, "settings.json"),
     `${JSON.stringify(EXISTING, null, 2)}\n`);
   const read = async () => JSON.parse(await readFile(

@@ -9,12 +9,13 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { createCoordinationService } from "../../packages/core/src/service.mjs";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const WORKSPACE = "workspace_recipient_v2";
 
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-recipient-v2-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock("2026-09-01T23:00:00.000Z");
   const ids = createFakeIds();
   const store = await openFilesystemStore({ root, clock, ids, workspaceId: WORKSPACE });

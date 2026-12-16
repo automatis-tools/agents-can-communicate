@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import { projectContext } from "@agents-can-communicate/adapter-sdk";
 
 import { createCoordinationService } from "../../packages/core/src/service.mjs";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
+import { removeFixture, waitForWorkers } from "../helpers/fixture-cleanup.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
 
 const NOW = "2026-09-01T21:00:00.000Z";
@@ -15,7 +16,8 @@ const WORKSPACE = "workspace_delivery_v2";
 
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-delivery-v2-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  waitForWorkers(t);
+  t.after(() => removeFixture(root));
   const clock = createFakeClock(NOW);
   const ids = createFakeIds();
   const store = await openFilesystemStore({ root, clock, ids, workspaceId: WORKSPACE });

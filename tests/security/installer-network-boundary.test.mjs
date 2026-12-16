@@ -6,13 +6,14 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../..");
 
 test("the actual hook does not load the explicit installation network module", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "acc-no-download-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const home = path.join(root, "home"), project = path.join(root, "project");
   await mkdir(home); await mkdir(project);
   const marker = path.join(root, "loaded"), witness = path.join(root, "hook-graph");

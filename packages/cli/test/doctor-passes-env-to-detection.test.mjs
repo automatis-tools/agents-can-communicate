@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { diagnoseAdapters } from "../src/doctor-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Doctor re-runs detection to report native-delivery state, and detection
 // resolves the real client executable from PATH. This holds doctor to handing
@@ -12,7 +13,7 @@ import { diagnoseAdapters } from "../src/doctor-command.mjs";
 // injected detect captures the context doctor builds.
 test("doctor hands detection the runtime environment it resolves the client from", async t => {
   const home = await mkdtemp(path.join(tmpdir(), "acc-doctor-env-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
 
   let seen = null;
   const detect = async ({ context }) => { seen = context; return []; };
@@ -30,7 +31,7 @@ test("doctor hands detection the runtime environment it resolves the client from
 // to; a context without them would call an incomplete profile configured.
 test("doctor hands detection every receiving adapter's sockets for the runtime platform", async t => {
   const home = await mkdtemp(path.join(tmpdir(), "acc-doctor-receivers-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   let seen = null;
   const detect = async ({ context }) => { seen = context; return []; };
   // A Linux runtime resolves its data home from a POSIX HOME, which a Windows

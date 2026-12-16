@@ -3,6 +3,7 @@ import { AccError, EXIT, SCHEMA_VERSION }
 
 import { ensureMaterialised, isMaterialised } from "./materialisation.mjs";
 import { createSessionOpener } from "./session-opening.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 // A hook-only adapter heartbeats only when its harness gives it a turn, so the
 // staleness window is a multiple of the cadence the session itself declared
@@ -94,10 +95,11 @@ export function createSessionService(ports) {
     }
   }
 
-  async function heartbeatSession({ sessionId, workspaceId, generation }) {
+  async function heartbeatSession({ sessionId, workspaceId, generation, ownerToken }) {
     const beat = current => {
       if (current === null) return null;
       assertGeneration({ record: current }, generation, "heartbeat", workspaceId ?? store.workspaceId);
+      assertOwnerToken(current, ownerToken);
       if (current.state !== "open") {
         throw new AccError(EXIT.CONFLICT, "session is not open", { sessionId });
       }
@@ -174,13 +176,19 @@ export function createSessionService(ports) {
    * open a genuinely new session. No semantic event is appended: compaction is
    * not a second agent arriving.
    */
-  async function resumeSession({ sessionId, workspaceId, generation, ...metadata }) {
+  async function resumeSession({ sessionId, workspaceId, generation, ownerToken,
+    adoptClosedOwner = false, ...metadata }) {
     const resolvedWorkspace = workspaceId ?? store.workspaceId;
     const resume = current => {
-      if (current === null || current.state !== "open"
-        || current.generation !== generation
+      if (current === null || current.generation !== generation
         || resolvedWorkspace !== undefined && current.workspaceId !== resolvedWorkspace) return null;
+      if (current.state !== "open") {
+        // Backfill an older closed record for its existing launch's finish retry.
+        if (!adoptClosedOwner || ownerToken === undefined || current.extensions?.ownerToken !== undefined) return null;
+        return { ...current, extensions: { ...current.extensions, ownerToken } };
+      }
       return { ...current,
+      ...(ownerToken === undefined ? {} : { extensions: { ...current.extensions, ownerToken } }),
       pid: metadata.pid ?? null,
       checkoutRoot: metadata.checkoutRoot ?? current.checkoutRoot,
       branch: metadata.branch ?? current.branch,

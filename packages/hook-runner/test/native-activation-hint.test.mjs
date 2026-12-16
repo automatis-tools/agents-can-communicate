@@ -8,6 +8,7 @@ import { recordInstall } from "@agents-can-communicate/installer";
 
 import { completeHookOutput } from "../../../bin/acc-hook.mjs";
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const platform = `${process.platform}-${process.arch}`;
 const ASK = "ACC: live delivery is not running here; run the relay once.";
@@ -48,8 +49,8 @@ async function turn(t, nativeActivationHint, { policy = "actionable", contextBud
   adapter = {}, readProcessTable = async () => new Map() } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   if (contextBudgetBytes !== undefined) {
     await writeFile(path.join(root, "acc.workspace.json"), `${JSON.stringify({
       schemaVersion: 1, workspaceId: "workspace_hint_budget", displayName: "hint budget",

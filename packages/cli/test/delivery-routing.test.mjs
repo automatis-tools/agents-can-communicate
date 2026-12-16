@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -8,6 +8,7 @@ import { createDeliveryRouter } from "@agents-can-communicate/delivery-router";
 
 import { main, recordAndOffer } from "../src/main.mjs";
 import { recordedText } from "../src/recorded-text.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const message = { messageId: "message_a", toParticipantIds: ["models"] };
 
@@ -95,8 +96,7 @@ test("a CLI router diagnostic keeps the durable command successful", async () =>
 test("the CLI composition root supplies the resolved data home to its router", async t => {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-router-cwd-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-router-data-")));
-  t.after(() => Promise.all([cwd, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+  t.after(() => Promise.all([removeFixture(cwd), removeFixture(dataHome)]));
   let routedDataHome;
   const output = { write: (_text, done) => { done?.(); return true; } };
 
@@ -190,8 +190,7 @@ test("CLI delivery follows current recorded off, actionable, all, reader failure
 test("status registers a client's unseen chats before it reads, and survives a failure", async t => {
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-cwd-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-data-")));
-  t.after(() => Promise.all([cwd, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+  t.after(() => Promise.all([removeFixture(cwd), removeFixture(dataHome)]));
   const output = { write: (_text, done) => { done?.(); return true; } };
   const run = registerNativeSessions => main(["status", "--cwd", cwd, "--json"], {
     cwd, env: { HOME: cwd, ACC_DATA_HOME: dataHome }, platform: process.platform,

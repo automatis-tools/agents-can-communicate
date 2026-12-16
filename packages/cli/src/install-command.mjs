@@ -7,6 +7,7 @@ import { createCodexAdapter } from "@agents-can-communicate/adapter-codex";
 import { createGeminiCliAdapter } from "@agents-can-communicate/adapter-gemini-cli";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
+import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 import { applyPlan, detectInstallation, livePolicyOf, loadOwnership, planInstallation,
   receiverLoopback, receiverSockets } from "@agents-can-communicate/installer";
 import { AccError, EXIT } from "@agents-can-communicate/protocol";
@@ -106,7 +107,8 @@ const withReceivers = (context, platform) => ({ ...context,
   receiverLoopback: receiverLoopback(ALL_ADAPTERS(), { ...context, platform }) });
 
 export const ALL_ADAPTERS = () => [createAntigravityAdapter(), createClaudeCodeAdapter(),
-  createCodexAdapter(), createGeminiCliAdapter(), createGrokAdapter(), createKimiAdapter()];
+  createCodexAdapter(), createGeminiCliAdapter(), createGrokAdapter(), createKimiAdapter(),
+  createPiAdapter()];
 
 /**
  * How long to wait for a client to say its version.

@@ -11,6 +11,7 @@ import { createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A live transport accepted a peer message and nothing followed: no retrieval,
 // no acknowledgement. Fifteen minutes later the recipient's next turn shows the
@@ -35,8 +36,8 @@ const adapter = ({ nextTurn = true } = {}) => ({
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-repeat-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-repeat-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   return { root, dataHome };
 }
 

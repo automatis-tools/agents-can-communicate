@@ -7,6 +7,7 @@ import test from "node:test";
 import { runHook } from "@agents-can-communicate/hook-runner";
 
 import { createAntigravityAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // The whole path with the real adapter and the real runner: the Stop payload
 // this client sends, the event name as the hook command's argument, and the
@@ -19,8 +20,8 @@ const captured = async name => JSON.parse(await readFile(
 async function place(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-stop-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-stop-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const adapters = { antigravity: createAntigravityAdapter() };
   const invoke = (payload, eventName) => runHook({ includeSessions: true, adapterId: "antigravity", payload,
     args: [eventName], adapters, dataHome, readProcessTable: async () => new Map(),

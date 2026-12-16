@@ -5,10 +5,11 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { bridgeLegacyMaintenance as bridge } from "../src/managed-runtime/legacy-maintenance.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-legacy-maintenance-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const active = { version: "0.4.2", root: path.join(root, "generations", "old") };
   const pending = { version: "0.4.4", root: path.join(root, "generations", "new") };
   const script = path.join(active.root, "bin", "acc-update-worker.mjs");

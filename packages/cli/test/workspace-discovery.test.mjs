@@ -7,10 +7,11 @@ import test from "node:test";
 import { EXIT } from "@agents-can-communicate/protocol";
 
 import { discoverWorkspace } from "../src/workspace-discovery.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function tempRoot(t, prefix = "acc-discovery-") {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), prefix)));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 

@@ -13,6 +13,7 @@ import { planInstallation } from "../src/plan.mjs";
 import { planNativeActivation } from "../../adapter-codex/src/native-delivery.mjs";
 import { writeLegacyShellActivation } from "../../../tests/helpers/legacy-shell-bootstrap.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const service = { kind: "native-service", serviceId: "codex-app-server", preExisting: true,
   applyCommand: null, teardownCommand: null };
@@ -20,7 +21,7 @@ const protocolContract = "codex-app-server-thread-queue-v1";
 
 async function machine(t, { shared = false } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-migrate-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const dataHome = path.join(home, "data");
   const shimDir = path.join(dataHome, "acc", "bin");
   const rcFile = path.join(home, ".zshrc");

@@ -12,6 +12,7 @@ import { allowResponse, denyResponse, injectResponse, normalizeGeminiHook }
   from "../src/hooks.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
 import { POSIX_SH, SHELL_HOSTILE, shWords } from "../../../tests/helpers/posix-sh.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // The user already has a hook of their own on an event ACC also uses, with a
 // command string that is easy to confuse for ours.
@@ -22,7 +23,7 @@ const EXISTING = { theme: "dark", hooks: {
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-gemini-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await mkdir(path.join(home, ".gemini"), { recursive: true });
   await writeFile(path.join(home, ".gemini", "settings.json"),
     `${JSON.stringify(EXISTING, null, 2)}\n`);
@@ -281,7 +282,7 @@ test("windows: each hook command is the PowerShell call of the pinned node on th
 
 test("posix: the shell reads the shim's path exactly as written", { skip: POSIX_SH }, async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), SHELL_HOSTILE)));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   await createGeminiCliAdapter().install({ home, hostPlatform: POSIX_FORM });
   const settings = JSON.parse(await readFile(path.join(home, ".gemini", "settings.json"), "utf8"));
 

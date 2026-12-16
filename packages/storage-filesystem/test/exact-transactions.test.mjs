@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,10 +11,11 @@ import { createTransactionView } from "../src/transaction-view.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { EXACT_NOW, EXACT_WORKSPACE, exactMessage, runExactTransactionContract }
   from "../../../tests/helpers/exact-transaction-contract.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-exact-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return openFilesystemStore({ root, clock: createFakeClock(EXACT_NOW),
     ids: createFakeIds(), workspaceId: EXACT_WORKSPACE });
 }

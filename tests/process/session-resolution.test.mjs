@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { COMMANDS } from "@agents-can-communicate/cli";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -21,7 +22,7 @@ const hook = path.join(repo, "bin", "acc-hook.mjs");
 // separately by caller-identity-packed and session-owner tests.
 async function stage(t, { participants }) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-resolve-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const project = path.join(root, "project");
   const env = { ...process.env, ACC_DATA_HOME: path.join(root, "data"),
     GIT_DIR: "", GIT_WORK_TREE: "" };

@@ -23,6 +23,7 @@ const sessionRecord = (input, now, generation) => validateRecord("session", {
   heartbeatCadenceMs: input.heartbeatCadenceMs,
   startedAt: now,
   heartbeatAt: now,
+  ...(input.ownerToken === undefined ? {} : { extensions: { ownerToken: input.ownerToken } }),
 });
 
 const participantRecord = (input, now) => validateRecord("participant", {

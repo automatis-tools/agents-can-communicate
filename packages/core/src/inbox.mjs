@@ -6,6 +6,7 @@ import { publicReceipt } from "./receipts.mjs";
 import { assertExactTransaction } from "./ports.mjs";
 import { messagePage, messageSummary } from "./message-pages.mjs";
 import { decisionView, isCurrentDecision } from "./decision-state.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 const listable = (message, receipt) => receipt.state === "queued" || receipt.state === "offered"
   || (receipt.state === "retrieved" && message.obligation !== "none");
@@ -37,6 +38,7 @@ export function createInboxService(ports, sessions) {
       throw new AccError(EXIT.CONFLICT, `cannot ${action} from this session generation`,
         { sessionId: input.sessionId });
     }
+    assertOwnerToken(current, input.ownerToken);
     return current;
   }
 
@@ -216,7 +218,7 @@ export function createInboxService(ports, sessions) {
       // A receipt settles delivery, not the conversation. Distinct replies may
       // follow an ack or an earlier answer; recording still enforces retry keys.
       const recorded = await recordMessageInTransaction({ tx, session, now, messageId: replyId, ids,
-        action: "reply to a message", input: {
+        action: "reply to a message", ownerToken: input.ownerToken, input: {
           clientMessageId: input.clientMessageId,
           toParticipantIds: [original.message.fromParticipantId],
           kind: "answer",

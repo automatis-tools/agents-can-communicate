@@ -7,6 +7,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -35,7 +36,7 @@ async function hookOutput(child, phase) {
  */
 async function workspace(t, { throughSymlink }) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-symlink-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
 
   const real = path.join(base, "real");
   await mkdir(path.join(real, "src", "store"), { recursive: true });

@@ -6,12 +6,13 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } fr
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { removeFixture } from "./fixture-cleanup.mjs";
 
 export const query = "npm --version --offline --update-notifier=false --logs-max=0 --color=false";
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 export async function windowsNpmFixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-npm-shim-")));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeFixture(root));
   const cwd = path.join(root, "checkout & (data) %PATH% !literal! ^caret");
   await mkdir(cwd);
   const record = path.join(root, "record.jsonl");
@@ -115,6 +116,6 @@ export async function publicNpmFailure(t, f, mode) {
   child.stdin.end(`refs/heads/main ${oid} refs/heads/main ${"0".repeat(oid.length)}\n`);
   const result = await completed;
   const output = JSON.parse(await readFile(record, "utf8"));
-  t.after(() => rm(path.dirname(output), { recursive: true, force: true }));
+  t.after(() => removeFixture(path.dirname(output)));
   return { ...result, output };
 }

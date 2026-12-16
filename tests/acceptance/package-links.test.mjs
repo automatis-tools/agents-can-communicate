@@ -7,12 +7,13 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { preparePackedArchive } from "../helpers/packed-template.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 
 async function pack(t) {
   const into = await realpath(await mkdtemp(path.join(tmpdir(), "acc-links-")));
-  t.after(() => rm(into, { recursive: true, force: true }));
+  t.after(() => removeFixture(into));
   return preparePackedArchive(into);
 }
 

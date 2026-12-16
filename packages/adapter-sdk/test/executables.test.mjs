@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { resolveExecutable, runExecutable } from "../src/executables.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const disk = files => async file => files.includes(file);
 
@@ -70,7 +71,7 @@ test("windows: a hung .cmd client is stopped at its timeout, with its node child
     const path = await import("node:path");
     const { writeFakeClient } = await import("../../../tests/helpers/fake-client.mjs");
     const directory = await mkdtemp(path.join(tmpdir(), "acc-hung-cmd-"));
-    t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10 }));
+    t.after(() => removeFixture(directory));
     const pidFile = path.join(directory, "pid");
     const file = await writeFakeClient(directory, "hung", { script:
       `import { writeFileSync } from "node:fs";\n`

@@ -14,6 +14,7 @@ import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem"
 import { runHook } from "../../packages/hook-runner/src/runner.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5Q9";
 const META_SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5QA";
@@ -63,7 +64,7 @@ async function place(t) {
   const port = server.address().port;
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await writeFile(path.join(home, "server", "instances", `${SERVER}.json`), JSON.stringify({
     server_id: SERVER, pid: PID, host: "127.0.0.1", port, started_at: startedAt,

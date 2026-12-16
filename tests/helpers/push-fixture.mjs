@@ -5,6 +5,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { removeFixture } from "./fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 // Test teardown only: signals are asynchronous. Observe recorded fixture PIDs
@@ -35,7 +36,7 @@ export function cleanEnv() {
 }
 export async function fixture(t, format = "sha1") {
   const base = await mkdtemp(path.join(tmpdir(), "acc-push-fixture-"));
-  t.after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => removeFixture(base));
   const root = path.join(base, "repo");
   const env = cleanEnv();
   await run("git", ["init", "-q", "-b", "main", `--object-format=${format}`, root], { env });

@@ -9,10 +9,11 @@ import { promisify } from "node:util";
 import { activatePending } from "../src/managed-runtime/activation.mjs";
 import { acquireRuntime } from "../src/managed-runtime/leases.mjs";
 import { readControl, writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, { storeVersion } = {}) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-update-blockers-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const contract = storeVersion === undefined ? {} : { storeVersion };
   const active = { version: "0.4.2", root: path.join(root, "generations", "old"), ...contract };

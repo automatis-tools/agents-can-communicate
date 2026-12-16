@@ -11,6 +11,7 @@ import { fakeAgy } from "../../adapter-antigravity/test/fake-agy.mjs";
 import { detectInstallation } from "../src/detect.mjs";
 import { planInstallation } from "../src/plan.mjs";
 import { recordInstall } from "../src/ownership.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // An adapter can know, without writing anything, that it cannot be installed
 // as asked - Antigravity CLI cannot register hooks anywhere but the two places
@@ -25,8 +26,8 @@ const entryFor = (adapter, extra = {}) => ({ adapterId: adapter.id,
 async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-blocked-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-blocked-data-")));
-  t.after(() => Promise.all([rm(home, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(home),
+    removeFixture(dataHome)]));
   return { home, dataHome, context: { home, dataHome } };
 }
 

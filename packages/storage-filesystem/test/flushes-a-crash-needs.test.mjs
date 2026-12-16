@@ -7,6 +7,7 @@ import test from "node:test";
 import { createId, SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 
 import { flushesDuring } from "../../../tests/helpers/flush-recorder.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const { publishAtomic } = await import("../src/atomic-json.mjs");
 const { openFilesystemStore, storePaths } = await import("../src/store.mjs");
@@ -27,7 +28,7 @@ const inside = (directory, file) => file === directory || file.startsWith(`${dir
 
 async function scratch(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-flush-needs-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 

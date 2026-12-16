@@ -14,6 +14,7 @@ import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem"
 import { runHook } from "../../packages/hook-runner/src/runner.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
 import { waitForWorkers } from "../helpers/fixture-cleanup.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // The installed path end to end, short of the vendor: the real hook binds a
 // Claude Code session to its inbox, the real router offers a peer's question
@@ -48,7 +49,7 @@ async function place(t) {
     pid: CLAUDE_PID, sessionId: CLAUDE_SESSION, messagingSocketPath: socket, status: "idle" }));
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await recordInstall({ dataHome, adapterId: "claude_code", version: "2.1.282", artifacts: [],
     deliveryPolicy: "actionable" });

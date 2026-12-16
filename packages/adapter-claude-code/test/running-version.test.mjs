@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createClaudeCodeAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Claude Code updates itself in place, and Claude.app runs its own build: the
 // `claude` on PATH answered 2.1.289 for a Claude.app session running 2.1.286
@@ -12,7 +13,7 @@ import { createClaudeCodeAdapter } from "../src/adapter.mjs";
 // session registry Claude Code writes for its own process names the build.
 async function configWith(t, records) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-claude-version-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   await mkdir(path.join(dir, "sessions"));
   for (const [pid, record] of Object.entries(records)) {
     await writeFile(path.join(dir, "sessions", `${pid}.json`), JSON.stringify(record));

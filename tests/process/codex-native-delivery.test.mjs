@@ -7,11 +7,12 @@ import { bindNativeSession, offerMessage }
   from "../../packages/adapter-codex/src/native-delivery.mjs";
 import { controlledCodexDaemon as daemon, THREAD } from "../helpers/codex-daemon.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 const shortTmp = () => (process.platform === "win32" ? tmpdir() : "/tmp");
 
 async function directory(t) {
   const dir = await realpath(await mkdtemp(path.join(shortTmp(), "acc-native-runtime-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -17,7 +18,7 @@ const hook = path.join(repo, "bin", "acc-hook.mjs");
 /** A direct question remains visible when its recipient leaves. */
 async function workspace(t) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-abandon-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const project = path.join(base, "game");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
@@ -32,7 +33,8 @@ async function hookEvent({ env, project }, adapter, clientSessionId, participant
     { env: named(env, participant) });
   child.child.stdin.end(JSON.stringify({ session_id: clientSessionId, cwd: project,
     ...payload }));
-  const { stdout } = await child;
+  const { stdout, stderr } = await child;
+  assert.equal(stderr, "", `${adapter} ${kind} did not complete cleanly`);
   return stdout;
 }
 

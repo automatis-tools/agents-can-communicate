@@ -11,13 +11,14 @@ import * as atomicJson from "../src/atomic-json.mjs";
 import { readOpenJournals } from "../src/journal.mjs";
 import { openFilesystemStore } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const NOW = "2026-08-16T01:00:00.000Z";
 const WORKSPACE = "workspace_a";
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-retention-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const ids = createFakeIds();
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW),
     ids, workspaceId: WORKSPACE });
@@ -44,8 +45,8 @@ test("retention cannot unlink outside after its validated parent is replaced", a
   assert.equal(typeof atomicJson.retainFile, "function");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-retain-race-")));
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(outside, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(outside)]));
   const managed = path.join(root, "managed");
   const retired = path.join(root, "retired");
   const target = path.join(managed, "sentinel.json");

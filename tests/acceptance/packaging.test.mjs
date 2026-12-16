@@ -12,6 +12,7 @@ import { resolveExecutable, runExecutable } from "@agents-can-communicate/adapte
 
 import { runNpm } from "../helpers/npm-run.mjs";
 import { preparePackedArchive } from "../helpers/packed-template.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -44,7 +45,7 @@ async function filesContaining(root, needle) {
  * failure mode is invisible in development, where the symlinks are always there.
  */
 const archiveRoot = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pack-")));
-after(() => rm(archiveRoot, { recursive: true, force: true }));
+after(() => removeFixture(archiveRoot));
 let archive;
 async function packed() {
   archive ??= preparePackedArchive(archiveRoot).then(tarball => ({ into: archiveRoot, tarball }));
@@ -175,8 +176,8 @@ test("a clean install runs the CLI and attaches a session", async t => {
   const { tarball } = await packed();
   const consumer = await realpath(await mkdtemp(path.join(tmpdir(), "acc-consumer-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-consumer-data-")));
-  t.after(() => Promise.all([rm(consumer, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(consumer),
+    removeFixture(dataHome)]));
   await writeFile(path.join(consumer, "package.json"),
     '{"name":"consumer","version":"1.0.0","private":true}\n');
 
@@ -219,7 +220,7 @@ test("a clean install runs the CLI and attaches a session", async t => {
  */
 test("the committed lockfile is the one these manifests produce", async t => {
   const into = await realpath(await mkdtemp(path.join(tmpdir(), "acc-lock-")));
-  t.after(() => rm(into, { recursive: true, force: true }));
+  t.after(() => removeFixture(into));
 
   const manifests = ["package.json", "package-lock.json"];
   for (const entry of await readdir(path.join(repo, "packages"), { withFileTypes: true })) {
@@ -240,7 +241,7 @@ test("the committed lockfile is the one these manifests produce", async t => {
 test("the installed package can find the binaries it names", async t => {
   const { tarball } = await packed();
   const consumer = await realpath(await mkdtemp(path.join(tmpdir(), "acc-runner-")));
-  t.after(() => rm(consumer, { recursive: true, force: true }));
+  t.after(() => removeFixture(consumer));
   await writeFile(path.join(consumer, "package.json"),
     '{"name":"consumer","version":"1.0.0","private":true}\n');
   await runNpm(["install", "--offline", "--silent", tarball], { cwd: consumer });

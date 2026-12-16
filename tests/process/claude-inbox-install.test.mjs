@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -30,7 +31,7 @@ async function machine(t) {
   await writeFile(claude, "#!/bin/sh\necho '2.1.252 (Claude Code)'\n");
   await chmod(claude, 0o755);
   t.after(() => Promise.all([home, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+    .map(directory => removeFixture(directory))));
 
   const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`,
     HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1",

@@ -20,13 +20,14 @@ import { scenario }
 import { finalizeHarnessRun }
   from "../../scripts/e2e/codex-local-daemon-runner.mjs";
 import { POSIX_LIVE_TRANSPORT } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const execute = promisify(execFile);
 const python = async () => (await execute("/usr/bin/env", ["python3", "-c",
   "import os; print(os.path.realpath(os.sys.executable))"])).stdout.trim();
 const fixture = async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-harness-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -220,7 +221,7 @@ test("owned-tool setup failures remove the allocated root and close the receipt"
   const output = path.join(root, "output");
   await writeFile(tarball, "fixture");
   let allocatedRoot;
-  t.after(() => allocatedRoot && rm(allocatedRoot, { recursive: true, force: true }));
+  t.after(() => allocatedRoot && removeFixture(allocatedRoot));
   const error = await createMachine({ tarball, codex: "/bin/sh", phase: "transport", output,
     prepareTools: async ({ toolDir }) => {
       allocatedRoot = path.dirname(toolDir);
@@ -247,7 +248,7 @@ test("root canonicalization failures remove the earliest owned allocation and cl
   const output = path.join(root, "output");
   await writeFile(tarball, "fixture");
   let allocatedRoot;
-  t.after(() => allocatedRoot && rm(allocatedRoot, { recursive: true, force: true }));
+  t.after(() => allocatedRoot && removeFixture(allocatedRoot));
   const error = await createMachine({ tarball, codex: "/bin/sh", phase: "transport", output,
     resolveRoot: async rawRoot => {
       allocatedRoot = rawRoot;

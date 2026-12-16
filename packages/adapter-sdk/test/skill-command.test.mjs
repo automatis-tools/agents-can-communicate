@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { bakeSkillCommand, isShellWord } from "../src/index.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * How the skill names ACC's CLI shim.
@@ -17,7 +18,7 @@ import { bakeSkillCommand, isShellWord } from "../src/index.mjs";
  */
 async function bundle(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-bake-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const skill = path.join(root, "skills", "acc", "SKILL.md");
   await mkdir(path.dirname(skill), { recursive: true });
   await writeFile(skill, "{{ACC}} status --json\nThen `{{ACC}} inbox`.\n");

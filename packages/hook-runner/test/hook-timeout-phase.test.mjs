@@ -7,6 +7,7 @@ import test from "node:test";
 import { createClaudeCodeAdapter } from "@agents-can-communicate/adapter-claude-code";
 import { completeHookOutput } from "../../../bin/entrypoints/hook-output.mjs";
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A hook that runs out of its budget fails open, and "coordination unavailable"
 // alone said nothing about where the time went: on main's Windows job three
@@ -14,7 +15,7 @@ import { runHook } from "../src/runner.mjs";
 // them. The step a hook was in when its budget ran out is now part of the answer.
 test("a hook that runs out of budget says which step held it", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-phase-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const project = path.join(home, "project");
   await mkdir(project);
   const adapter = createClaudeCodeAdapter();

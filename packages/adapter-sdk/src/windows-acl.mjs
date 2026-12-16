@@ -48,7 +48,9 @@ $sid = [System.Security.Principal.SecurityIdentifier]
 $account = [System.Security.Principal.NTAccount]
 function Name($id) { try { $id.Translate($account).Value } catch { $null } }
 $out = @()
-foreach ($p in @(ConvertFrom-Json $env:ACC_ACL_PATHS)) {
+# Windows PowerShell emits a JSON array as one object; unwrap it on assignment.
+$paths = ConvertFrom-Json -InputObject $env:ACC_ACL_PATHS
+foreach ($p in $paths) {
   try {
     $acl = Get-Acl -LiteralPath $p
     $rules = @($acl.GetAccessRules($true, $true, $sid) | ForEach-Object {

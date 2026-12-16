@@ -7,6 +7,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Pause after real temp-file fsync, before the destination's rename/link.
 // An entry-only deadline check misses this filesystem preparation window.
@@ -39,7 +40,7 @@ test("atomic publication checks its deadline after preparing bytes", async t => 
   for (const replace of [false, true]) {
     await t.test(`${replace ? "replacement" : "immutable"} publication preserves the destination on expiry`, async t => {
       const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-atomic-deadline-")));
-      t.after(() => rm(root, { recursive: true, force: true }));
+      t.after(() => removeFixture(root));
       const destination = path.join(root, "record.json");
       const original = Buffer.from("original\n");
       if (replace) await writeFile(destination, original);
@@ -65,7 +66,7 @@ test("atomic publication checks its deadline after preparing bytes", async t => 
   await t.test("an accepted ephemeral record finishes its presence marker after expiry", async t => {
     const { openFilesystemStore } = await import("../src/store.mjs");
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ephemeral-accepted-")));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    t.after(() => removeFixture(root));
     let sequence = 0;
     const options = { root, workspaceId: "workspace_a",
       clock: { now: () => new Date().toISOString() }, ids: { next: kind => `${kind}_${++sequence}` } };
@@ -102,7 +103,7 @@ test("atomic publication checks its deadline after preparing bytes", async t => 
 test("the flush after a publication is not bounded by the caller's deadline", async t => {
   const { publishAtomic } = await import("../src/atomic-json.mjs");
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-publish-flush-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const flushes = [];
   const sync = async (directory, entry, options = {}) => { flushes.push(options.deadlineAt); };
   for (const replace of [true, false]) {

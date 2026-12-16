@@ -15,6 +15,7 @@ import { fakeAgy } from "../../packages/adapter-antigravity/test/fake-agy.mjs";
 import { createGeminiCliAdapter } from "@agents-can-communicate/adapter-gemini-cli";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const windows = process.platform === "win32";
 // The shell a client runs its hook command in on this host: sh on POSIX, and on
@@ -144,7 +145,7 @@ function namedFiles(name, hook) {
 
 async function home(t, name) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), `acc-wiring-${name}-`)));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   // Gemini and Claude Code merge into a settings file the user already owns.
   await mkdir(path.join(dir, ".gemini"), { recursive: true });
   await writeFile(path.join(dir, ".gemini", "settings.json"), "{}\n");
@@ -177,7 +178,7 @@ for (const adapter of ADAPTERS) {
     async t => {
       const dir = await home(t, adapter.name);
       const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wiring-data-")));
-      t.after(() => rm(dataHome, { recursive: true, force: true }));
+      t.after(() => removeFixture(dataHome));
 
       await adapter.create().install(adapter.context(dir));
       const [hook] = await adapter.commands(dir);

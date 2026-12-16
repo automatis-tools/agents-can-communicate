@@ -9,6 +9,7 @@ import { bindNativeSession, offerMessage, refreshNativeSession } from "../src/we
 import { httpRequest } from "../src/web-client.mjs";
 import { claimWake, readWakeOutcome, readWebEndpoint, recordWake, releaseWake }
   from "../src/web-endpoint.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5Q9";
 const META_SERVER = "01JZX4A6E7M8V0R3Q0N2K2M5QA";
@@ -21,7 +22,7 @@ const prompt = (promptId, status) => ({ prompt_id: promptId, user_message_id: pr
 
 async function fixture(t, overrides = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-kimi-web-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const home = path.join(root, "home"), runtimeDir = path.join(root, "runtime"), cwd = path.join(root, "cwd");
   const now = Date.now(), startedAt = now - 1_000;
   await Promise.all([mkdir(path.join(home, "server", "instances"), { recursive: true }),
@@ -267,7 +268,7 @@ test("a duplicate offer repeats the first submit outcome", async t => {
 
 const wakeFixture = async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-kimi-wake-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const runtimeDir = path.join(root, "workspace", "runtime");
   await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
   const wake = { runtimeDir, endpointId: `kimi_web_${"a".repeat(32)}`, messageId: "message_link" };

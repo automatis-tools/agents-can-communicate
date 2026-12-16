@@ -16,6 +16,7 @@ import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem"
 import { activateAntigravityRelay } from "../../bin/entrypoints/antigravity-relay-binding.mjs";
 import { createFakeIds } from "../helpers/memory-store.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 
@@ -43,7 +44,7 @@ async function fixture(t, { installedPolicy = "actionable" } = {}) {
     api: { sendMessage: async text => { pushed.push(text); return { ok: true, reasonCode: null }; },
       conversationMetadata: async () => ({ ok: true, reasonCode: null }) } });
   await relay.listen();
-  t.after(async () => { await relay.close("test_end"); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await relay.close("test_end"); await removeFixture(root); });
   const adapter = createAntigravityAdapter();
   const activate = () => activateAntigravityRelay({ session, service, runtimeDir, dataHome, adapter });
   const bindings = () => service.listDeliveryBindings({ participantId: "antigravity", now: clock.now() });
@@ -105,7 +106,7 @@ test("the real binary refuses in one line and exits 0 outside an agent shell", a
   // A data home of its own: the launcher otherwise finds the managed runtime
   // installed on this machine and runs that generation instead of this checkout.
   const dataHome = await realpath(await mkdtemp("/tmp/acc-agr-bin-"));
-  t.after(() => rm(dataHome, { recursive: true, force: true }));
+  t.after(() => removeFixture(dataHome));
   const env = { ...process.env, ACC_DATA_HOME: dataHome };
   for (const name of ["ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_CONVERSATION_ID"]) {
     delete env[name];

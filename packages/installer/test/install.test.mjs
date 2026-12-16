@@ -12,6 +12,7 @@ import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const ALL = () => [createClaudeCodeAdapter(), createCodexAdapter(),
   createGeminiCliAdapter(), createKimiAdapter()];
@@ -39,8 +40,8 @@ async function snapshot(root, relative = "") {
 async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-inst-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-inst-data-")));
-  t.after(() => Promise.all([rm(home, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(home),
+    removeFixture(dataHome)]));
 
   // Configuration these clients already have, with settings of the user's own.
   await mkdir(path.join(home, ".gemini"), { recursive: true });

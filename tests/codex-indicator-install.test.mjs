@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 const exec = promisify(execFile);
 const installer = path.resolve("scripts/codex-indicator/install.mjs");
 const posix = { skip: process.platform === "win32" };
@@ -13,7 +14,7 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "acc-codex-install-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   const root = path.join(dir, "User's local $(false) `false` build");
   const binary = path.join(dir, "candidate");
   const stock = path.join(dir, "stock");

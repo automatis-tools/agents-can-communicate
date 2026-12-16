@@ -12,13 +12,14 @@ import { probeNativeDelivery } from "../src/native-delivery.mjs";
 import { newEndpointId, readNativeEndpoint, readySocketPath, socketIsReady, writeNativeEndpoint }
   from "../src/native-endpoint.mjs";
 import { startCodexDaemonServer } from "../../../tests/helpers/codex-daemon.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Measured on windows-latest with Codex 0.159.3: Node's lstat refuses the
 // daemon's AF_UNIX socket file with EACCES, so on Windows the socket counts
 // while its directory lists it; Codex keeps that directory to its user.
 test("windows: the control socket counts while its directory lists it", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cx-win-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const control = path.join(home, "app-server-control");
   await mkdir(control);
   const socketPath = path.join(control, "app-server-control.sock");
@@ -32,7 +33,7 @@ test("windows: the control socket counts while its directory lists it", async t 
 
 test("windows: endpoint records are read where every file reports mode 0o666", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cx-win-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const control = path.join(home, "app-server-control");
   await mkdir(control);
   const socketPath = path.join(control, "app-server-control.sock");
@@ -65,7 +66,7 @@ test("windows: the probe reaches the daemon through the proxy", async t => {
     ? `\\\\.\\pipe\\acc-test-${randomBytes(8).toString("hex")}` : socketPath;
   if (process.platform === "win32") await writeFile(socketPath, "");
   const daemon = await startCodexDaemonServer({ socketPath: listening, cwd: tmpdir() });
-  t.after(async () => { await daemon.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { await daemon.close(); await removeFixture(home); });
   const open = options => openCodexAppServer({ ...options, platform: "win32",
     spawnProxy: () => spawn(process.execPath, [fakeProxy, "app-server", "proxy", "--sock", listening],
       { stdio: ["pipe", "pipe", "ignore"] }) });

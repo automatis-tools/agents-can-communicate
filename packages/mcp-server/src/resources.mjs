@@ -44,7 +44,8 @@ export async function readResource(uri, { service, participantId, workspaceId, s
           { participantId });
       }
       const inbox = await service.listInbox({ workspaceId, sessionId: session.sessionId,
-        generation: session.generation });
+        generation: session.generation,
+        ...(session.ownerToken === undefined ? {} : { ownerToken: session.ownerToken }) });
       return { ...inbox, items: inbox.items.map(item => ({ ...item,
         message: attributedMessage(item.message) })) };
     }

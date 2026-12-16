@@ -7,12 +7,13 @@ import test from "node:test";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("delivery decision provenance survives plan, apply, and maintenance replanning", async t => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-decision-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-decision-data-")));
   t.after(() => Promise.all([home, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+    .map(directory => removeFixture(directory))));
   const context = { home, dataHome };
   const adapter = {
     id: "decision_fixture",

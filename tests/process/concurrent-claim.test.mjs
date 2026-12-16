@@ -12,6 +12,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { createCoordinationService } from "../../packages/core/src/service.mjs";
 import { openFilesystemStore } from "../../packages/storage-filesystem/src/store.mjs";
 import { createFakeClock, createFakeIds } from "../helpers/memory-store.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -57,7 +58,7 @@ try {
 
 test("exactly one independent process acquires an exclusive claim", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-claim-race-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const barrier = path.join(root, "start");
 
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW),

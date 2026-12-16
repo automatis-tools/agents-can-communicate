@@ -10,13 +10,14 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { bakeSkillCommand, writeCliShim, writeHookShim } from "../src/hook-shim.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 
 async function place(t, name = "acc shims") {
   // A space in the path: every Windows profile under "C:\Users\First Last".
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-node-shim-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const dir = path.join(root, name);
   await mkdir(dir, { recursive: true });
   const seen = path.join(root, "seen.json");

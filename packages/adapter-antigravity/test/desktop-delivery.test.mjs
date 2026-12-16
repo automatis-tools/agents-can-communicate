@@ -9,6 +9,7 @@ import { bindDesktop, offerDesktop, refreshDesktop } from "../src/desktop-delive
 import { DESKTOP_PROTOCOL, answersHealth, listDesktopEndpoints, listeningPorts, readDesktopServer }
   from "../src/desktop-endpoint.mjs";
 import { bindNativeSession, offerMessage, refreshNativeSession } from "../src/native-delivery.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Antigravity 2.19.1 on 2026-10-04: one language server for the whole app,
 // its CSRF token on its command line, `agentapi` served on its HTTP port.
@@ -21,7 +22,7 @@ const server = (overrides = {}) => ({ startedAt: STARTED, executable: EXECUTABLE
 
 async function runtime(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ag-desktop-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

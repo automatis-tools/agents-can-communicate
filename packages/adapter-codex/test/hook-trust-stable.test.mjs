@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { installCodexPlugin } from "../src/install.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * The hash Codex trusts a plugin's hooks against.
@@ -39,7 +40,7 @@ async function codexContentHash(root) {
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-trust-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const runner = path.join(home, "acc-hook.mjs");
   await writeFile(runner, "// runner fixture\n");
   const context = { home, codexHome: path.join(home, ".codex"), runner, cli: runner,

@@ -11,6 +11,7 @@ import { loadOwnership, recordInstall } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
 import { SHIM_MARKER, writeLegacyShellActivation } from "../../../tests/helpers/legacy-shell-bootstrap.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Kept cohesive above 300 lines because every case drives one fixture
 // adapter through detection, planning, apply, and ownership on one temporary
@@ -25,7 +26,7 @@ const REUSED = { kind: "native-service", serviceId: "fixture-daemon", preExistin
 async function machine(t, { shell = "zsh" } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-native-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-native-data-")));
-  t.after(() => Promise.all([home, dataHome].map(d => rm(d, { recursive: true, force: true }))));
+  t.after(() => Promise.all([home, dataHome].map(d => removeFixture(d))));
   const vendorDir = path.join(home, "vendor");
   await mkdir(vendorDir);
   const vendor = path.join(vendorDir, "fixture-client");

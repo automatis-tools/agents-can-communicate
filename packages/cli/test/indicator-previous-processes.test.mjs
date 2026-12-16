@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { previousOutput } from "../src/indicator-previous-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 function within(promise, ms, message) {
   let timer;
@@ -35,7 +36,7 @@ async function processFixture(t, { flood = false, partial = false } = {}) {
     if (sockets.size) await within(closed, 3000, "fixture child did not exit").catch(() => {});
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => server.close(resolve));
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(address, resolve); });
   const child = path.join(root, "child.mjs"), parent = path.join(root, "parent.mjs");

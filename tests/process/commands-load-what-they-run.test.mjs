@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { ADAPTER_IDS } from "../../packages/cli/src/adapter-catalog.mjs";
 import { ADAPTER_PACKAGES, adapterPackage, loadedModules, repo } from "../helpers/loaded-modules.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // Every command used to load all six client adapters, the store and the
 // installer: 234 modules for `acc version`, which does no work, and 199 for
@@ -25,7 +26,7 @@ for (const command of ["version", "help"]) {
 
 test("acc status in a workspace no client has joined loads no client adapter", async t => {
   const cwd = await mkdtemp(path.join(tmpdir(), "acc-status-loads-"));
-  t.after(() => rm(cwd, { recursive: true, force: true }));
+  t.after(() => removeFixture(cwd));
   const { from } = await loadedModules(t, [acc, "status"], { cwd });
   assert.notDeepEqual(from("storage-filesystem"), [], "status never opened the store");
   for (const pkg of ADAPTER_PACKAGES) assert.deepEqual(from(pkg), [], `acc status loaded ${pkg}`);

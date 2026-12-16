@@ -1,6 +1,6 @@
 // Real ref bases, executed sentinels and exact target bytes protect routing.
 import assert from "node:assert/strict";
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { validateGatePlan } from "../../scripts/change-plan.mjs";
@@ -9,12 +9,23 @@ import { pushDocsFixture } from "../helpers/push-docs-fixture.mjs";
 import { refLine } from "../helpers/push-fixture.mjs";
 
 const passed = result => assert.equal(result.code, 0, result.stdout + result.stderr);
+const assertDocsPlan = (report, stdout) => {
+  const gate = report.events.find(event => event.event === "total");
+  assert.equal(gate?.scope, "docs");
+  assert.match(gate?.planDigest ?? "", /^[a-f0-9]{64}$/);
+  assert.ok(stdout.includes(`planDigest=${gate.planDigest}`));
+};
 const refs = lines => parsePushRefs(lines.join("\n"), { objectFormat: "sha1" });
 
 test("ordinary docs refs execute their docs selection, exact package smoke and docs-only reuse", async t => {
   const parentCI = process.env.CI;
   const f = await pushDocsFixture(t, { ci: false });
   assert.equal(process.env.CI, parentCI, "local fixture changed parent CI");
+  const temporary = path.join(f.base, "owned-temp");
+  await mkdir(temporary);
+  Object.assign(f.env, { TMPDIR: temporary, TMP: temporary, TEMP: temporary });
+  const diagnostic = path.join(f.base, "local-diagnostic.json");
+  f.env.ACC_GATE_DIAGNOSTIC = diagnostic;
   const input = refLine(f.targetCommit, "docs", f.baseCommit);
   const first = await f.invoke(input); passed(first);
   assert.match(first.stdout, /documentation subset passed: 8 of 9 files/);
@@ -23,10 +34,10 @@ test("ordinary docs refs execute their docs selection, exact package smoke and d
   assert.equal((await f.records("smoke")).length, 1);
   assert.equal((await f.records("packs")).length, 1);
   assert.equal((await f.records("docs"))[0].cwd, await realpath(f.root));
-  const planFile = first.stdout.match(/--selection-plan (.+?) --if-needed/)?.[1];
-  assert.ok(planFile, "hook did not pass an explicit owned selection plan");
-  assert.equal(path.relative(f.root, planFile).startsWith(".."), true);
-  assert.equal(await f.exists(path.dirname(planFile)), false, "external plan owner leaked after success");
+  const report = JSON.parse(await readFile(diagnostic, "utf8"));
+  assertDocsPlan(report, first.stdout);
+  assert.deepEqual((await readdir(temporary)).filter(name => name.startsWith("acc-push-plan-")),
+    [], "external plan owner leaked after success");
   const second = await f.invoke(input); passed(second);
   assert.match(second.stdout, /test gate receipt: hit/);
   assert.match(second.stdout, /documentation gate: .*already passed/);
@@ -48,10 +59,10 @@ test("CI docs refs execute twice without persisting full or docs proof", async t
   const input = refLine(f.targetCommit, "docs", f.baseCommit);
   for (let count = 1; count <= 2; count++) {
     const result = await f.invoke(input); passed(result);
-    assert.match(result.stdout, /--selection-plan .+ --if-needed/);
     assert.match(result.stdout, /test gate receipt: ci-disabled/);
     assert.doesNotMatch(result.stdout, /test gate receipt after run:/);
     const report = JSON.parse(await readFile(diagnostic, "utf8"));
+    assertDocsPlan(report, result.stdout);
     assert.deepEqual(report.receiptDecision, { reused: false, reason: "ci-disabled" });
     assert.equal(Object.hasOwn(report, "inputDigest"), false, "CI computed a reusable proof fingerprint");
     assert.deepEqual(report.events.filter(event => event.event === "fingerprint").map(event => event.result), ["ci-disabled"]);
@@ -205,17 +216,28 @@ test("docs push preserves an external TEMP with spaces and shell metacharacters 
   await mkdir(temporary);
   Object.assign(f.env, { TMPDIR: temporary, TMP: temporary, TEMP: temporary });
   const lifecycle = path.join(f.base, "lifecycle");
+  const observedPlan = path.join(f.base, "observed-plan.json");
   const manifest = JSON.parse(await f.read("package.json"));
   Object.assign(manifest.scripts, { pretest: "node lifecycle.mjs", posttest: "node lifecycle.mjs" });
   await f.write("package.json", JSON.stringify(manifest));
-  await f.write("lifecycle.mjs", `import {appendFileSync} from 'node:fs';
+  // npm can redact or omit argv in stdout. Observe the plan while it exists.
+  await f.write("lifecycle.mjs", `import {appendFileSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+    import {join} from 'node:path';
+    if (process.env.npm_lifecycle_event === 'pretest') {
+      const temporary = ${JSON.stringify(temporary)};
+      const plans = readdirSync(temporary).filter(name => name.startsWith('acc-push-plan-'));
+      if (plans.length !== 1) throw Error('expected exactly one selection plan in the owned TEMP');
+      writeFileSync(${JSON.stringify(observedPlan)}, readFileSync(join(temporary, plans[0], 'selection.json')));
+    }
     appendFileSync(${JSON.stringify(lifecycle)},process.env.npm_lifecycle_event+'\\n');`);
   await f.audit(); const base = await f.commit("npm lifecycle controls");
   await f.write("README.md", "# after special temporary path\n");
   const target = await f.commit("docs under special TEMP");
   const result = await f.invoke(refLine(target, "docs", base)); passed(result);
   assert.match(result.stdout, /documentation subset passed: 8 of 9 files/);
-  assert.ok(result.stdout.includes(temporary), "selection plan was not placed in the owned TEMP");
+  const plan = JSON.parse(await readFile(observedPlan, "utf8"));
+  assert.ok(result.stdout.includes(`planDigest=${plan.planDigest}`),
+    "the selection plan in the owned TEMP must be the one reported by the gate");
   assert.equal((await f.records("docs")).length, 1);
   assert.equal((await f.records("runtime")).length, 0);
   assert.equal((await f.records("smoke")).length, 1);

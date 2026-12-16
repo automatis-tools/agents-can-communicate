@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { PROTOCOL_VERSION } from "../src/server.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { connectMcp } from "../../../tests/helpers/mcp-client.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -20,8 +21,7 @@ export async function withServer(t, run, { env = {}, reuse } = {}) {
   const dataHome = reuse?.dataHome
     ?? await realpath(await mkdtemp(path.join(tmpdir(), "acc-mcp-home-")));
   if (reuse === undefined) {
-    t.after(() => Promise.all([rm(workspace, { recursive: true, force: true }),
-      rm(dataHome, { recursive: true, force: true })]));
+    t.after(() => Promise.all([removeFixture(workspace), removeFixture(dataHome)]));
   }
 
   const client = connectMcp({ cwd: workspace, dataHome, binary, env });

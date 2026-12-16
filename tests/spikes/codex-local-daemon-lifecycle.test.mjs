@@ -11,6 +11,7 @@ import { archive, selectLaunchHook }
 import { createPtyDriver }
   from "../../scripts/e2e/codex-local-daemon-harness.mjs";
 import { POSIX_LIVE_TRANSPORT } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const execute = promisify(execFile);
 const python = async () => (await execute("/usr/bin/env", ["python3", "-c",
@@ -36,7 +37,7 @@ test("loaded resumes require a fresh exact UserPromptSubmit while new launches r
 test("archive confirmation requires every observed popup literal",
   { skip: POSIX_LIVE_TRANSPORT }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-archive-guard-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const pty = createPtyDriver({ python: await python() });
   t.after(() => pty.close().catch(() => null));
   await pty.request({ action: "launch", role: "receiver-b1",
@@ -49,7 +50,7 @@ test("archive confirmation requires every observed popup literal",
 test("archive confirms the precise popup by selecting its second item",
   { skip: POSIX_LIVE_TRANSPORT }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-archive-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const marker = path.join(root, "archive-keys.bin");
   const program = [
     "import os,pathlib,select,sys,tty",

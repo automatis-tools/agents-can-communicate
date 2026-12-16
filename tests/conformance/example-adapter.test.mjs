@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -9,13 +9,14 @@ import { defineAdapter, mergeOwnedConfig, ownedKeys, projectContext, removeOwned
 
 import { assertContextBudget, assertInstallPreservesConfiguration, runAdapterConformance }
   from "./adapter-contract.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // A reference adapter over a fake harness config. It exists so the conformance
 // runner is exercised before any real adapter depends on it: a matrix nothing
 // has ever failed is indistinguishable from a matrix that checks nothing.
 const roots = [];
 after(async () => {
-  await Promise.all(roots.map(root => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.map(root => removeFixture(root)));
 });
 
 const UNRELATED = { theme: "dark", hooks: { UserPromptSubmit: ["someone-elses-hook"] } };

@@ -12,13 +12,14 @@ import { commandHelpText, describeCommand } from "../src/help.mjs";
 import { checkDue, checkingIsOff, fetchLatest, isNewer, noticeUpdate }
   from "../src/update-check.mjs";
 import { runUpdateCommand, upgradeSteps } from "../src/update-command.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const io = { readFile, writeFile, mkdir };
 const answers = version => async () => ({ ok: true, json: async () => ({ version }) });
 
 async function machine(t) {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-upd-")));
-  t.after(() => rm(dataHome, { recursive: true, force: true }));
+  t.after(() => removeFixture(dataHome));
   return dataHome;
 }
 

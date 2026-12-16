@@ -11,10 +11,11 @@ import { stateEnvelope } from "../src/record-id.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { exactMessage, EXACT_NOW as NOW, EXACT_WORKSPACE as WS } from "../../../tests/helpers/exact-transaction-contract.mjs";
 import { INDEX_DIRECTORY } from "../src/index-io.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function legacy(t, storeVersion = 6) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-store-migration-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock(NOW), ids = createFakeIds();
   const opened = await storage.openFilesystemStore({ root, clock, ids, workspaceId: WS });
   await opened.transaction(tx => {

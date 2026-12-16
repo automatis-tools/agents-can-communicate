@@ -57,6 +57,8 @@ test("managed refresh keeps generated Codex hooks and skills in the enrolled dat
     const env = { ...f.env };
     delete env.ACC_DATA_HOME;
     delete env.XDG_DATA_HOME;
+    // Windows defaults to LOCALAPPDATA, not the fixture's HOME.
+    if (windows) env.LOCALAPPDATA = path.join(f.root, "ambient-local-data");
     if (inherited !== undefined) env.ACC_DATA_HOME = inherited;
     const wrongHome = inherited ?? platformDataHome({ platform: process.platform, env });
     const nativeId = `refresh-home-${inherited === undefined ? "absent" : "wrong"}`;

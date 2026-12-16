@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { closedTo, openRegularNoFollow } from "../src/private-files.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("POSIX mode bits decide privacy; Windows, which has none, leaves it to the profile ACL", () => {
   assert.equal(closedTo({ mode: 0o100600 }, 0o077, { platform: "linux" }), true);
@@ -14,7 +15,7 @@ test("POSIX mode bits decide privacy; Windows, which has none, leaves it to the 
 
 test("windows: a regular file opens; a link or a directory at the name does not", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-private-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const file = path.join(root, "record.json");
   await writeFile(file, "{}");
   const handle = await openRegularNoFollow(file, undefined, { platform: "win32" });

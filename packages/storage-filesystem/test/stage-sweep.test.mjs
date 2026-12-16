@@ -9,10 +9,11 @@ import { AccError, EXIT, SCHEMA_VERSION } from "@agents-can-communicate/protocol
 import { sweepAcceptedStages, sweepIfDue } from "../src/stage-sweep.mjs";
 import { openFilesystemStore, storePaths } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, stages) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sweep-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.stage, { recursive: true });
   await mkdir(paths.tmp, { recursive: true });
@@ -300,7 +301,7 @@ const workspaceRecord = () => ({ schemaVersion: SCHEMA_VERSION, workspaceId: WOR
 
 async function liveStore(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-sweep-live-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const store = await openFilesystemStore({ root, clock: createFakeClock(NOW),
     ids: createFakeIds(), workspaceId: WORKSPACE });
   return { root, store, paths: storePaths(root) };

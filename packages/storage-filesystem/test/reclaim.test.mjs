@@ -7,10 +7,11 @@ import test from "node:test";
 import { initialiseActiveJournal, activateJournal } from "../src/active-journal.mjs";
 import { reclaimRetired, reclaimStateRecords } from "../src/reclaim.mjs";
 import { storePaths } from "../src/store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, { active = true } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-reclaim-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   for (const name of ["journal", "locks", "tmp", "stage", "retained"]) {
     await mkdir(paths[name], { recursive: true });

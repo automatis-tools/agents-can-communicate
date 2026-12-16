@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { recordInstall } from "@agents-can-communicate/installer";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -26,7 +27,7 @@ async function machine(t, wiredVersion, accVersion = null) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wired-home-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-wired-data-")));
   t.after(() => Promise.all([home, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   // A package that is not this one, with its own version, exactly as a second
   // global install under another Node version would be.

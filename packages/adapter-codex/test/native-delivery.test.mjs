@@ -9,6 +9,7 @@ import { detectCodex } from "../src/install.mjs";
 import * as native from "../src/native-delivery.mjs";
 import { nativeFixture, THREAD } from "./native-fixture.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const message = { messageId: "message_1", kind: "question", subject: "Synthetic",
   body: "diagnostic peer message" };
@@ -238,7 +239,7 @@ test("replacing the receiver socket with a regular file blocks bind, refresh and
 // cleaning up: the file is still a socket, but nothing accepts on it.
 async function staleControlSocket(t) {
   const root = await realpath(await mkdtemp("/tmp/acc-cx-stale-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const socketPath = path.join(root, "app-server-control", "app-server-control.sock");
   await mkdir(path.dirname(socketPath), { recursive: true });
   // A graceful close unlinks the file, so only a killed listener leaves it.

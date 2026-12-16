@@ -8,6 +8,7 @@ import { askRelay, isSocketSafe } from "../src/native-delivery.mjs";
 import { createRelay } from "../src/relay.mjs";
 import { PROTOCOL_CONTRACT, RELAY_MODES, listRegistrations, relayDir, validRegistration,
   writeRegistration } from "../src/relay-endpoint.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Windows has no Unix socket a relay could listen on that Node can reach, so
 // the relay listens on a named pipe whose name carries 128 random bits and is
@@ -37,7 +38,7 @@ test("windows: a relay creates its pipe name, never a socket path", () => {
 
 test("windows: registrations are read where every file reports mode 0o666", async t => {
   const runtimeDir = await mkdtemp(path.join(tmpdir(), "acc-relay-win-"));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
   await writeRegistration({ runtimeDir, record: registration(PIPE), platform: "win32" });
   const dir = relayDir(await (await import("node:fs/promises")).realpath(runtimeDir));
   await chmod(dir, 0o777);
@@ -59,7 +60,7 @@ test("windows: a relay listens on its pipe and answers its own nonce", {
   skip: process.platform === "win32" ? false : "a named pipe exists only on Windows",
 }, async t => {
   const runtimeDir = await mkdtemp(path.join(tmpdir(), "acc-relay-win-"));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
   const relay = createRelay({ runtimeDir, conversationId: "conversation-1", agyPid: process.pid,
     clientVersion: "1.2.7", isAlive: () => true,
     api: { sendMessage: async () => ({ ok: true }), conversationMetadata: async () => ({ ok: true }) } });
@@ -89,7 +90,7 @@ test("windows: the relay is started with node on its Node shim", async t => {
 test("windows: the hint names the profile's relay shim, with no HOME set", async t => {
   const { nativeActivationHint } = await import("../src/native-delivery.mjs");
   const runtimeDir = await mkdtemp(path.join(tmpdir(), "acc-relay-hint-"));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
   const hint = await nativeActivationHint({ event: { sessionId: "conversation-1" },
     nativeBinding: { state: "degraded" }, runtimeDir, clientPid: 4242,
     env: { USERPROFILE: "C:\\Users\\Ann" }, argvOf: async () => ["agy.exe"], isAlive: () => false,
@@ -117,7 +118,7 @@ test("windows: the relay runs the agy.exe the agent's shell names", async t => {
   const { agentApiCommand } = await import("../src/agentapi.mjs");
   const { chmod: chmodFile, writeFile } = await import("node:fs/promises");
   const dir = await mkdtemp(path.join(tmpdir(), "acc-agy-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   for (const name of ["agy.exe", "agy.cmd"]) {
     await writeFile(path.join(dir, name), "");
     await chmodFile(path.join(dir, name), 0o755);

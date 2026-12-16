@@ -9,12 +9,13 @@ import path from "node:path";
 import test from "node:test";
 
 import { installClaudePlugin } from "../src/install.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // The installer passes `platform` as a detection label ("win32-x64"); the shim
 // form follows the host, named hostPlatform, as in every other adapter.
 test("windows: every plugin hook starts the pinned node on the Node shim, with no shell", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-claude-win-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const runner = path.join(root, "acc-hook.mjs");
   const cli = path.join(root, "acc.mjs");
   await writeFile(runner, "");
@@ -40,7 +41,7 @@ test("windows: every plugin hook starts the pinned node on the Node shim, with n
 
 test("a detection label in `platform` does not choose the shim form", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-claude-label-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const runner = path.join(root, "acc-hook.mjs");
   await writeFile(runner, "");
   await installClaudePlugin({ configDir: path.join(root, ".claude"), runner, cli: runner,

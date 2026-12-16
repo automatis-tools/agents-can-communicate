@@ -36,7 +36,9 @@ export async function bindNative({ adapter, event, hookBinding, clientVersion, p
   const result = await establishNativeBinding({ adapter, event, hookBinding, clientVersion, platform,
     livePolicy: policy, service: context.service, runtimeDir: paths.root,
     clock: context.service.clock, env: context.env,
-    timeoutMs: Math.max(1, Math.min(750, deadline - Date.now())) });
+    // Some native bindings must check an OS permission service. Keep any
+    // opt-in bounded by the hook's own deadline and the native hard cap.
+    timeoutMs: Math.max(1, Math.min(adapter.nativeBindTimeoutMs ?? 750, 1_500, deadline - Date.now())) });
   const diagnosticDeadline = nativeDiagnosticDeadline(deadline);
   if (adapter.nativeDelivery && diagnosticDeadline !== null) {
     await storeNativeAttempt({ runtimeDir: paths.root, harnessSessionId: event.sessionId,

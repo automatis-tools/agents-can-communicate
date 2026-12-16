@@ -15,15 +15,12 @@ function stopTree(child) {
   // Killing it first loses that relationship; an exited PID must never be reused.
   if (child.exitCode !== null || child.signalCode !== null) return;
   const root = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? "C:\\Windows";
+  // Cleanup can outlive the indicator's deadline, including its process exit.
+  const killer = spawn(path.win32.join(root, "System32", "taskkill.exe"),
+    ["/pid", String(child.pid), "/T", "/F"], { detached: true, windowsHide: true, stdio: "ignore" });
   return new Promise(resolve => {
-    // Launcher and cleanup must survive the outer deadline: libuv kills
-    // non-detached Windows children when their spawning Node process exits.
-    const killer = spawn(path.win32.join(root, "System32", "taskkill.exe"),
-      ["/pid", String(child.pid), "/T", "/F"], { detached: true, windowsHide: true, stdio: "ignore" });
-    const timer = setTimeout(() => { killer.kill(); resolve(); }, 1000);
-    const done = () => { clearTimeout(timer); resolve(); };
-    killer.once("error", done);
-    killer.once("exit", done);
+    killer.once("error", resolve);
+    killer.once("exit", resolve);
     killer.unref();
   });
 }
@@ -45,12 +42,28 @@ export async function previousOutput(previous, payload, timeout, signal) {
       // it first can make the shell exit before taskkill inspects its children.
       let cleanup;
       try { cleanup = stopTree(child); } catch { /* Cleanup must fail open. */ }
-      Promise.resolve(cleanup).catch(() => {}).finally(() => {
+      const complete = () => resolve(text.slice(0, LIMIT).trimEnd());
+      const release = () => {
         child?.stdin?.destroy();
         child?.stdout?.destroy();
         if (child?.connected) child.disconnect();
         child?.unref();
-        resolve(text.slice(0, LIMIT).trimEnd());
+        complete();
+      };
+      if (!cleanup) {
+        release();
+        return;
+      }
+      // Let a slow taskkill keep working after the caller's wait expires. Keep
+      // draining stdout, but let the indicator exit while cleanup is in flight.
+      child.stdin?.unref();
+      child.stdout?.unref();
+      child.channel?.unref();
+      child.unref();
+      const wait = setTimeout(complete, 1000);
+      cleanup.then(() => {
+        clearTimeout(wait);
+        release();
       });
     };
     try {

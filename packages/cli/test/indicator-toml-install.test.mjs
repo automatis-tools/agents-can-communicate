@@ -7,13 +7,14 @@ import {createKimiAdapter} from '../../adapter-kimi/src/adapter.mjs';
 import {createGrokAdapter} from '../../adapter-grok/src/adapter.mjs';
 import {readTomlIndicatorSettings} from '@agents-can-communicate/adapter-sdk';
 import {runInShell} from '../../../tests/helpers/host-shells.mjs';
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const platforms = process.platform === 'win32' ? ['win32'] : [process.platform, 'win32'];
 
 for(const [create,version,key,file] of [[createKimiAdapter,'2.1.1','status_line','tui.toml'],[createGrokAdapter,'1.0.46','ui.status_line','config.toml']]) {
  for(const hostPlatform of platforms) test(`${file}/${key} (${hostPlatform} command): install composes the user's command and uninstall restores it`,async t=>{
   const home=await mkdtemp(path.join(tmpdir(),'acc-footer-install-'));
-  t.after(()=>rm(home,{recursive:true,force:true}));
+  t.after(()=>removeFixture(home));
   const adapter=create(),clientHome=path.join(home,adapter.id);
   const reader=path.join(home,'footer-reader.mjs');
   await writeFile(reader,`import {readFile} from 'node:fs/promises';
@@ -41,7 +42,7 @@ for(const [create,version,key,file] of [[createKimiAdapter,'2.1.1','status_line'
  });
  test(`${file}/${key}: unsupported versions keep the footer untouched`,async t=>{
   const home=await mkdtemp(path.join(tmpdir(),'acc-footer-floor-'));
-  t.after(()=>rm(home,{recursive:true,force:true}));
+  t.after(()=>removeFixture(home));
   const adapter=create(),clientHome=path.join(home,adapter.id);
   await mkdir(clientHome,{recursive:true});const config=path.join(clientHome,file),old=`[${key}]\ncommand = "user"\n`;
   await writeFile(config,old);

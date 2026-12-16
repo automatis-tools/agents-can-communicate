@@ -1,7 +1,7 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { realpath } from "node:fs/promises";
+import { removeFixture } from "./fixture-cleanup.mjs";
 
 // Runtime state lives outside the Workspace, so tests need two disposable
 // roots: the Workspace itself and the data home standing in for the platform
@@ -13,7 +13,7 @@ export async function withTempWorkspace(run) {
   try {
     return await run(root);
   } finally {
-    await rm(created, { recursive: true, force: true });
+    await removeFixture(created);
   }
 }
 
@@ -24,7 +24,7 @@ export async function withTempRuntime(run) {
     try {
       return await run({ root, dataHome });
     } finally {
-      await rm(created, { recursive: true, force: true });
+      await removeFixture(created);
     }
   });
 }
@@ -36,6 +36,6 @@ export async function withTempRuntime(run) {
 // are discarded; a developer's temp directory grew by gigabytes across runs.
 export async function fixtureRoot(t, prefix) {
   const created = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(created, { recursive: true, force: true }));
+  t.after(() => removeFixture(created));
   return created;
 }

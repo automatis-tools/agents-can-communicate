@@ -8,6 +8,7 @@ import test from "node:test";
 import { writeControl } from "../src/managed-runtime/state.mjs";
 import { withManagerLock } from "../src/managed-runtime/mutex.mjs";
 import { acquireRuntime, listRuntimeHolds } from "../src/managed-runtime/leases.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const children = new WeakMap();
 
@@ -22,7 +23,7 @@ async function fixture(t) {
         await exited;
       }
     }
-    await rm(parent, { recursive: true, force: true });
+    await removeFixture(parent);
   });
   const root = path.join(parent, "manager");
   const active = { version: "0.4.0", root: path.join(root, "generations", "a") };

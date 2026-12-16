@@ -1,4 +1,5 @@
 import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 // Lazy workspace materialisation. Attachment is
 // universal; durable state is not created merely because a session opened
@@ -30,7 +31,7 @@ export async function isMaterialised(store, workspaceId) {
  * caller opens it ephemerally.
  */
 export async function materialise({ store, clock, ids },
-  { workspaceId, descriptor, reason, opening = null }) {
+  { workspaceId, descriptor, reason, opening = null, owner }) {
   const now = clock.now();
   const staged = [];
   let joined = true;
@@ -40,6 +41,11 @@ export async function materialise({ store, clock, ids },
     // resurrect a closed owner or replace an intent with an older snapshot.
     for (const entry of EPHEMERAL_KINDS) {
       staged.push({ ...entry, records: await store.ephemeral.list(entry.kind) });
+    }
+    if (owner?.ownerToken !== undefined) {
+      const current = tx.get("session", owner.sessionId)
+        ?? staged.find(entry => entry.kind === "session").records.find(record => record.sessionId === owner.sessionId);
+      assertOwnerToken(current, owner.ownerToken);
     }
     if (opening !== null && tx.get("workspace", workspaceId) === null
       && !staged.find(entry => entry.kind === "session").records.some(record =>
@@ -119,8 +125,8 @@ export async function materialise({ store, clock, ids },
   return true;
 }
 
-export async function ensureMaterialised(ports, { workspaceId, descriptor, reason }) {
+export async function ensureMaterialised(ports, { workspaceId, descriptor, reason, owner }) {
   if (await isMaterialised(ports.store, workspaceId)) return true;
-  await materialise(ports, { workspaceId, descriptor, reason });
+  await materialise(ports, { workspaceId, descriptor, reason, owner });
   return true;
 }

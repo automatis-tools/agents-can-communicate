@@ -1,0 +1,8 @@
+{
+  "name": "@agents-can-communicate/adapter-pi",
+  "version": "0.16.1",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/adapter.mjs" },
+  "files": ["COMPATIBILITY.md", "certification.json", "fixtures/", "src/", "extension/"]
+}

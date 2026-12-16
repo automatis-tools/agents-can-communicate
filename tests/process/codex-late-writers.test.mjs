@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { waitForCodexWriters } from "../helpers/codex-late-writers.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // The Codex fixtures wait for a git child that `codex exec` left writing into
 // its home before they remove it. This stands a late writer in for that child.
@@ -13,7 +14,7 @@ const skip = process.platform === "win32" ? "the Codex fixtures that wait are PO
 
 async function home(t) {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "acc-late-writer-")));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   return directory;
 }
 

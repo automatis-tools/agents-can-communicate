@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import * as codexModule from "@agents-can-communicate/adapter-codex";
 import { loadOwnership } from "@agents-can-communicate/installer";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -36,7 +37,7 @@ printf '%s\\n' ${shellLiteral(version)}
 `);
   await chmod(codex, 0o755);
   t.after(() => Promise.all([home, dataHome]
-    .map(directory => rm(directory, { recursive: true, force: true }))));
+    .map(directory => removeFixture(directory))));
 
   // Keep the child free of ambient ACC/Codex/Node state. The absolute Node
   // executable runs ACC; PATH only resolves this disposable fake plus sh tools.

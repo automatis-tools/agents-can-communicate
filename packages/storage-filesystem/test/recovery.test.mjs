@@ -15,13 +15,14 @@ import { JOURNAL_VERSION, readOpenJournals } from "../src/journal.mjs";
 import { publicationPath } from "../src/publication-path.mjs";
 import { openFilesystemStore, storePaths } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const NOW = "2026-08-16T01:00:00.000Z";
 const WORKSPACE = "workspace_a";
 
 async function tempRoot(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-recovery-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return root;
 }
 
@@ -165,7 +166,7 @@ for (const [name, publicationPath] of [
       const root = await tempRoot(t);
       await open(root);
       const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-      t.after(() => rm(outside, { recursive: true, force: true }));
+      t.after(() => removeFixture(outside));
       const sentinel = path.join(outside, "sentinel.json");
       await writeFile(sentinel, "outside\n");
       await writeJournal(root, [{ path: publicationPath(sentinel, root), bytes: null,
@@ -182,7 +183,7 @@ test("journal recovery refuses removal through a symlinked directory", async t =
   const root = await tempRoot(t);
   const store = await open(root);
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   const sentinel = path.join(outside, `${WORKSPACE}.json`);
   await writeFile(sentinel, "outside\n");
   await symlink(outside, path.join(store.paths.state, "workspace"));
@@ -198,7 +199,7 @@ test("ephemeral delete rejects a traversal kind without removing an outside file
   const root = await tempRoot(t);
   const store = await open(root);
   const outside = await realpath(await mkdtemp(path.join(path.dirname(root), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   const sentinel = path.join(outside, "sentinel.json");
   await writeFile(sentinel, "outside\n");
   const escapingKind = path.relative(store.paths.ephemeral, outside);
@@ -213,7 +214,7 @@ test("ephemeral delete rejects a traversal id without removing an outside file",
   const root = await tempRoot(t);
   const store = await open(root);
   const outside = await realpath(await mkdtemp(path.join(path.dirname(root), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   const sentinel = path.join(outside, "sentinel.json");
   await writeFile(sentinel, "outside\n");
   const escapingId = path.relative(path.join(store.paths.ephemeral, "deliveryBinding"),
@@ -229,7 +230,7 @@ test("ephemeral delete refuses a symlinked kind directory", async t => {
   const root = await tempRoot(t);
   const store = await open(root);
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   const sentinel = path.join(outside, "session_a.json");
   await writeFile(sentinel, "outside\n");
   await symlink(outside, path.join(store.paths.ephemeral, "deliveryBinding"));

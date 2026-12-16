@@ -13,6 +13,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { runPushCommand } from "../../scripts/push-targets.mjs";
 import { publicNpmFailure, windowsNpmFixture } from "../helpers/windows-npm-fixture.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = (f, options = {}) => runPushCommand("npm", ["test", "--", "owned & literal"], {
   cwd: f.cwd, env: f.env, platform: "win32", quiet: true, spawnCommand: f.launch, ...options });
@@ -86,7 +87,7 @@ for (const mode of ["spawn throw", "spawn error", "spawn abort", "abort", "overf
       }
       assert.equal(args[0], "/d", "no final validation may start after discovery failure");
       output = options.env.ACC_PUSH_NPM_PROBE;
-      t.after(() => rm(path.dirname(output), { recursive: true, force: true }));
+      t.after(() => removeFixture(path.dirname(output)));
       if (mode === "spawn throw") throw Error("private spawn error");
       child = fakeChild();
       if (mode === "spawn abort") controller.abort();
@@ -194,7 +195,7 @@ test("discovery error after abort still waits for owned taskkill confirmation", 
   let settled = false;
   const outcome = running.then(() => { settled = true; return null; }, error => { settled = true; return error; });
   await ready;
-  t.after(() => rm(path.dirname(output), { recursive: true, force: true }));
+  t.after(() => removeFixture(path.dirname(output)));
   controller.abort();
   child.emit("error", Error("private late error"));
   await new Promise(resolve => setImmediate(resolve));

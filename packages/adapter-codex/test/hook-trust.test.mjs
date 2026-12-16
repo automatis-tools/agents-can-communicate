@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { createCodexAdapter } from "../src/adapter.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * The trust record this client keeps about ACC's hooks.
@@ -42,7 +43,7 @@ async function home(t) {
   const dir = await mkdtemp(path.join(tmpdir(), "acc-hook-trust-"));
   const state = await mkdtemp(path.join(tmpdir(), "acc-hook-trust-state-"));
   t.after(() => Promise.all([dir, state]
-    .map(one => rm(one, { recursive: true, force: true }))));
+    .map(one => removeFixture(one))));
   return { home: dir, stateRoot: state };
 }
 

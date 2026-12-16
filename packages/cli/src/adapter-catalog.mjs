@@ -16,6 +16,8 @@ const LOADERS = Object.freeze({
     .then(module => module.createGrokAdapter()),
   kimi: () => import("@agents-can-communicate/adapter-kimi")
     .then(module => module.createKimiAdapter()),
+  pi: () => import("@agents-can-communicate/adapter-pi")
+    .then(module => module.createPiAdapter()),
 });
 
 export const ADAPTER_IDS = Object.freeze(Object.keys(LOADERS));

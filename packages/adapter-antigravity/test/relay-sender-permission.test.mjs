@@ -9,6 +9,7 @@ import path from "node:path";
 import { offerMessage, refreshNativeSession } from "../src/native-delivery.mjs";
 import { createRelay } from "../src/relay.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 const alive = () => true;
@@ -22,8 +23,8 @@ async function listeningRelay(t) {
     api: { sendMessage: async () => ({ ok: true, reasonCode: null }),
       conversationMetadata: async () => ({ ok: true, reasonCode: null }) } });
   t.after(async () => { await relay.close("test_end");
-    await rm(runtimeDir, { recursive: true, force: true });
-    await rm(socketDir, { recursive: true, force: true }); });
+    await removeFixture(runtimeDir);
+    await removeFixture(socketDir); });
   const { endpointId } = await relay.listen();
   return { runtimeDir, binding: { opaqueEndpointRef: endpointId, clientVersion: "1.2.7" } };
 }

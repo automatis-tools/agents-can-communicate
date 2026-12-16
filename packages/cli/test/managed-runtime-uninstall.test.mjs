@@ -18,6 +18,7 @@ import { activatePending } from "../src/managed-runtime/activation.mjs";
 import { installManaged, uninstallManaged } from "../src/managed-runtime/install.mjs";
 import { writePin } from "../src/managed-runtime/pins.mjs";
 import { readControl, writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A source package in exactly the shape stageOwnGeneration accepts, verified by
 // a real spawned subprocess the way every managed install verifies its
@@ -38,7 +39,7 @@ const installed = adapterId => ({ operations: [{ adapterId, applied: true, summa
 
 test("uninstall retires a live session's holds, and the next install and update need no process to exit", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-uninstall-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const managerRoot = path.join(dataHome, "acc", "runtime");
   const env = { HOME: base, ACC_NO_UPDATE_CHECK: "1" };
@@ -110,7 +111,7 @@ test("uninstall retires a live session's holds, and the next install and update 
 // every hold, and the spec now says so.
 test("uninstalling one of several targets retires nothing", async t => {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-uninstall-partial-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const dataHome = path.join(base, "data");
   const managerRoot = path.join(dataHome, "acc", "runtime");
   const env = { HOME: base, ACC_NO_UPDATE_CHECK: "1" };

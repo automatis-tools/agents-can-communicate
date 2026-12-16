@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { approvedProcessIsDead, readMaintenancePid, startTimeValid, verifyMaintenanceProcess }
   from "../src/maintenance-host.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Measured on windows-latest with Codex 0.159.3 under a standard user:
 // - daemon.pid is {"pid","processStartTime" (a FILETIME string),"executableIdentity"};
@@ -18,7 +19,7 @@ const STARTED = "134353058576369051";
 
 async function daemonHome(t) {
   const codexHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cx-mh-")));
-  t.after(() => rm(codexHome, { recursive: true, force: true }));
+  t.after(() => removeFixture(codexHome));
   const packageDir = path.join(codexHome, "packages", "app-server-daemon");
   const release = path.join(packageDir, "releases", "0.159.3-x86_64-pc-windows-msvc");
   await mkdir(path.join(release, "bin"), { recursive: true });

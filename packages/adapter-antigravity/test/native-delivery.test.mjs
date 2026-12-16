@@ -10,6 +10,7 @@ import { bindNativeSession, isPrintMode, nativeActivationHint, offerMessage, pla
 import { createRelay } from "../src/relay.mjs";
 import { listRegistrations } from "../src/relay-endpoint.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const CONVERSATION = "3ed65ea5-31f2-4ddf-b6c7-e3c85a9a3c29";
 const alive = () => true;
@@ -23,7 +24,7 @@ async function running(t, { api } = {}) {
     api: api ?? { sendMessage: async text => { sent.push(text); return { ok: true, reasonCode: null }; },
       conversationMetadata: async () => ({ ok: true, reasonCode: null }) } });
   t.after(async () => { await relay.close("test_end");
-    await rm(runtimeDir, { recursive: true, force: true }); await rm(socketDir, { recursive: true, force: true }); });
+    await removeFixture(runtimeDir); await removeFixture(socketDir); });
   const listening = await relay.listen();
   return { runtimeDir, relay, sent, endpointId: listening.endpointId };
 }
@@ -139,7 +140,7 @@ const kept = async (...args) => (await ask(...args))?.line ?? null;
 
 test("an ignored ask comes back on the next turn and stops after three", async t => {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
 
   assert.equal(await kept(runtimeDir), ASK);
   assert.equal(await kept(runtimeDir), ASK, "the first ask was ignored");
@@ -151,7 +152,7 @@ test("an ignored ask comes back on the next turn and stops after three", async t
 
 test("overlapping asks cannot pass three", async t => {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
 
   const results = await Promise.all(Array.from({ length: 8 }, () => ask(runtimeDir)));
 
@@ -161,7 +162,7 @@ test("overlapping asks cannot pass three", async t => {
 
 test("a hint the runner does not keep does not spend an ask", async t => {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
 
   for (let n = 0; n < 3; n += 1) {
     const offered = await ask(runtimeDir);
@@ -177,7 +178,7 @@ test("a hint the runner does not keep does not spend an ask", async t => {
 
 test("a marker left by the one-ask rule does not block a later ask", async t => {
   const runtimeDir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
-  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  t.after(() => removeFixture(runtimeDir));
   const asked = path.join(runtimeDir, "native", "antigravity-asked");
   await mkdir(asked, { recursive: true });
   await writeFile(path.join(asked, createHash("sha256").update(CONVERSATION).digest("hex")), "");
@@ -198,7 +199,7 @@ test("a serving relay is not asked, and an active binding never spends an ask", 
     "once that relay is gone the conversation can be asked");
 
   const quiet = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hint-")));
-  t.after(() => rm(quiet, { recursive: true, force: true }));
+  t.after(() => removeFixture(quiet));
   assert.equal(await ask(quiet, CONVERSATION, { nativeBinding: { state: "active" } }), null);
   assert.equal(await kept(quiet), ASK, "an active binding does not spend one of the three");
   assert.equal(await ask(quiet, "other-off", { nativeBinding: { state: "off" } }), null);

@@ -8,6 +8,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import { askConfirmation } from "../src/confirm.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * The question `acc config init` asks.
@@ -66,7 +67,7 @@ test("a build with no way to ask says so instead of answering for the reader", a
 
   const cwd = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ask-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-ask-data-")));
-  t.after(() => Promise.all([cwd, dataHome].map(dir => rm(dir, { recursive: true, force: true }))));
+  t.after(() => Promise.all([cwd, dataHome].map(dir => removeFixture(dir))));
 
   const said = [];
   const stream = list => ({ isTTY: true, write: (text, done) => { list.push(text); done(); } });

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { EXIT } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -18,8 +19,8 @@ async function workspace(t) {
   // a degraded one.
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cli-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-home-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
 
   const run = async (argv, options = {}) => {
     try {
@@ -157,7 +158,7 @@ test("doctor reports a healthy store and status counts live sessions", async t =
 test("two directories are two workspaces, and runtime state stays outside both", async t => {
   const { json, root, dataHome } = await workspace(t);
   const other = await realpath(await mkdtemp(path.join(tmpdir(), "acc-other-")));
-  t.after(() => rm(other, { recursive: true, force: true }));
+  t.after(() => removeFixture(other));
 
   await attach(json, "visual");
   const elsewhere = await execFileAsync(process.execPath,

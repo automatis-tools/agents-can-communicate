@@ -8,10 +8,11 @@ import { rewrittenCodexConfig, clientTables } from "../../../tests/helpers/codex
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
 // A Windows path is written escaped in TOML: C:\\Users, not C:\Users.
 import { tomlString } from "@agents-can-communicate/adapter-sdk";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-config-ownership-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const context = { home, stateRoot: path.join(home, "data", "acc"), hostPlatform: POSIX_FORM };
   const file = path.join(home, ".codex", "config.toml");
   await mkdir(path.dirname(file), { recursive: true });

@@ -12,13 +12,14 @@ import { runProcess } from "../../../tests/helpers/run-process.mjs";
 import { createStoreIoProbe } from "../../../tests/helpers/store-io-probe.mjs";
 import { SCHEMA_VERSION } from "@agents-can-communicate/protocol";
 import { INDEX_DIRECTORY } from "../src/index-io.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exact = { kinds: ["message"], exactKinds: ["message"] };
 const lookup = (store, key) => store.transaction(
   tx => tx.lookup("messageByClientKey", [WS, "participant_a", key]), exact);
 async function fixture(t, count = 600, { receipts = 0 } = {}) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-index-progress-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const clock = createFakeClock(NOW), ids = createFakeIds();
   const store = await openFilesystemStore({ root, workspaceId: WS, clock, ids });
   await store.transaction(tx => {

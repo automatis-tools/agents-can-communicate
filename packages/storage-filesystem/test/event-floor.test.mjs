@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,13 +10,14 @@ import { publishAtomic } from "../src/atomic-json.mjs";
 import { raiseEventFloor, readEventFloor } from "../src/event-floor.mjs";
 import { openFilesystemStore, storePaths } from "../src/store.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const WORKSPACE = "workspace_a";
 const NOW = "2026-09-24T01:00:00.000Z";
 
 async function store(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-floor-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const opened = await openFilesystemStore({ root, clock: createFakeClock(NOW),
     ids: createFakeIds(), workspaceId: WORKSPACE });
   return { root, store: opened };
@@ -111,7 +112,7 @@ test("trimming leaves no detached directory behind", async t => {
 
 test("a publication survives the sweep taking its staging directory away", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-stage-race-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   await mkdir(paths.tmp, { recursive: true });
   await mkdir(paths.stage, { recursive: true });

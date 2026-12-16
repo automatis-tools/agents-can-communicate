@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,12 +10,12 @@ import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership, verifyOwned } from "../src/ownership.mjs";
 import { planInstallation } from "../src/plan.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function machine(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-recover-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-recover-data-")));
-  t.after(() => Promise.all([rm(home, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(home), removeFixture(dataHome)]));
   await mkdir(path.join(home, ".gemini"), { recursive: true });
   await writeFile(path.join(home, ".gemini", "settings.json"), '{"theme":"dark"}\n');
   await writeFile(path.join(home, "config.toml"), 'default_model = "k3"\n');

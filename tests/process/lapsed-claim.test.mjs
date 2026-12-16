@@ -7,6 +7,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -25,7 +26,7 @@ const hook = path.join(repo, "bin", "acc-hook.mjs");
  */
 async function workspace(t) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-lapsed-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = { ...process.env, ACC_DATA_HOME: path.join(base, "data"),

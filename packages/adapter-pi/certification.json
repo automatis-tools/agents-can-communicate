@@ -1,0 +1,23 @@
+{
+  "evidence": [
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "win32-x64",
+      "observedAt": "2026-12-06",
+      "capability": "delivery.livePush",
+      "fixture": "fixtures/pi-loopback-wake-1.8.0.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "pi-loopback-wake-cross-session",
+      "idleBehavior": "an actionable ACC reply was delivered to the receiver's authenticated loopback endpoint and started a follow-up turn",
+      "busyBehavior": "Pi queued the wake as a follow-up after the current tool run; the receiver read the ACC message and the receipt advanced to retrieved",
+      "authorityLevel": "context",
+      "limitations": [
+        "captured on Windows x64 with two interactive Pi 1.8.0 sessions",
+        "the wake carried only a message id; the body remained in the durable ACC inbox",
+        "transport acceptance and client receipt were verified; no latency bound is certified"
+      ],
+      "result": "pass"
+    }
+  ]
+}

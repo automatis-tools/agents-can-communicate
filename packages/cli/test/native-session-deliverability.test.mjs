@@ -7,6 +7,7 @@ import test from "node:test";
 import { nativeRemediation } from "../src/native-delivery-status.mjs";
 import { describeNative } from "../src/doctor-command.mjs";
 import { nativeSessionLines, updateNativeSessions } from "../src/native-session-diagnostics.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Doctor's old answer came from the binding record alone: present, policy on,
 // lease not yet expired. That is handshake state, not deliverability, and on a
@@ -19,7 +20,7 @@ const BOUND = "0.153.4";
 
 async function runtimeDir(t) {
   const dir = await mkdtemp(path.join(tmpdir(), "acc-doctor-deliverability-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

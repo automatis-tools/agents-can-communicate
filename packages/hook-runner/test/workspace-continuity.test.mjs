@@ -9,6 +9,7 @@ import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { hermeticEnv } from "@agents-can-communicate/cli";
 import { runHook } from "../src/runner.mjs";
 import { parseOwnerHeader } from "../../../tests/helpers/owner-header.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 const platform = `${process.platform}-${process.arch}`;
@@ -27,7 +28,7 @@ const adapter = {
 
 async function fixture(t, parentGit = false) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-room-continuity-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const parent = path.join(root, "project");
   const web = path.join(parent, "web");
   const api = path.join(parent, "api");

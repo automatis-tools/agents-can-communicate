@@ -4,6 +4,7 @@ import { AccError, EXIT, SCHEMA_VERSION, createId, validateRecord }
 import { claimResources, releaseSelectors, selectReleaseClaims } from "./claim-selectors.mjs";
 import { ensureMaterialised } from "./materialisation.mjs";
 import { classifySessionPresence } from "./sessions.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 const GLOB = "/**";
 
@@ -47,6 +48,7 @@ export function createClaimService(ports, sessions) {
       throw new AccError(EXIT.CONFLICT, `cannot ${action} with a replaced session generation`,
         { sessionId: input.sessionId });
     }
+    assertOwnerToken(current, input.ownerToken);
     return current;
   }
 
@@ -92,7 +94,7 @@ export function createClaimService(ports, sessions) {
     resources = claimResources(resources);
     const workspaceId = session.workspaceId;
     await ensureMaterialised(ports, { workspaceId, descriptor: input.descriptor,
-      reason: "durable_object" });
+      reason: "durable_object", owner: input });
     return store.transaction(async tx => {
       await requireOwner(input, "claim", tx);
       const now = clock.now();

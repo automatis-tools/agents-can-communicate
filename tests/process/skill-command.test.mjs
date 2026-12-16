@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { ALL_ADAPTERS, clientContext } from "@agents-can-communicate/cli";
 
 import { modelShells, runInShell } from "../helpers/host-shells.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const windows = process.platform === "win32";
@@ -32,7 +33,7 @@ const acc = path.join(repo, "bin", "acc.mjs");
  */
 async function installed(t, adapterId, relative) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-skill-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   // The adapter's own install, not `acc install`: that one first asks whether
   // the client is on this machine, and what is under test here is what gets
   // written, not which clients happen to be installed on the test runner.
@@ -148,8 +149,14 @@ test("every shipped skill is templated, none forgotten", async () => {
     }
   }
 
-  assert.equal(roots.length, ADAPTERS.length, roots.map(item => item.file).join("\n"));
-  for (const { file, text } of roots) {
+  const piSkill = roots.find(item => item.file.includes(`${path.sep}adapter-pi${path.sep}`));
+  assert.equal(roots.length, ADAPTERS.length + 1, roots.map(item => item.file).join("\n"));
+  assert.notEqual(piSkill, undefined, "the Pi extension skill was not discovered");
+  assert.equal(piSkill.text.includes("{{ACC}}"), false,
+    "the Pi skill uses MCP tools and must not ship CLI template placeholders");
+  assert.match(piSkill.text, /`acc_status`[\s\S]*`acc_inbox`/,
+    "the Pi skill does not teach its native ACC MCP tools");
+  for (const { file, text } of roots.filter(item => item !== piSkill)) {
     assert.match(text, /\{\{ACC\}\}/, `${file} ships without the placeholder to replace`);
   }
 });

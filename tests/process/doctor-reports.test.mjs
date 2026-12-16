@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { writeFakeClient } from "../helpers/fake-client.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -26,7 +27,7 @@ async function machine(t) {
   await mkdir(project, { recursive: true });
   await mkdir(bin, { recursive: true });
   t.after(() => Promise.all([home, dataHome]
-    .map(dir => rm(dir, { recursive: true, force: true }))));
+    .map(dir => removeFixture(dir))));
 
   // A client of this machine's own, so the test asks the same questions
   // everywhere. Detection spawns the real binary, and CI has none of the four

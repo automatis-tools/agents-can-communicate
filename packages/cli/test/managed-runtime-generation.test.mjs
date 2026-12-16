@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 
 import { stageOwnGeneration } from "../src/managed-runtime/generation.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // `hold` is a fresh, per-call staging-hold handle (see managed-runtime-
 // retention.test.mjs for its lifecycle); it is expected to differ between
@@ -13,7 +14,7 @@ const stable = ({ hold, ...rest }) => rest;
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-generation-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const packageRoot = path.join(root, "source"), managerRoot = path.join(root, "manager");
   const manifest = { name: "agents-can-communicate", version: "0.4.0", files: ["bin/"],
     bundleDependencies: ["@agents-can-communicate/example"] };

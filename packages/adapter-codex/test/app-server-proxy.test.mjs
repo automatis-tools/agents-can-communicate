@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { initializeCodex, openCodexAppServer, probeCodexQueue, proxyCommand }
   from "../src/app-server-client.mjs";
 import { startCodexDaemonServer } from "../../../tests/helpers/codex-daemon.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Node cannot connect to an AF_UNIX socket on Windows, and the Codex daemon
 // listens on one there. Measured on windows-latest with Codex 0.159.3 under a
@@ -23,7 +24,7 @@ test("windows: the app server is reached through the proxy's stdio", async t => 
   const socketPath = process.platform === "win32"
     ? `\\\\.\\pipe\\acc-test-${randomBytes(8).toString("hex")}` : path.join(dir, "s.sock");
   const daemon = await startCodexDaemonServer({ socketPath, cwd: dir });
-  t.after(async () => { await daemon.close(); await rm(dir, { recursive: true, force: true }); });
+  t.after(async () => { await daemon.close(); await removeFixture(dir); });
   const spawned = [];
   const spawnProxy = target => {
     spawned.push(target);

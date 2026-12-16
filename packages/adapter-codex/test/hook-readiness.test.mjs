@@ -8,6 +8,7 @@ import { createCodexAdapter } from "../src/adapter.mjs";
 import { createCodexDiscovery } from "../src/native-discovery.mjs";
 import { maintenanceFixture } from "./maintenance-fixture.mjs";
 import { posixTransportTest } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // #427: doctor asked for a hook review on every run, even while Codex ran all
 // of ACC's hooks. It now takes Codex's own answer from a verified daemon, and
@@ -23,7 +24,7 @@ const accHooks = (overrides = {}) => EVENTS.map(eventName => ({
 async function installed(t, readHookReadiness) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-readiness-"));
   const stateRoot = await mkdtemp(path.join(tmpdir(), "acc-readiness-state-"));
-  t.after(() => Promise.all([home, stateRoot].map(one => rm(one, { recursive: true, force: true }))));
+  t.after(() => Promise.all([home, stateRoot].map(one => removeFixture(one))));
   const calls = [];
   const adapter = createCodexAdapter({ discovery: { discoverNativeSessions: async () => [],
     readHookReadiness: async request => { calls.push(request); return readHookReadiness(request); } } });

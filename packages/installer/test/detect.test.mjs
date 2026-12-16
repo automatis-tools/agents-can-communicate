@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { detectInstallation } from "../src/detect.mjs";
 import { fakePath, writeFakeClient } from "../../../tests/helpers/fake-client.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Adapters reduced to what detection uses. The real ones are exercised in the
 // install tests; here the point is the detection rules themselves.
@@ -25,7 +26,7 @@ const probeFor = table => async command => table[command] ?? null;
 
 async function home(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-detect-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 

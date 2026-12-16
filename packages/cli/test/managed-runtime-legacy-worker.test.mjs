@@ -9,6 +9,7 @@ import nodeTest from "node:test";
 const test = (name, fn) => nodeTest(name, { skip: process.platform === "win32" ? "Unix process identity and signals" : false }, fn);
 import { inspectWorker, retireLegacyUpdateWorker } from "../src/managed-runtime/management-recovery.mjs";
 import { readControl, writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,7 +27,7 @@ await withManagerLock(process.argv[2] + '/worker', async () => {
 });\n`);
   const child = spawn(process.execPath, [script, root], { stdio: ["ignore", "pipe", "pipe"] });
   const exit = once(child, "exit");
-  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await exit; await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await exit; await removeFixture(root); });
   await once(child.stdout, "data");
   return { root, child, exit, active };
 }

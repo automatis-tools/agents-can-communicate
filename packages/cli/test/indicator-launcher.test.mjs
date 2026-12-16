@@ -7,11 +7,12 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { writeLaunchers } from "../src/managed-runtime/launchers.mjs";
 import { writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 test("a saved indicator launcher follows an update without leases or a surviving old generation", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-indicator-launcher-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const generations = path.join(root, "generations");
   for (const version of ["1.0.0", "1.0.1"]) {
     const bin = path.join(generations, version, "bin");

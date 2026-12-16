@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { activatePending, processStartedAt, sweepStaleBindings } from "../src/managed-runtime/activation.mjs";
 import { writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * A binding whose pid the operating system gave to another program (#276).
@@ -22,7 +23,7 @@ const alive = () => true;
 
 async function fixture(t) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-reused-pid-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const active = { version: "0.9.1", root: path.join(root, "generations", "old"), storeVersion: 6 };
   const pending = { version: "0.10.2", root: path.join(root, "generations", "new"), storeVersion: 7 };

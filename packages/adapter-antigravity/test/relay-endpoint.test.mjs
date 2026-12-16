@@ -7,10 +7,11 @@ import nodeTest from "node:test";
 import { PROTOCOL_CONTRACT, RELAY_MODES, listRegistrations, newRelayId, readRegistration,
   relayDir, removeRegistration, writeRegistration } from "../src/relay-endpoint.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function runtime(t) {
   const dir = await realpath(await mkdtemp(path.join(tmpdir(), "acc-relay-reg-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => removeFixture(dir));
   return dir;
 }
 const record = (overrides = {}) => ({ schemaVersion: 1, endpointId: newRelayId(),

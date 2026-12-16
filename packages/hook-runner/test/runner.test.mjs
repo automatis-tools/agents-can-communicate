@@ -8,6 +8,7 @@ import { projectContext, projectContextResult } from "@agents-can-communicate/ad
 import { recordInstall } from "@agents-can-communicate/installer";
 
 import { canonicalTarget, covers, resourceFor, runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // Kept cohesive above 300 lines because these tests share one real hook/store
 // harness and jointly prove its fail-open lifecycle, guard, and turn-delivery
@@ -87,8 +88,8 @@ function nativeHookAdapter(onBind = () => {}, policySource) {
 async function workspace(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hook-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   return { root, dataHome };
 }
 

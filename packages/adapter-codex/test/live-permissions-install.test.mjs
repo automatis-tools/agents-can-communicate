@@ -8,10 +8,11 @@ import { fileURLToPath } from "node:url";
 
 import { createCodexAdapter } from "../src/adapter.mjs";
 import { applyPlan, detectInstallation, planInstallation } from "@agents-can-communicate/installer";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, before = "") {
   const home = await mkdtemp(path.join(tmpdir(), "acc-codex-permissions-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const codexHome = path.join(home, ".codex");
   await mkdir(codexHome);
   const file = path.join(codexHome, "config.toml");

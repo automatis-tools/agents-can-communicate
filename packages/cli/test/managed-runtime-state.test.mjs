@@ -7,10 +7,11 @@ import path from "node:path";
 import test from "node:test";
 import { readControl, writeControl } from "../src/managed-runtime/state.mjs";
 import { withManagerLock } from "../src/managed-runtime/mutex.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const parent = await realpath(await mkdtemp(path.join(tmpdir(), "acc-manager-state-")));
-  t.after(() => rm(parent, { recursive: true, force: true }));
+  t.after(() => removeFixture(parent));
   const root = path.join(parent, "manager");
   const active = { version: "0.4.0", root: path.join(root, "generations", "a") };
   const control = { schemaVersion: 1, active, pending: null, phase: "ready", auto: true,

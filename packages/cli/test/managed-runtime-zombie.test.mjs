@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,6 +10,7 @@ import { acquireRuntime } from "../src/managed-runtime/leases.mjs";
 import { writePin } from "../src/managed-runtime/pins.mjs";
 import { prepareRefresh } from "../src/managed-runtime/refresh.mjs";
 import { writeControl } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * A zombie has exited; only its parent has not collected it (#280).
@@ -23,7 +24,7 @@ const alive = () => true;
 
 async function fixture(t) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-zombie-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const active = { version: "0.9.1", root: path.join(root, "generations", "old"), storeVersion: 6 };
   const pending = { version: "0.10.3", root: path.join(root, "generations", "new"), storeVersion: 7 };

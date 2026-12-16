@@ -4,10 +4,11 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {configureTomlIndicator} from '../src/toml-indicator.mjs';
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, source) {
  const dir=await mkdtemp(path.join(tmpdir(),'acc-toml-indicator-'));
- t.after(()=>rm(dir,{recursive:true,force:true}));
+ t.after(()=>removeFixture(dir));
  const file=path.join(dir,'tui.toml'), marker=path.join(dir,'marker.json');
  if(source!==null)await writeFile(file,source);
  return {file,marker,table:['status_line'],enabled:true,set:{command:'acc-reader'},defaults:{},dir};

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const execute = promisify(execFile);
 const runner = new URL("../src/runner.mjs", import.meta.url).href;
@@ -42,8 +43,8 @@ async function invoke(env) {
 test("a beforeTurn in a later process recovers a startup hook that never bound", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-hook-process-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-data-process-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   const env = { ACC_TEST_DATA_HOME: dataHome, ACC_TEST_WORKSPACE: root };
 
   const first = await invoke(env);

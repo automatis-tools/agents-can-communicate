@@ -10,6 +10,7 @@ import { createAntigravityAdapter } from "@agents-can-communicate/adapter-antigr
 import { createGeminiCliAdapter } from "@agents-can-communicate/adapter-gemini-cli";
 import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { createKimiAdapter } from "@agents-can-communicate/adapter-kimi";
+import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 
 /**
  * Every address a reader is shown has to be one the product accepts.
@@ -37,7 +38,7 @@ const repo = fileURLToPath(new URL("../..", import.meta.url));
 
 const ADAPTER_IDS = new Set([createAntigravityAdapter(), createClaudeCodeAdapter(),
   createCodexAdapter(), createGeminiCliAdapter(), createGrokAdapter(),
-  createKimiAdapter()].map(a => a.id));
+  createKimiAdapter(), createPiAdapter()].map(a => a.id));
 
 // A participant id as an adapter writes one: `<adapter>-<suffix>`. Documentation
 // may also show an angle-bracket placeholder, which no reader mistakes for a name.

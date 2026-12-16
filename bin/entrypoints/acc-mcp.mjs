@@ -5,7 +5,7 @@ import { EXIT, createId } from "@agents-can-communicate/protocol";
 import { createCoordinationService } from "@agents-can-communicate/core";
 import { readInstalledLivePolicy } from "@agents-can-communicate/installer/live-policy";
 import { createDeliveryRouter } from "@agents-can-communicate/delivery-router";
-import { registerDiscoveredSessions } from "@agents-can-communicate/hook-runner";
+import { registerDiscoveredSessions, registerNativeSession } from "@agents-can-communicate/hook-runner";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 import { loadAdapter, loadAdapters } from "@agents-can-communicate/cli/adapters";
 import { createGitProbe } from "@agents-can-communicate/cli/git-probe";
@@ -31,6 +31,11 @@ if (process.argv.length > 2) {
 }
 
 const participantId = process.env.ACC_MCP_PARTICIPANT ?? "mcp";
+const launchText = process.env.ACC_PI_LAUNCH;
+delete process.env.ACC_PI_LAUNCH; // Do not pass an ownership credential to other subprocesses.
+let mcpLaunch = null;
+try { if (launchText) mcpLaunch = JSON.parse(launchText); } catch { /* Ownership proof is optional. */ }
+const piParticipant = /^pi-[A-Za-z0-9-]{16,80}$/.test(participantId);
 const clock = { now: () => new Date().toISOString() };
 const ids = { next: kind => createId(kind, randomBytes) };
 
@@ -63,6 +68,14 @@ try {
   return;
 }
 const { descriptor, paths, service } = workspace;
+const resolveNativeOwner = piParticipant ? async () => {
+  if (mcpLaunch === null) return null;
+  const adapter = await loadAdapter("pi");
+  const result = await registerNativeSession({ adapterId: "pi", adapters: { pi: adapter },
+    mcpLaunch, event: { cwd: process.cwd() }, clientPid: process.ppid, workspaceId: descriptor.id,
+    dataHome, env: process.env });
+  return result.registered ? result : null;
+} : undefined;
 
 await serve({
   input: process.stdin,
@@ -76,6 +89,7 @@ await serve({
         adapterId: adapter.id }) }),
     workspaceId: descriptor.id,
     participantId,
+    resolveNativeOwner,
     descriptor,
     runtimeDir: paths.root,
     registerNativeSessions: () => registerDiscoveredSessions({ loadAdapters,

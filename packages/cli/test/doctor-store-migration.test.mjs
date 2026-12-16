@@ -15,10 +15,11 @@ import { acquireRuntime } from "../src/managed-runtime/leases.mjs";
 import { listActivationBlockers } from "../src/managed-runtime/activation.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { exactMessage, EXACT_NOW as NOW } from "../../../tests/helpers/exact-transaction-contract.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t, managed = true) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-doctor-migration-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const project = path.join(root, "project"), home = path.join(root, "home"), dataHome = path.join(root, "data");
   for (const dir of [project, home, dataHome]) await mkdir(dir);
   const descriptor = await discoverWorkspace({ cwd: project, gitProbe: async () => null });

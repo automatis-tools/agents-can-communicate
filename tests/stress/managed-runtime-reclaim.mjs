@@ -10,6 +10,7 @@ import test from "node:test";
 import { reclaimGenerations } from "../../packages/cli/src/managed-runtime/activation.mjs";
 import { holdStagedGeneration, releaseStagingHold } from "../../packages/cli/src/managed-runtime/staging.mjs";
 import { writeControl } from "../../packages/cli/src/managed-runtime/state.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 async function fixtureControl(root, { active, pending = null, phase = "ready" } = {}) {
   await writeControl(root, { schemaVersion: 1, active: { version: "0.0.0", root: active },
@@ -30,7 +31,7 @@ test("a staging hold racing reclaim never loses, across many jittered interleavi
   // are built once; each trial races on a fresh target and then removes it and
   // its hold, so every reclaim still reads all 40 decoys while the hold lands.
   const root = await mkdtemp(path.join(tmpdir(), "acc-retain-race-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const activeRoot = path.join(root, "generations", "0.4.0-active");
   await mkdir(activeRoot, { recursive: true });
   await fixtureControl(root, { active: activeRoot });

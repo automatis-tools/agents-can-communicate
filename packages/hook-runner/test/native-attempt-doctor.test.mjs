@@ -9,6 +9,7 @@ import { createClaudeCodeAdapter } from "@agents-can-communicate/adapter-claude-
 import { recordInstall } from "@agents-can-communicate/installer";
 import { runHook } from "../src/runner.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 // A hook process ends within its own budget, 5 s, whatever its optional diagnostics do. The
@@ -24,7 +25,7 @@ async function machine(t) {
   const project = path.join(home, "project");
   const dataHome = path.join(home, "data");
   await mkdir(project);
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const env = { HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1", PATH: "",
     GIT_DIR: "", GIT_WORK_TREE: "" };
   const doctor = async (json = true) => {

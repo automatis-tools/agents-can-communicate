@@ -12,6 +12,7 @@ import { createFakeClock, createFakeIds, createMemoryStore } from "../helpers/me
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -97,7 +98,7 @@ test("a kinds-scoped snapshot returns those kinds and leaves the rest empty", as
 /** The narrowing must not have changed what the guard decides. */
 async function workspace(t) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-scope-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => removeFixture(base));
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);

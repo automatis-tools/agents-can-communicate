@@ -9,6 +9,7 @@ import { readActiveJournal } from "../src/active-journal.mjs";
 import { createMemoryStore, createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { exactMessage, EXACT_NOW as NOW, EXACT_WORKSPACE as WS } from "../../../tests/helpers/exact-transaction-contract.mjs";
 import { INDEX_DIRECTORY } from "../src/index-io.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const key = client => [WS, "participant_a", client];
 const exact = { kinds: ["message", "receipt"], exactKinds: ["message", "receipt"] };
@@ -21,7 +22,7 @@ const event = id => ({ schemaVersion: SCHEMA_VERSION, eventId: id, workspaceId: 
   actorSessionId: "session_a", type: "message.recorded", occurredAt: NOW, payload: {} });
 async function fixture(t, failAt) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-index-cache-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const store = await openFilesystemStore({ root, workspaceId: WS,
     clock: createFakeClock(NOW), ids: createFakeIds(), failAt });
   return { root, store, manifestFile: path.join(root, INDEX_DIRECTORY, "cache.json") };

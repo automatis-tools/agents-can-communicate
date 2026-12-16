@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // A session start asks the client for its version and reads the process table
 // to find the client's pid. Neither needs the other. On Windows the first starts
@@ -14,8 +15,8 @@ import { runHook } from "../src/runner.mjs";
 test("a session start reads the process table while the client reports its version", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-start-probes-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-start-probes-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   let tableStarted;
   const table = new Promise(resolve => { tableStarted = resolve; });
   const seen = {};
@@ -65,8 +66,8 @@ test("a session start reads the process table while the client reports its versi
 test("a session start begins reading the process table before it opens the store", async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-start-table-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-start-table-data-")));
-  t.after(() => Promise.all([rm(root, { recursive: true, force: true }),
-    rm(dataHome, { recursive: true, force: true })]));
+  t.after(() => Promise.all([removeFixture(root),
+    removeFixture(dataHome)]));
   let storeExisted = null;
   const adapter = {
     id: "fixture",

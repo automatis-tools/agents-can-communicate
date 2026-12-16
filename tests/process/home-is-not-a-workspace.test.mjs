@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const acc = path.join(path.resolve(import.meta.dirname, "..", ".."), "bin", "acc.mjs");
@@ -20,7 +21,7 @@ const acc = path.join(path.resolve(import.meta.dirname, "..", ".."), "bin", "acc
  */
 async function home(t) {
   const directory = await realpath(await mkdtemp(path.join(tmpdir(), "acc-home-")));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   // No ACC_DATA_HOME, so the platform default applies - which is what a person
   // has. XDG is cleared for the same reason on Linux. On Windows that default is
   // the profile's own AppData\Local, inside the home as it is for every user.

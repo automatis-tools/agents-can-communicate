@@ -11,6 +11,7 @@ import { applyPlan, detectInstallation, loadOwnership, planInstallation }
   from "@agents-can-communicate/installer";
 
 import { NO_ALLOW_RULE_ON_WINDOWS } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 /**
  * Issue #214 through the whole install path: detection, the delivery decision,
@@ -28,7 +29,7 @@ import { NO_ALLOW_RULE_ON_WINDOWS } from "../helpers/platform-scope.mjs";
  */
 async function machine(t, hostPlatform, { operatorRelayRule = true } = {}) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-agy-e2e-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const dataHome = path.join(home, "data");
   const settings = path.join(home, ".gemini", "antigravity-cli", "settings.json");
   await mkdir(path.dirname(settings), { recursive: true });

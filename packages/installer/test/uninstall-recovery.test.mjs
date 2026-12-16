@@ -7,10 +7,11 @@ import test from "node:test";
 
 import { applyPlan } from "../src/apply.mjs";
 import { loadOwnership } from "../src/ownership.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("a failed adapter uninstall keeps ownership authority for an idempotent retry", async t => {
   const root = await mkdtemp(path.join(tmpdir(), "acc-uninstall-retry-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const home = path.join(root, "home");
   const dataHome = path.join(root, "data");
   const plugin = path.join(home, ".fixture", "plugins", "acc");
@@ -75,7 +76,7 @@ test("a failed owned-directory cleanup keeps authority until a retry succeeds", 
   const plugin = path.join(parent, "plugins", "acc");
   t.after(async () => {
     await chmod(parent, 0o700).catch(() => {});
-    await rm(root, { recursive: true, force: true });
+    await removeFixture(root);
   });
   await mkdir(home);
 

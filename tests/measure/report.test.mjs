@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { classify, pairedRatios, renderReport, summarize } from "../../scripts/measure/report.mjs";
 import { runProcess } from "../helpers/run-process.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 // #304: a report says what its evidence supports - a benchmark, a smoke
 // observation, a diagnostic, or not enough samples for a tail.
@@ -104,7 +105,7 @@ test("a paired ratio compares the sides round by round, so load that moves both 
 
 test("a recorded run renders its report again from run.json", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "acc-measure-report-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => removeFixture(directory));
   const file = path.join(directory, "run.json"), value = run();
   await writeFile(file, JSON.stringify(value));
   const script = path.resolve(import.meta.dirname, "..", "..", "scripts", "measure", "report.mjs");

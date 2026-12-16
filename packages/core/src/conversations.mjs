@@ -8,17 +8,19 @@ import { nextTurnDelivery as selectNextTurnDelivery } from "./next-turn-delivery
 import { assertExactTransaction } from "./ports.mjs";
 import { findMessageRetry } from "./message-retry.mjs";
 import { prepareDecisionChange } from "./decision-changes.mjs";
+import { assertOwnerToken } from "./session-ownership.mjs";
 
 export const receiptId = (messageId, participantId) => `receipt_${createHash("sha256")
   .update(JSON.stringify([messageId, participantId])).digest("base64url")}`;
 
-function assertCurrentSession(tx, session, action) {
+function assertCurrentSession(tx, session, action, ownerToken) {
   const current = tx.get("session", session.sessionId);
   if (current === null || current.state !== "open"
     || current.generation !== session.generation) {
     throw new AccError(EXIT.CONFLICT, `cannot ${action} from this session generation`,
       { sessionId: session.sessionId });
   }
+  assertOwnerToken(current, ownerToken);
 }
 
 /**
@@ -88,9 +90,9 @@ async function threadFor(tx, messageId, inReplyTo) {
 }
 
 export async function recordMessageInTransaction({ tx, session, input: raw, now, messageId, ids,
-  action = "send a message" }) {
+  action = "send a message", ownerToken }) {
   assertExactTransaction(tx);
-  assertCurrentSession(tx, session, action);
+  assertCurrentSession(tx, session, action, ownerToken);
   // Resolved before anything else reads the recipients, so the stored message
   // names real participants and a retry compares against the same content. A
   // record that kept the client name would address nobody when it is read back.
@@ -166,15 +168,16 @@ export function createConversationService(ports, sessions) {
       throw new AccError(EXIT.CONFLICT, `cannot ${action} from this session generation`,
         { sessionId: input.sessionId });
     }
+    assertOwnerToken(located.record, input.ownerToken);
     return located.record;
   }
 
   async function sendMessage(input) {
     const session = await requireSession(input, "send a message");
     await ensureMaterialised(ports, { workspaceId: session.workspaceId,
-      descriptor: input.descriptor, reason: "durable_object" });
+      descriptor: input.descriptor, reason: "durable_object", owner: input });
     return store.transaction(async tx => (await recordMessageInTransaction({ tx, session, input,
-      now: clock.now(), messageId: ids.next("message"), ids })).message,
+      now: clock.now(), messageId: ids.next("message"), ids, ownerToken: input.ownerToken })).message,
     { kinds: ["participant", "session", "message", "receipt"], exactKinds: ["message", "receipt"] });
   }
 
@@ -185,8 +188,9 @@ export function createConversationService(ports, sessions) {
         { sessionId: input.sessionId });
     }
     const session = located.record;
+    assertOwnerToken(session, input.ownerToken);
     await ensureMaterialised(ports, { workspaceId: session.workspaceId,
-      descriptor: input.descriptor, reason: "durable_object" });
+      descriptor: input.descriptor, reason: "durable_object", owner: input });
     const handoff = {
       status: input.status ?? "partial",
       completed: input.completed ?? [],
@@ -213,6 +217,7 @@ export function createConversationService(ports, sessions) {
         throw new AccError(EXIT.CONFLICT, "cannot finish from this session generation",
           { sessionId: session.sessionId });
       }
+      assertOwnerToken(current, input.ownerToken);
       const existing = await findMessageRetry(tx, session, { ...messageInput,
         toParticipantIds: resolveAddressees(tx, messageInput.toParticipantIds, session) });
       if (existing !== undefined) {

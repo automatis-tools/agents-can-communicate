@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -105,7 +106,7 @@ test("protocol stays free of vendor and project vocabulary", async () => {
 
 async function fixtureRoot(t, modules = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "acc-boundaries-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   for (const [relative, source] of Object.entries(modules)) {
     const file = path.join(root, relative);
     await mkdir(path.dirname(file), { recursive: true });

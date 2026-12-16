@@ -10,10 +10,11 @@ import { createCoordinationService } from "@agents-can-communicate/core";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { createId } from "@agents-can-communicate/protocol";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function fixture(t) {
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-activation-")));
-  t.after(() => rm(dataHome, { recursive: true, force: true }));
+  t.after(() => removeFixture(dataHome));
   const root = path.join(dataHome, "acc", "runtime");
   const active = { version: "0.4.0", root: path.join(root, "generations", "old") };
   const pending = { version: "0.4.1", root: path.join(root, "generations", "new") };

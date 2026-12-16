@@ -7,6 +7,7 @@ import test from "node:test";
 import { createCodexAdapter } from "../src/adapter.mjs";
 import { PARTICIPANT_COMMANDS, allowRuleText, inspectAllowRule, rulesPath, writeAllowRule } from "../src/allow-rule.mjs";
 import { POSIX_FORM } from "../../../tests/helpers/platform-scope.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 /**
  * The participant rule's installation and ownership contract.
@@ -27,7 +28,7 @@ const POSIX_PATHS = process.platform === "win32"
 
 async function fixture(t) {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-codex-rule-")));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const codexHome = path.join(home, ".codex");
   const shim = path.join(home, ".agents", "acc-local", "plugins", "agents-can-communicate", "acc-cli.sh");
   return { context: { home, codexHome, hostPlatform: POSIX_FORM }, codexHome, shim };

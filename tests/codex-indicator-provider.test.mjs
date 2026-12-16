@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
+import { removeFixture } from "./helpers/fixture-cleanup.mjs";
 
 const exec = promisify(execFile);
 const provider = path.resolve("scripts/codex-indicator/provider.mjs");
@@ -12,7 +13,7 @@ const budgetPreload = new URL("./helpers/indicator-provider-budget-preload.mjs",
 const thread = "01a128bb-ff60-7bf3-90f6-6ab1337de377";
 async function fixture(t, source) {
   const root = await mkdtemp(path.join(os.tmpdir(), "acc-codex-provider-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const reader = path.join(root, "reader.mjs");
   await writeFile(reader, source);
   return { root, reader };

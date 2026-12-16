@@ -9,6 +9,7 @@ import { createId, EXIT, SCHEMA_VERSION } from "@agents-can-communicate/protocol
 
 import { readOpenJournals } from "../src/journal.mjs";
 import { openFilesystemStore } from "../src/store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const WORKSPACE = "workspace_deadline";
 // Shorter than the writer lock's own 2.5 s acquire timeout, so a caller waiting
@@ -37,7 +38,7 @@ async function crossDeadline(deadlineAt) {
 
 async function fixture(t, failAt, budgetMs = BUDGET_MS) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-store-deadline-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const options = { root, workspaceId: WORKSPACE,
     clock: { now: () => new Date().toISOString() }, ids: { next: kind => createId(kind) } };
   // Prepare the directory before starting this operation's explicit budget.

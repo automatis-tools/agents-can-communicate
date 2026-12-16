@@ -7,6 +7,7 @@ import test from "node:test";
 import { uninstallShellBootstrap } from "../src/shell-bootstrap.mjs";
 import { installShellBootstrap, planShellBootstrap }
   from "../../../tests/helpers/legacy-shell-bootstrap.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // ACC no longer writes a shell bootstrap; it only retires the ones 0.7.x
 // wrote. The state under test is laid out by that version's own code.
@@ -20,7 +21,7 @@ const RUNTIME = { node: "/absolute/node", bootstrap: "/absolute/acc/bin/acc-boot
 
 async function home(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-shell-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   return { root, rcFile: path.join(root, ".zshrc"), shimDir: path.join(root, "acc", "shims") };
 }
 

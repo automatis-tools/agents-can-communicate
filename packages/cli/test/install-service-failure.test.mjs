@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const mainUrl = new URL("../src/main.mjs", import.meta.url).href;
 // The client is a Node/shebang fixture, not a native ARM binary or capture.
@@ -13,7 +14,7 @@ const supported = process.platform === "darwin";
 for (const json of [false, true]) test(`actual main reports partial service failure in ${json ? "JSON" : "human output"}`,
   { skip: !supported }, async t => {
     const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-cli-service-")));
-    t.after(() => rm(home, { recursive: true, force: true }));
+    t.after(() => removeFixture(home));
     const bin = path.join(home, "bin"), cli = path.join(bin, "codex"), codexHome = path.join(home, ".codex");
     const managed = path.join(codexHome, "packages/standalone/current/bin");
     await mkdir(bin); await mkdir(managed, { recursive: true });

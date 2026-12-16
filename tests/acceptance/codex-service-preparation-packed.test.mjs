@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
 import { posixTransportTest as test } from "../helpers/platform-scope.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const quoted = value => `'${String(value).replaceAll("'", "'\\\"'\\\"'")}'`;
 
@@ -36,7 +37,7 @@ test("packed install successfully prepares and verifies a supported Codex servic
       }
       assert.fail(`fixture daemon ${pid} did not exit`);
     } finally {
-      await rm(codexHome, { recursive: true, force: true });
+      await removeFixture(codexHome);
     }
   });
   assert.ok(Buffer.byteLength(socketPath) < 104, `Unix socket path is too long: ${socketPath}`);

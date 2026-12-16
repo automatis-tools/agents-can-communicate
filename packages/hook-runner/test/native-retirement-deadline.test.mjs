@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,12 +9,13 @@ import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem"
 
 import { createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { establishNativeBinding } from "../src/native-binding.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const clock = { now: () => new Date().toISOString() };
 
 async function fixture(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-native-retirement-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const ids = createFakeIds();
   const store = await openFilesystemStore({ root, clock, ids, workspaceId: "workspace_a" });
   const service = createCoordinationService({ store, clock, ids, pidIsAlive: () => true });

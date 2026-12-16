@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import { EXIT } from "@agents-can-communicate/protocol";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
+import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -30,7 +31,7 @@ const acc = path.join(repo, "bin", "acc.mjs");
  */
 async function attached(t, { sessions }) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-config-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const project = path.join(root, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(root);

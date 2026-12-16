@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 export const THREAD = "01a063ed-a384-7fe2-b443-7fedf1593f6b";
 
@@ -17,7 +18,7 @@ export async function nativeFixture(t) {
   const socket = net.createServer();
   await new Promise((resolve, reject) => { socket.once("error", reject); socket.listen(socketPath, resolve); });
   t.after(async () => { await new Promise(resolve => socket.close(resolve));
-    await rm(root, { recursive: true, force: true }); });
+    await removeFixture(root); });
   const state = { version: "0.152.1", loaded: [THREAD],
     threads: [{ id: THREAD, cwd, status: { type: "idle" } }], queue: [], turns: [], steered: [],
     error: null };

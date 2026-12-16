@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { activationBlockerNotice, blocksActivation, listActivationBlockers } from "../src/managed-runtime/activation.mjs";
 import { writeControl, writeManagedJson } from "../src/managed-runtime/state.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 test("a notice names the declared contract of each blocking hold", () => {
   const notice = activationBlockerNotice("0.4.5", [
@@ -38,7 +39,7 @@ test("a hold blocks only when its declared contract is unknown or different", ()
 // actually publishes several holds.
 async function fixture(t, { pendingStoreVersion } = {}) {
   const data = await realpath(await mkdtemp(path.join(tmpdir(), "acc-activation-contract-")));
-  t.after(() => rm(data, { recursive: true, force: true }));
+  t.after(() => removeFixture(data));
   const root = path.join(data, "acc", "runtime");
   const active = { version: "0.4.0", root: path.join(root, "generations", "old") };
   const pending = { version: "0.4.1", root: path.join(root, "generations", "new"),

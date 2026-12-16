@@ -10,6 +10,7 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { publishAtomic } from "../src/atomic-json.mjs";
 import { assertManagedDirectory, ensureManagedDirectory } from "../src/safe-directory.mjs";
 import { storePaths } from "../src/store.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 // CI on #217, ubuntu only: three first hook starts on one fresh store, and one
 // failed with `ENOENT ... realpath '<store>/stage'`. One open held the writer
@@ -21,7 +22,7 @@ import { storePaths } from "../src/store.mjs";
 
 async function store(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-stage-window-")));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => removeFixture(root));
   const paths = storePaths(root);
   for (const name of ["tmp", "stage", "state"]) await mkdir(paths[name], { recursive: true });
   return { root, paths, aside: path.join(root, "stage.taken-aside") };
@@ -61,7 +62,7 @@ test("an assert-mode check never recreates a directory that went away", async t 
 // Containment is re-established on every attempt, never carried over.
 test("a link swapped in during the window is refused", async t => {
   const outside = await realpath(await mkdtemp(path.join(tmpdir(), "acc-stage-outside-")));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  t.after(() => removeFixture(outside));
   await mkdir(path.join(outside, "stage"));
   // One target named like the segment, so only containment can refuse it.
   for (const target of [outside, path.join(outside, "stage")]) {

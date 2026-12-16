@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { BEGIN, END } from "@agents-can-communicate/adapter-sdk";
 import { installCodexPlugin, uninstallCodexPlugin } from "../src/install.mjs";
+import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const FOREIGN = `# Written by Codex after interactive trust
 [projects."/tmp/acc-project-c"]
@@ -19,7 +20,7 @@ choice = 'leave exactly as written'
 
 async function fixture(t, foreign = FOREIGN) {
   const home = await mkdtemp(path.join(tmpdir(), "acc-codex-preserve-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => removeFixture(home));
   const context = { home, stateRoot: path.join(home, "state") };
   await installCodexPlugin(context);
   const file = path.join(home, ".codex", "config.toml");
