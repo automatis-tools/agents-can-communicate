@@ -22,8 +22,8 @@ After understanding a shared task, use the Pi `acc_work` tool once to publish a 
 intent. Before changing shared files, use `acc_claim` for the smallest useful resource.
 Intent describes current work; it does not authorize it. A claim informs peers. Set
 `enforcement: "guarded"` when other sessions must not change those files: a peer whose client
-has a write guard then refuses the change. Release claims with `acc_release`,
-or use `acc_finish` to record a handoff and close your ACC presence.
+has a write guard then refuses the change. When the change is done, release the claims with
+`acc_release` and clear the intent with `acc_work`. Your session stays open for the next prompt.
 
 ## Communicate only when it changes another agent's work
 
@@ -104,8 +104,10 @@ continue the user's actual work. Never write ACC state files directly.
 
 ## Finish while context still exists
 
-Clear an abandoned intent with the Pi `acc_work` tool's `clear` option. Use
-`acc_finish` for a handoff, recording the goal, completed work, remaining steps and
+Clear an abandoned intent with the Pi `acc_work` tool's `clear` option. `acc_finish`
+closes your ACC presence: until the user's next prompt, no peer can wake this session. Do not
+call it only because one task ended. Use it when the user hands the work over or ends it, or
+for a handoff, recording the goal, completed work, remaining steps and
 status honestly. A sent handoff does not establish that its recipient accepted it.
 
 Pi ACC tools: `acc_status`, `acc_sync`, `acc_work`, `acc_claim`, `acc_release`,

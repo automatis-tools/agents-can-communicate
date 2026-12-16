@@ -129,7 +129,7 @@ async function execute() {
     console.log(`packed template ready in ${(events.at(-1).durationMs / 1000).toFixed(2)} s`);
     // Only the test processes get this PATH. The receipt fingerprints the runner's
     // own environment, which never holds the name of this run's directory.
-    const testEnv = await withoutClients(testEnvironment(), { links: path.join(reportDir, "path") });
+    const testEnv = withoutClients(testEnvironment(), { links: path.join(reportDir, "path") });
     for (const [index, batch] of batches.entries()) {
       // With timings requested, the reporter streams this batch's records next
       // to them, and the timings are rewritten after every batch: a run killed

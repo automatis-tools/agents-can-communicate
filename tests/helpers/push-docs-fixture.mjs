@@ -31,9 +31,7 @@ export async function preparePushDocsFixture(t, { ci } = {}) {
         const npm = process.env.npm_execpath ?? await realpath(path.join(path.dirname(process.execPath),
           process.platform === 'win32' ? 'node_modules/npm/bin/npm-cli.js' : 'npm'));
         return promisify(execFile)(process.execPath,[npm,...args],options);
-      }` : file === "packages/cli/src/adapter-catalog.mjs" ? `
-      export const ADAPTER_IDS = []; export const loadAdapters = async () => ({});`
-      : await readFile(path.join(repo, file), "utf8");
+      }` : await readFile(path.join(repo, file), "utf8");
     await write(file, bytes);
     for (const match of bytes.matchAll(/(?:from\s*|import\s*\()(["'])(\.[^"'${}]+\.mjs)\1/g)) {
       await copy(path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2])));

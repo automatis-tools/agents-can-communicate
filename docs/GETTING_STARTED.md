@@ -140,8 +140,8 @@ or follow the interaction through [How ACC works](HOW_IT_WORKS.md).
 Every message is recorded before ACC attempts faster delivery. Every participant has a
 durable inbox, which is the universal recovery path.
 
-From the version each capture records onward, Codex, Claude Code, Gemini CLI, Kimi Code
-and Antigravity CLI can receive a message at the next normal turn, on any platform. That
+From the version each capture records onward, Codex, Claude Code, Gemini CLI, Kimi Code,
+Antigravity CLI and Pi can receive a message at the next normal turn, on any platform. That
 does not wake an idle session. Grok, generic MCP clients and clients older than every
 capture use the durable inbox instead.
 
@@ -168,7 +168,9 @@ Antigravity 2.0, the desktop app, runs the same hooks under its own language ser
 delivers into its conversations through that server: nothing for the agent to start. The app
 keeps its own command grants in `~/.gemini/config/config.json`; install adds ACC's rule there
 once the app has run. After the app restarts, a conversation is reachable again from its next
-turn. Chats in the Codex app run on the app's own server and get messages at their
+turn. Pi 1.8.0 or newer wakes through ACC's Pi extension, with nothing to approve or start:
+open a new Pi session after the install, or run `/reload` in an open one. A busy Pi session
+takes the wake when its current run ends. Chats in the Codex app run on the app's own server and get messages at their
 next turn. [Capabilities](CAPABILITIES.md) explains policy, versions and fallback.
 
 Delivery evidence is deliberately narrow: `queued -> offered -> retrieved -> acknowledged`.

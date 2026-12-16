@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { EventEmitter } from "node:events";
+import { createServer, request } from "node:http";
 import { chmod, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -27,6 +28,73 @@ test("Pi registers as a guarded live participant with wake-only delivery", () =>
   assert.equal(adapter.nativeDelivery.minimum, "1.8.0");
   assert.equal(adapter.participantForSession({ sessionId: "pi-session-123456" }), "pi-pi-session-123456");
   assert.equal(adapter.participantForSession({ sessionId: "" }), null);
+});
+
+async function liveSession(t, sessionId) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "acc-pi-live-"));
+  const home = path.join(root, "home");
+  const runtimeDir = path.join(root, "runtime");
+  const endpointDir = path.join(home, ".pi", "agent", "acc-wake");
+  await mkdir(path.dirname(endpointDir), { recursive: true, mode: 0o700 });
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  t.after(() => removeFixture(root));
+  const wakes = [];
+  const server = createServer((request, response) => {
+    if (request.url === "/health") {
+      response.writeHead(200).end(JSON.stringify({ version: 1, sessionId, pid: process.pid }));
+      return;
+    }
+    wakes.push(request.url);
+    response.writeHead(202).end();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  await writePrivateEndpoint(path.join(endpointDir,
+    `${process.pid}-${randomBytes(16).toString("hex")}_${sessionId}.json`), { version: 1, sessionId,
+    pid: process.pid, cwd: path.resolve(root), url: `http://127.0.0.1:${server.address().port}/wake`,
+    token: randomBytes(32).toString("hex") });
+  const binding = await adapter.bindNativeSession({ event: { sessionId, cwd: path.resolve(root) },
+    clientPid: process.pid, clientVersion: "1.8.0", runtimeDir, env: { HOME: home },
+    context: { home }, timeoutMs: PATIENT_MS });
+  assert.equal(binding.supported, true, JSON.stringify(binding));
+  return { binding, runtimeDir, wakes, server };
+}
+
+// What node:http reports when the process may not open the connection.
+const refusing = code => () => {
+  const request = new EventEmitter();
+  request.end = () => queueMicrotask(() => request.emit("error",
+    Object.assign(new Error(`connect ${code}`), { code })));
+  request.destroy = () => {};
+  return request;
+};
+
+test("a sender whose sandbox blocks the connection learns that it lacks permission", async t => {
+  const { binding, runtimeDir, wakes } = await liveSession(t, "pi-session-sandbox-123456");
+  const offer = send => adapter.offerMessage({ binding, message: { messageId: "message_sandbox" },
+    runtimeDir, timeoutMs: PATIENT_MS, send });
+  for (const code of ["EPERM", "EACCES"]) {
+    const denied = await offer(refusing(code));
+    assert.deepEqual([denied.accepted, denied.safeErrorCode], [false, "transport_permission_denied"]);
+    const refusedWake = await offer((options, answer) => (options.path === "/wake"
+      ? refusing(code) : request)(options, answer));
+    assert.deepEqual([refusedWake.accepted, refusedWake.safeErrorCode],
+      [false, "transport_permission_denied"], "the wake itself can be refused after a health check");
+    const lease = await adapter.refreshNativeSession({ binding, runtimeDir, send: refusing(code) });
+    assert.deepEqual([lease.supported, lease.reasonCode], [false, "transport_permission_denied"]);
+  }
+  assert.deepEqual(wakes, [], "a refused sender wakes nobody");
+  assert.equal((await offer()).accepted, true, "the same message wakes the session after approval");
+  assert.equal(wakes.length, 1);
+});
+
+test("a Pi session that has gone is unavailable, not a permission problem", async t => {
+  const { binding, runtimeDir, server } = await liveSession(t, "pi-session-gone-123456");
+  await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  const gone = await adapter.offerMessage({ binding, message: { messageId: "message_gone" },
+    runtimeDir, timeoutMs: PATIENT_MS });
+  assert.deepEqual([gone.accepted, gone.safeErrorCode], [false, "recipient_unavailable"]);
+  assert.equal((await adapter.refreshNativeSession({ binding, runtimeDir })).reasonCode, "handshake_failed");
 });
 
 test("Pi native binding requires matching session, cwd, pid and authenticated loopback identity", async t => {

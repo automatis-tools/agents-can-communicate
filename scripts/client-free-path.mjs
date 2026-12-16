@@ -4,40 +4,102 @@
 // fixture's home while the test removed it.
 //
 // A client shares its directory with other commands: an npm install puts it
-// beside node. Such a directory is replaced by one of links to everything else.
-import { mkdir, readdir, symlink } from "node:fs/promises";
+// beside node. Such a directory is replaced by one with everything else in it.
+import { accessSync, closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
+  readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { ADAPTER_IDS, loadAdapters } from "../packages/cli/src/adapter-catalog.mjs";
+/** The command of every adapter's client. A test compares it with the adapters;
+ * the runner does not load them for seven names. */
+export const CLIENT_COMMANDS = Object.freeze(["agy", "claude", "codex", "gemini", "grok", "kimi", "pi"]);
 
-export async function clientCommands() {
-  return Object.values(await loadAdapters(ADAPTER_IDS)).map(adapter => adapter.client.command);
+/** `name` in a PATH entry, as an exec finds it. path.join would take `link/..` out
+ * before the file system has followed the link, and so name another directory. */
+export const entryFile = (entry, name) => `${entry}${path.sep}${name}`;
+
+// Looked up as an exec would: a directory can be searched without being readable,
+// and macOS finds `Codex` under `codex`. A broken link counts; it may be repaired.
+const holds = (directory, command) => {
+  try { return lstatSync(entryFile(directory, command)) !== undefined; } catch { return false; }
+};
+export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
+  commands.some(command => holds(directory, command));
+
+// `#!/usr/bin/node`, or the command that env finds: `#!/usr/bin/env -S node --flag`.
+function interpreter(shebang) {
+  const [program, ...words] = shebang.slice(2).trim().split(/\s+/).map(word => path.basename(word));
+  return program === "env" ? words.find(word => !/^-|=/.test(word)) : program;
 }
 
-/** `searchPath` without `commands`. The directories of links go into `links`,
- * which belongs to the caller; a directory with no client stays as it is. */
-export async function clientFreePath(searchPath, { commands, links }) {
-  const replaced = new Map();
-  for (const entry of new Set(searchPath.split(path.delimiter))) {
-    // An empty entry is the working directory, and many PATHs name a missing one.
-    const names = entry === "" ? [] : await readdir(entry).catch(() => []);
-    if (!names.some(name => commands.includes(name))) continue;
-    const directory = path.join(links, String(replaced.size));
-    await mkdir(directory, { recursive: true });
-    await Promise.all(names.filter(name => !commands.includes(name))
-      .map(name => symlink(path.resolve(entry, name), path.join(directory, name))));
-    replaced.set(entry, directory);
-  }
-  return searchPath.split(path.delimiter).map(entry => replaced.get(entry) ?? entry)
-    .join(path.delimiter);
+function needsItsPath(file) {
+  let descriptor;
+  try {
+    // Opening a pipe would wait for its writer.
+    if (!statSync(file).isFile()) return false;
+    accessSync(file, constants.X_OK);
+    descriptor = openSync(file, "r");
+    const head = Buffer.alloc(256);
+    const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
+    return first.startsWith("#!") && !["node", "nodejs"].includes(interpreter(first));
+  } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
+}
+
+const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
+
+// A script finds its own files from the path it was started by, so it is started
+// by its real one. A program gets a link: it can act on the name it was called. So
+// does a script for Node, which follows the link itself, and which ACC starts as
+// `node <npm on PATH>`.
+function stand(file, replacement) {
+  if (needsItsPath(file)) {
+    writeFileSync(replacement, `#!/bin/sh\nexec ${shellWord(file)} "$@"\n`, { mode: 0o755 });
+  } else symlinkSync(file, replacement);
+}
+
+function newDirectory(links) {
+  mkdirSync(links, { recursive: true });
+  return mkdtempSync(path.join(links, "path-"));
 }
 
 /**
- * The environment for the test processes. Windows keeps its PATH: a link needs a
- * privilege there, and its CI has no clients. ACC_REAL_CLIENTS=1 asks for the
- * clients on PATH, so it keeps them.
+ * `searchPath` without the clients. The replacement directories go into `links`,
+ * which belongs to the caller; a directory with no client stays as it is.
+ *
+ * An empty or relative entry is left out: it names a directory of whichever
+ * process searches it, and a test starts processes where a client may be.
  */
-export async function withoutClients(env, { links, platform = process.platform }) {
-  if (platform === "win32" || env.ACC_REAL_CLIENTS === "1" || !env.PATH) return env;
-  return { ...env, PATH: await clientFreePath(env.PATH, { commands: await clientCommands(), links }) };
+export function clientFreePath(searchPath, { links }) {
+  const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
+  const replaced = new Map();
+  for (const entry of new Set(entries)) {
+    if (!holdsClient(entry)) continue;
+    const directory = newDirectory(links);
+    for (const name of readdirSync(entry)) {
+      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) stand(entryFile(entry, name), path.join(directory, name));
+    }
+    replaced.set(entry, directory);
+  }
+  return entries.map(entry => replaced.get(entry) ?? entry).join(path.delimiter);
+}
+
+/** A directory in `links` with `node` alone, which runs `execPath`. */
+export function nodeOnlyDirectory(links, execPath = process.execPath) {
+  const directory = newDirectory(links);
+  symlinkSync(execPath, path.join(directory, "node"));
+  return directory;
+}
+
+/**
+ * The environment for the test processes. The last entry of its PATH runs this
+ * Node: a runner started by its path need not have it on PATH, and Node's own
+ * directory can hold a client. Where nothing is set, exec searches /usr/bin and
+ * /bin.
+ *
+ * Windows keeps its PATH: a link needs a privilege there, and its CI has no
+ * clients. ACC_REAL_CLIENTS=1 asks for the clients on PATH, so it keeps them.
+ */
+export function withoutClients(env, { links, platform = process.platform, execPath = process.execPath }) {
+  if (platform === "win32" || env.ACC_REAL_CLIENTS === "1") return env;
+  const searchPath = clientFreePath(env.PATH ?? "/usr/bin:/bin", { links });
+  return { ...env, PATH: [searchPath, nodeOnlyDirectory(links, execPath)].filter(Boolean).join(path.delimiter) };
 }

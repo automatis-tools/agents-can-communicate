@@ -8,9 +8,28 @@
 // inside each. A test that IS about a limit moves the clock over it itself with
 // `advance`, instead of waiting for it.
 //
-// Not slowed: `new Date()`, the timers node:child_process and node:net keep
-// inside Node, and other processes and worker threads.
+// Not slowed: `new Date()`, setInterval, AbortSignal.timeout, timers imported from
+// node:timers, those node:child_process and node:net keep inside Node, and other
+// processes and worker threads. So this clock falls behind those, by nearly a
+// second in each: where a time of one is compared with the other, start this one
+// `AHEAD_MS` ahead, which is more than a test may take.
+import { setImmediate as settle } from "node:timers/promises";
+
+// The clock that holds the patches. One that was restored has no more say.
+let active = null;
+
+export const AHEAD_MS = 600_000;
+
+const atLeast = (least, name, value) => {
+  if (typeof value !== "number" || !(value >= least)) throw new RangeError(`${name} is ${value}`);
+};
+
 export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
+  atLeast(1, "times", times);
+  atLeast(0, "aheadMs", aheadMs);
+  // A second clock would run on the first, and could put it back on restore.
+  if (active !== null) throw new Error("this process already has a slow clock");
+  const self = active = Symbol("slow clock");
   const real = { now: Date.now, setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout, monotonic: performance.now.bind(performance) };
   const wallStart = real.now() + aheadMs;
@@ -20,6 +39,7 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   const pending = new Map();
   const watchers = [];
   let advanced = 0;
+  let moving = Promise.resolve();
   const elapsed = () => (real.monotonic() - monotonicStart) / times + advanced;
   const realDelay = ms => Math.min(Math.max(0, ms) * times, 2 ** 31 - 1);
 
@@ -29,6 +49,9 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
     return first;
   };
   const forget = handle => {
+    if (typeof handle === "number" || typeof handle === "string") {
+      throw new TypeError("the slow clock clears a timer by its handle, not by its id");
+    }
     real.clearTimeout(pending.get(handle)?.shortcut);
     pending.delete(handle);
     real.clearTimeout(handle);
@@ -39,6 +62,25 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
     advanced += Math.max(0, entry.due - elapsed());
     entry.callback();
   };
+  // Node runs what a callback queued - ticks, promise continuations, and those
+  // they queue in turn - before the next timer. All of it is done when the event
+  // loop comes to an immediate, which is what `settle` waits for.
+  const unsupported = () => { throw new Error("the slow clock has no refresh() or close()"); };
+  const move = async ms => {
+    const target = elapsed() + ms;
+    await settle();
+    for (let next = earliest(); active === self && next?.due <= target; next = earliest()) {
+      run(next);
+      await settle();
+    }
+    if (active !== self) return;
+    advanced += Math.max(0, target - elapsed());
+    for (const entry of pending.values()) {
+      real.clearTimeout(entry.shortcut);
+      // Never what keeps the process alive: that is for the caller's handle.
+      entry.shortcut = real.setTimeout(run, realDelay(entry.due - elapsed()), entry).unref();
+    }
+  };
 
   Date.now = () => Math.floor(wallStart + elapsed());
   performance.now = () => monotonicStart + elapsed();
@@ -47,6 +89,8 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
     const delay = ms >= 1 ? Number(ms) : 1;
     const entry = { due: elapsed() + delay, callback: () => callback(...args) };
     entry.handle = real.setTimeout(run, realDelay(delay), entry);
+    // Node's own would change the real timer and leave this clock's as it was.
+    Object.assign(entry.handle, { refresh: unsupported, close: unsupported });
     pending.set(entry.handle, entry);
     for (const notify of watchers.splice(0)) notify();
     return entry.handle;
@@ -56,22 +100,22 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   return {
     /**
      * Moves the clock, and runs every timer that falls due on the way, in its
-     * order and at its time, with those a callback starts meanwhile. A timer still
-     * ahead then has only the rest of its delay to wait.
+     * order and at its time, with those started meanwhile. What one queued runs
+     * before the next, as it does in Node. A timer still ahead then has only the
+     * rest of its delay to wait. Resolves when all of that is done; one advance
+     * waits for another.
      */
-    advance(ms) {
-      const target = elapsed() + ms;
-      for (let next = earliest(); next !== undefined && next.due <= target; next = earliest()) run(next);
-      advanced += Math.max(0, target - elapsed());
-      for (const entry of pending.values()) {
-        real.clearTimeout(entry.shortcut);
-        // Never what keeps the process alive: that is for the caller's handle.
-        entry.shortcut = real.setTimeout(run, realDelay(entry.due - elapsed()), entry).unref();
-      }
+    async advance(ms) {
+      atLeast(0, "the advance", ms);
+      const moved = moving.then(() => move(ms));
+      moving = moved.catch(() => {});
+      await moved;
     },
     /** Resolves when the code under test next starts a timer. */
     nextTimer: () => new Promise(resolve => { watchers.push(resolve); }),
     restore() {
+      if (active !== self) return;
+      active = null;
       Date.now = real.now;
       delete performance.now;
       globalThis.setTimeout = real.setTimeout;

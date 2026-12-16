@@ -1,6 +1,59 @@
 # Changelog
 
-## Unreleased — experimental Pi adapter and landing
+## Unreleased — landing
+
+- `acc landing on` makes sessions in separate worktrees of one repository finish with branches that
+  merge. When a Claude Code session ends a turn, ACC asks it to commit its work while a peer works
+  there too, and to merge a peer's landed commit when both changed the same file. It is off by
+  default, and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
+
+| Development artifact | Value |
+|---|---|
+| Built from | `acb156c37aa77627812191bc40116ec8e383d6b3` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 726,288 bytes, 425 files |
+| sha256 | `bc54de3ef4da3e8a0e15bb05b85855d5910f0267bbb768571d951a34bb370713` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing.md) for the
+real-client observations and their limits.
+
+## 0.17.0 — release candidate
+
+This release carries the work merged to main after 0.16.1: #463, #470 and #473. It adds Pi as a
+supported client. It keeps store contract 8, adds no data migration, and Codex keeps trusting
+ACC's hooks across it. See [Upgrading](docs/UPGRADING.md#from-0161-to-0170).
+
+- **Pi sessions can message Claude Code, Codex and the other clients.** Run
+  `acc install --adapter pi`, then open a new Pi session or run `/reload`. ACC supports Pi 1.8.0
+  and newer. A question or a request wakes an idle Pi session, and a busy one takes the wake when
+  its run ends. Live delivery is experimental, on by default, and a woken session spends tokens
+  (#463, #468, thanks to @harukaka-765).
+- **Pi shows pending messages at its next turn and respects guarded claims.** It refuses `write`,
+  `edit` and `bash` calls that would change a file another session holds with a guarded claim.
+  ACC records why a Pi session closed (#465, #466, #467).
+- **A send from Codex to Pi asks for approval.** Codex's sandbox blocks the local address where Pi
+  receives. ACC reports `transport_permission_denied` and how to retry, and adds no network rule
+  to Codex for Pi (#471, #474).
+- **A session stays reachable after one task ends.** The description of `acc_finish` now says that
+  the tool closes the session to its peers, and what to use after an ordinary task (#472).
+- **A new Pi session gets live delivery before its first prompt** even when `pi --version` is slow
+  (#475).
+- **MCP agents can take a guarded claim.** `acc_claim` accepts `enforcement: "guarded"` (#466).
+- **On Windows, ACC runs the Git that `PATH` installs.** A `git.exe` inside a checkout no longer
+  runs in its place.
+
+| Candidate artifact | Value |
+|---|---|
+| Built from | `b0e6afc354c03296772f5f5aee0761748f482429` |
+| Tarball | `agents-can-communicate-0.17.0.tgz`, 721,035 bytes, 422 files |
+| sha256 | `4cfd0b0686fb51c2cc3506febe262c38f99b537088efa8db23c2ac8cbdfa12a3` |
+
+The exact archive passed package verification, 25 managed-update checks, an upgrade from published
+0.16.1 with real client executables, and six scripted runs with real Pi 1.8.0 and 1.10.0. A send
+from the real Codex sandbox was refused, and the same send outside it woke Pi. See
+[release evidence](docs/release-evidence/v0.17.0.md). This candidate is not published.
+
+## Unreleased — Pi adapter
 
 - The Pi extension connects the session to ACC over MCP and supports an
   authenticated loopback wake that carries a message ID, not the message body.
@@ -12,24 +65,30 @@
   refuses `write`, `edit` and `bash` calls that would change a file that another
   session holds with a guarded claim (#466). ACC records why a Pi session closed
   (#467).
+- Pi is a supported client. Live delivery was captured with interactive Pi 1.8.0
+  sessions and a real model on macOS, and checked on 1.10.0, with Claude Code
+  and with Codex (#468).
+- When a sandbox blocks a sender from waking Pi, such as a Codex command, ACC reports
+  `transport_permission_denied` and how to retry, not an unavailable recipient (#471).
+- The Pi skill and the `acc_finish` description tell the model not to close its ACC
+  session each time one task ends, because peers then cannot wake it (#472).
+- Live delivery to Pi adds no network rule to ACC's Codex profile. The rule opened every
+  local service to a sandboxed command and did not let that command wake Pi (#474).
+- A new Pi session gets live delivery before its first prompt even when `pi --version` is
+  slow, because the extension names the version of the Pi that runs it (#475).
 - `acc_claim` accepts `enforcement: "guarded"`, so an MCP participant can also
   ask peers with a write guard to refuse a change.
-- `acc landing on` makes sessions in separate worktrees of one repository finish with branches that
-  merge. When a Claude Code session ends a turn, ACC asks it to commit its work while a peer works
-  there too, and to merge a peer's landed commit when both changed the same file. It is off by
-  default, and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
 - On Windows, ACC runs the Git that `PATH` installs. A `git.exe` inside a
   checkout no longer runs in its place.
 
 | Development artifact | Value |
 |---|---|
-| Built from | `acb156c37aa77627812191bc40116ec8e383d6b3` |
-| Tarball | `agents-can-communicate-0.16.1.tgz`, 726,288 bytes, 425 files |
-| sha256 | `bc54de3ef4da3e8a0e15bb05b85855d5910f0267bbb768571d951a34bb370713` |
+| Built from | `de7a97fda01a158e8c1bea4f36159ca228547467` |
+| Tarball | `agents-can-communicate-0.16.1.tgz`, 720,708 bytes, 422 files |
+| sha256 | `e63f13074072488e40f78a81620a4986374042b1eef60c4d81dedc6c6809887f` |
 
-The exact archive passed package verification. The development evidence for
-[Pi](docs/release-evidence/pi-native-delivery.md), recorded on an earlier
-archive, and for [landing](docs/release-evidence/landing.md) holds the
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/pi-native-delivery.md) for the
 real-client observations and their limits.
 
 ## 0.16.1 — release candidate

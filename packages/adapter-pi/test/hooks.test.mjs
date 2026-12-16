@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
 import { CLI_READS } from "@agents-can-communicate/adapter-sdk";
 import { createClaudeCodeAdapter } from "@agents-can-communicate/adapter-claude-code";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { createId } from "@agents-can-communicate/protocol";
-import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { createPiAdapter } from "../src/adapter.mjs";
 import { launchOfHook, normalizePiHook, toolPath } from "../src/hooks.mjs";
-import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { openPi, until } from "../../../tests/helpers/pi-session.mjs";
 
 const fixture = async name => JSON.parse(await readFile(new URL(`../fixtures/${name}.json`, import.meta.url)));
 
@@ -59,91 +55,8 @@ test("a hook without the proof of its own session's launch has none", async () =
   }
 });
 
-// Everything below runs the installed extension against a Pi stand-in, with
-// ACC's real hook and MCP processes.
-async function pi(t) {
-  const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
-  const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
-    path: process.env.PATH };
-  // ACC asks the installed Pi for its version, whatever this machine has.
-  const bin = path.join(root, "bin");
-  await mkdir(bin);
-  await writeFile(path.join(bin, "pi"), "#!/bin/sh\necho 1.8.0\n", { mode: 0o755 });
-  await writeFile(path.join(bin, "pi.cmd"), "@echo 1.8.0\r\n");
-  process.env.PATH = `${bin}${path.delimiter}${previous.path}`;
-  process.env.PI_CODING_AGENT_DIR = root;
-  process.env.ACC_NO_UPDATE_CHECK = "1";
-  const dataHome = path.join(root, "acc-data");
-  const project = path.join(root, "project");
-  await mkdir(project);
-  const { changes: [extension] } = await createPiAdapter().install({ home: root, dataHome });
-  const { default: activate } = await import(pathToFileURL(path.join(extension, "index.ts")));
-  // Pi loads the extension again for every session it opens.
-  const load = async (id, reason = "startup", { hooks = true } = {}) => {
-    const launcher = path.join(extension, "launcher.json");
-    const config = await readFile(launcher, "utf8");
-    if (!hooks) await writeFile(launcher, JSON.stringify({ ...JSON.parse(config), hook: undefined }));
-    const handlers = new Map();
-    let mcp;
-    activate({ on: (event, handler) => handlers.set(event, handler), sendUserMessage: () => {},
-      registerMcpServer: (_name, config) => { mcp = config; } });
-    const file = path.join(root, "sessions", `${id}.jsonl`);
-    await handlers.get("session_start")({ reason }, { sessionManager: { getSessionId: () => id,
-      getSessionFile: () => file, getCwd: () => project } });
-    if (!hooks) await writeFile(launcher, config);
-    return { participant: `pi-${id}`, mcp,
-      turn: async () => (await handlers.get("before_agent_start")({ messageType: "user" }))?.message?.content,
-      tool: (toolName, input) => handlers.get("tool_call")({ toolName, input }),
-      close: reason => handlers.get("session_shutdown")({ reason }) };
-  };
-  const call = (env, name, args = {}) => new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [path.join(import.meta.dirname, "../../../bin/acc-mcp.mjs")],
-      { cwd: project, timeout: 30_000, env: { ...process.env, ACC_DATA_HOME: dataHome,
-        ACC_MCP_WORKSPACE: project, ACC_PI_LAUNCH: "", ...env } }, (error, stdout) => {
-        if (error) { reject(error); return; }
-        const { result } = JSON.parse(stdout);
-        if (result.isError) reject(new Error(JSON.stringify(result.content)));
-        else resolve(result.structuredContent);
-      });
-    child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name,
-      arguments: args, _meta: { "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-        "io.modelcontextprotocol/clientCapabilities": {} } } })}\n`);
-  });
-  const hook = payload => new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [path.join(import.meta.dirname, "../../../bin/acc-hook.mjs"), "pi"],
-      { cwd: project, timeout: 30_000, env: { ...process.env, ACC_DATA_HOME: dataHome } },
-      (error, stdout) => error ? reject(error) : resolve(stdout));
-    child.stdin.end(JSON.stringify(payload));
-  });
-  const peer = (name, args) => call({ ACC_MCP_PARTICIPANT: "peer" }, name, args);
-  const own = (session, name, args) => call(session.mcp.env, name, args);
-  const status = async participant => (await peer("acc_status")).participants
-    .filter(item => item.participantId === participant);
-  const opened = [];
-  t.after(async () => {
-    for (const session of opened) await session.close().catch(() => {});
-    process.env.PATH = previous.path;
-    if (previous.profile === undefined) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = previous.profile;
-    if (previous.update === undefined) delete process.env.ACC_NO_UPDATE_CHECK;
-    else process.env.ACC_NO_UPDATE_CHECK = previous.update;
-    await removeFixture(root);
-  });
-  return { extension, project, dataHome, peer, own, status, hook,
-    load: async (...args) => { const session = await load(...args); opened.push(session); return session; } };
-}
-
-const until = async (what, read) => {
-  for (const end = Date.now() + 30_000; Date.now() < end;) {
-    const value = await read();
-    if (value) return value;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  return assert.fail(`timed out: ${what}`);
-};
-
 test("a Pi turn carries what peers sent, once", async t => {
-  const { load, peer } = await pi(t);
+  const { load, peer } = await openPi(t);
   const session = await load("pi-hook-turn-session");
   assert.equal(await session.turn(), undefined, "a turn with nothing to report adds nothing");
 
@@ -168,7 +81,7 @@ test("Pi's context names only tools that Pi has", () => {
 });
 
 test("a session whose first version probe failed gets its version later, once", async t => {
-  const { project, dataHome, load, peer } = await pi(t);
+  const { project, dataHome, load, peer } = await openPi(t, { namesVersion: false });
   const session = await load("pi-hook-version-session", "startup", { hooks: false });
   const launch = JSON.parse(session.mcp.env.ACC_PI_LAUNCH);
   const adapters = { pi: createPiAdapter() };
@@ -185,7 +98,7 @@ test("a session whose first version probe failed gets its version later, once", 
 });
 
 test("Pi refuses a write that a peer's guarded claim covers", async t => {
-  const { load, peer, own, status } = await pi(t);
+  const { load, peer, own, status } = await openPi(t);
   const session = await load("pi-hook-guard-session");
   await session.turn();
   await peer("acc_claim", { action: "acquire", resource: "file:src/**", enforcement: "guarded" });
@@ -208,7 +121,7 @@ test("Pi refuses a write that a peer's guarded claim covers", async t => {
 });
 
 test("ACC records why a Pi session closed, and the session resumes with its inbox", async t => {
-  const { load, peer, status, hook, project } = await pi(t);
+  const { load, peer, status, hook, project } = await openPi(t);
   const id = "pi-hook-ending-session";
   const first = await load(id);
   await first.turn();
@@ -249,7 +162,7 @@ test("ACC records why a Pi session closed, and the session resumes with its inbo
 });
 
 test("an end that overtakes its registration leaves no open session", async t => {
-  const { load, hook, status, peer, project } = await pi(t);
+  const { load, hook, status, peer, project } = await openPi(t);
   const id = "pi-hook-overtaken-session";
   const session = await load(id, "startup", { hooks: false });
   const event = { session_id: id, cwd: project, launch: JSON.parse(session.mcp.env.ACC_PI_LAUNCH) };
@@ -268,7 +181,7 @@ test("an end that overtakes its registration leaves no open session", async t =>
 });
 
 test("another client's hook cannot act on a Pi session", async t => {
-  const { dataHome, load, peer, project, status } = await pi(t);
+  const { dataHome, load, peer, project, status } = await openPi(t);
   const session = await load("pi-hook-foreign-session");
   await session.turn();
   const [before] = await status(session.participant);
@@ -283,7 +196,7 @@ test("another client's hook cannot act on a Pi session", async t => {
 });
 
 test("an answer from a hook that then failed does not reach Pi", async t => {
-  const { extension, load } = await pi(t);
+  const { extension, load } = await openPi(t);
   const launcher = path.join(extension, "launcher.json");
   const config = JSON.parse(await readFile(launcher, "utf8"));
   const hook = path.join(extension, "failing.mjs");
@@ -295,7 +208,7 @@ test("an answer from a hook that then failed does not reach Pi", async t => {
 });
 
 test("a hook that cannot run leaves Pi alone", async t => {
-  const { extension, load } = await pi(t);
+  const { extension, load } = await openPi(t);
   const launcher = path.join(extension, "launcher.json");
   const config = JSON.parse(await readFile(launcher, "utf8"));
   for (const hook of [path.join(extension, "missing.mjs"), undefined]) {

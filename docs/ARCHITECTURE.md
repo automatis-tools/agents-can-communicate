@@ -107,11 +107,13 @@ turn.
 
 The Claude Code inbox wake has installed-client evidence on 2.1.282. Codex LocalDaemon
 has it on 0.152.1 and 0.153.4. Kimi Web has it on 2.4.0. Antigravity CLI has it on 1.2.7
-and later through a relay the agent starts in its own shell. All four use a captured minimum
+and later through a relay the agent starts in its own shell. Pi has it on 1.8.0 through an
+endpoint that ACC's Pi extension opens. All five use a captured minimum
 that applies on every platform, a current probe and an exact session handshake; a prerelease
 is judged by its release triple. Claude Code and Codex preserve the ordinary
 client launch. Claude Code verifies its session registry, Codex verifies its registered
-thread and workspace, and Kimi verifies its Web server, live session and workspace. Native
+thread and workspace, Kimi verifies its Web server, live session and workspace, and Pi
+verifies the endpoint's token, process and session. Native
 delivery owns no vendor daemon lifecycle. Gemini CLI has exact-version next-turn evidence
 only. Kimi Code additionally continues a busy turn once on 2.4.0 with an explicit recipient
 policy; ordinary idle TUI stays next-turn only. Grok and generic MCP use inbox polling.
