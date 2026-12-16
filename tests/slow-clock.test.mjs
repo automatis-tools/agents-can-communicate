@@ -74,9 +74,13 @@ test("a timer's handle stays a real one: unref, and clearing it after restore", 
   const running = new Set();
   globalThis.setTimeout = (...args) => { const timer = start(...args); running.add(timer); return timer; };
   globalThis.clearTimeout = timer => { running.delete(timer); clear(timer); };
-  t.after(() => Object.assign(globalThis, { setTimeout: start, clearTimeout: clear }));
   const clock = installSlowClock();
   const handle = setTimeout(() => {}, 60_000);
+  t.after(() => {
+    clock.restore();
+    Object.assign(globalThis, { setTimeout: start, clearTimeout: clear });
+    for (const timer of running) clear(timer);
+  });
   assert.equal(handle.hasRef(), true);
   await clock.advance(30_000);
   assert.equal(handle.unref().hasRef(), false);
