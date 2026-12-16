@@ -26,13 +26,17 @@ const MESSAGE_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_BODY = 8_192;
 const REQUEST_MS = 2_000;
 
+// Pi creates the file, and a project's whole session directory, only when it
+// saves the first entry. Resolve what exists and keep the rest as named.
 async function canonicalSessionFile(file: string): Promise<string | null> {
-	const fs = await import("node:fs/promises");
-	try { return await fs.realpath(file); }
-	catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
-		try { return join(await fs.realpath(dirname(file)), basename(file)); }
-		catch { return null; }
+	const { realpath } = await import("node:fs/promises");
+	const unsaved: string[] = [];
+	for (let current = file; ; current = dirname(current)) {
+		try { return join(await realpath(current), ...unsaved); }
+		catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(current) === current) return null;
+			unsaved.unshift(basename(current));
+		}
 	}
 }
 

@@ -199,6 +199,19 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   await assert.rejects(stat(identityFile), { code: "ENOENT" });
   await handlers.get("session_shutdown")();
 
+  // Pi creates a project's session directory with the first saved entry, after
+  // session_start. The first session in a project must enroll all the same.
+  const firstId = "pi-extension-first-in-project";
+  const firstFile = path.join(profile, "unsaved", "project-sessions", `${firstId}.json`);
+  await start("startup", firstFile, firstId);
+  assert.equal(mcp.env.ACC_MCP_PARTICIPANT, `pi-${firstId}`);
+  await handlers.get("session_shutdown")();
+  await mkdir(path.dirname(firstFile), { recursive: true });
+  await writeFile(firstFile, "saved by the first prompt");
+  await start("resume", firstFile, firstId);
+  assert.equal(mcp.env.ACC_MCP_PARTICIPANT, `pi-${firstId}`, "saving the file does not change whose session it is");
+  await handlers.get("session_shutdown")();
+
   await start("reload", reloadFile, reloadId);
   assert.equal(mcp.env.ACC_MCP_PARTICIPANT, `pi-${reloadId}`);
   const reloaded = JSON.parse(mcp.env.ACC_PI_LAUNCH);
