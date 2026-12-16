@@ -1008,14 +1008,24 @@ function migrationNotice(adapter, kind) {
  * binding that should name it. The binding is only an index: when it is lost,
  * the store still knows the exact generation, its claims and its launch.
  */
-async function ownedSession({ store, workspaceId, adapterId, participantId }) {
+export async function ownedSession({ store, workspaceId, adapterId, participantId, lifecycle }) {
   if (await store.stateRecord(workspaceId, "participant", participantId) === null
     && await store.ephemeral.get("participant", participantId) === null) return null;
+  // Promotion writes the durable record before it removes the ephemeral one, so
+  // this order sees a session that moves between the two reads.
+  const ephemeral = await store.ephemeral.list("session");
   const { sessions } = await store.snapshot(workspaceId, { kinds: ["session"] });
-  const owned = [...sessions, ...await store.ephemeral.list("session")].filter(item =>
-    item.harness === adapterId && item.participantId === participantId && item.extensions?.ownerToken !== undefined);
-  const latest = owned.sort((a, b) => Number(b.state === "open") - Number(a.state === "open")
-    || Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
+  const owned = [];
+  for (const item of [...sessions, ...ephemeral]) {
+    if (item.harness !== adapterId || item.participantId !== participantId
+      || item.extensions?.ownerToken === undefined) continue;
+    owned.push({ item, retired: await isNativeOwnerRetired({ ...lifecycle, instance: item.extensions.ownerToken }) });
+  }
+  // A launch is retired before its successor opens, so the one not retired is
+  // current whatever the clock says. Time only orders what that leaves equal.
+  const [latest] = owned.sort((a, b) => Number(a.retired) - Number(b.retired)
+    || Number(b.item.state === "open") - Number(a.item.state === "open")
+    || Date.parse(b.item.startedAt) - Date.parse(a.item.startedAt)).map(entry => entry.item);
   return latest === undefined ? null : { accSessionId: latest.sessionId, generation: latest.generation,
     clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };
 }
@@ -1061,6 +1071,8 @@ export async function registerNativeSession({ adapterId, adapters, event: target
     const { ACC_PARTICIPANT: _callerName, ...hostEnv } = env;
     const context = await openContext({ event, adapterId, dataHome, runtime, env: hostEnv, deadline });
     if (workspaceId !== undefined && context.descriptor.id !== workspaceId) return skipped("other_workspace");
+    // A checkout can change the workspace it declares after its launch was authorized.
+    if (owner?.workspaceId !== undefined && owner.workspaceId !== context.descriptor.id) return skipped("unauthorized");
     const lifecycle = { root: context.paths.root, sessionId: bindingKey };
     return withSessionLifecycle({ ...lifecycle, clock: runtime.clock, deadlineAt: deadline }, async () => {
       // Recover interrupted store writes before comparing the native owner.
@@ -1071,7 +1083,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       let binding = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
       if (binding !== null && !shared) return skipped("known");
       if (binding === null && shared) {
-        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId });
+        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId, lifecycle });
         if (binding !== null) {
           await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,
             deadlineAt: deadline, ...binding, ...await runtimeFacts(import.meta.url) });

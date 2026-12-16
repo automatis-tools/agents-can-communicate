@@ -5,7 +5,9 @@ import { Agent, request } from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
 import { openRegularNoFollow, readWindowsAcls } from "@agents-can-communicate/adapter-sdk";
-import { exists, hasLegacyPiBinding, hasLocalInbox, hasNativeBinding, workspaceIdOf } from "./legacy-inbox.mjs";
+import { createGitProbe } from "@agents-can-communicate/cli/git-probe";
+import { discoverWorkspace } from "@agents-can-communicate/cli/workspace-discovery";
+import { exists, hasLocalInbox } from "./legacy-inbox.mjs";
 
 const run = promisify(execFile);
 const SECURE_NEW_DIR = `$ErrorActionPreference = 'Stop'
@@ -199,23 +201,21 @@ export async function sessionOwnerStillRegistered(dataHome, instance, sessionId,
     return true;
   } catch (error) { return error.code !== "ENOENT"; }
 }
-const sessionIdentityFile = (dataHome, sessionId) => path.join(dataHome, "acc", "pi-session-identities",
-  `${createHash("sha256").update(sessionId).digest("hex")}.json`);
+const sessionIdentityFile = (dataHome, sessionId, workspaceId) => path.join(dataHome, "acc",
+  "pi-session-identities", `${createHash("sha256").update(JSON.stringify([sessionId, workspaceId])).digest("hex")}.json`);
 
-// An identity record settles who owns the address in the workspace it was
-// enrolled in, whatever bindings or participants exist there. In any other
-// workspace the same file proves nothing about an inbox it has no binding to.
-async function claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, reason }) {
-  const file = sessionIdentityFile(dataHome, sessionId);
+// An inbox belongs to one workspace, and so does the identity that owns it: the
+// session file that enrolled there. Once it is on record nothing else at the
+// address matters. Without it, an inbox that already exists has no proven owner.
+async function claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionFile, reason }) {
+  const file = sessionIdentityFile(dataHome, sessionId, workspaceId);
   const dir = path.dirname(file);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
-  const local = { dataHome, sessionId, workspaceId: await workspaceIdOf(cwd) };
   if (!await exists(file)) {
-    if (await hasLegacyPiBinding(dataHome, sessionId) || await hasLocalInbox(local)) return false;
+    if (await hasLocalInbox({ dataHome, sessionId, workspaceId })) return false;
     const temporary = path.join(dir, `.identity-${randomUUID()}.tmp`);
     try {
-      await writePrivateRecord(temporary, { version: 1, sessionId, sessionFile,
-        workspaceId: local.workspaceId }, file);
+      await writePrivateRecord(temporary, { version: 1, sessionId, workspaceId, sessionFile }, file);
       return true;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
@@ -226,9 +226,7 @@ async function claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, rea
   // Leave it reserved for explicit recovery, just like a mismatched valid one.
   const existing = await readPrivateJson(dir, file);
   return existing?.version === 1 && existing.sessionId === sessionId
-    && existing.sessionFile === sessionFile
-    && (existing.workspaceId === local.workspaceId || await hasNativeBinding(local)
-      || !await hasLocalInbox(local));
+    && existing.workspaceId === workspaceId && existing.sessionFile === sessionFile;
 }
 
 export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd, wakeDir,
@@ -238,14 +236,15 @@ export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd,
     throw new Error("invalid Pi owner registration");
   }
   const key = endpointName(file);
+  const { id: workspaceId } = await discoverWorkspace({ cwd, env: process.env, gitProbe: createGitProbe() });
   if (key?.sessionId !== sessionId || key.pid !== pid
-    || !await claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, reason })) {
+    || !await claimSessionIdentity({ dataHome, sessionId, workspaceId, sessionFile, reason })) {
     throw new Error("Pi session identity is not owned by this session file");
   }
   const dir = sessionOwnersRoot(dataHome);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
-  return writePrivateEndpoint(path.join(dir, file), { version: 1, sessionId, pid, cwd, wakeDir, sessionFile,
-    credentialHash: wakeIdentity(credential) });
+  return writePrivateEndpoint(path.join(dir, file), { version: 1, sessionId, pid, cwd, workspaceId, wakeDir,
+    sessionFile, credentialHash: wakeIdentity(credential) });
 }
 
 export async function readSessionOwner(dataHome, file, timeoutMs) {
@@ -254,7 +253,8 @@ export async function readSessionOwner(dataHome, file, timeoutMs) {
   const [entry] = await readPrivateRecords(dir, [path.join(dir, file)], { timeoutMs });
   const record = entry?.record;
   return record && TOKEN.test(record.credentialHash ?? "") && typeof record.wakeDir === "string"
-    && path.isAbsolute(record.wakeDir) && typeof record.sessionFile === "string"
+    && path.isAbsolute(record.wakeDir) && typeof record.workspaceId === "string"
+    && typeof record.sessionFile === "string"
     && path.isAbsolute(record.sessionFile) ? record : null;
 }
 

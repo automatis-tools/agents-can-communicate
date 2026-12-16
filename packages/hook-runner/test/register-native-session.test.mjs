@@ -10,7 +10,7 @@ import { createCoordinationService } from "@agents-can-communicate/core";
 import { recordInstall } from "@agents-can-communicate/installer";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
-import { participantFor, registerDiscoveredSessions, registerNativeSession, runHook }
+import { ownedSession, participantFor, registerDiscoveredSessions, registerNativeSession, runHook }
   from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { createFakeIds } from "../../../tests/helpers/memory-store.mjs";
@@ -290,6 +290,62 @@ test("a lost native binding is rebuilt to the exact session, its claims and its 
   await clear();
   const retry = await register("launch-two");
   assert.equal((await service.finishSession({ ...retry, ...input })).message.messageId, finished.message.messageId);
+});
+
+test("a launch authorized for another workspace is refused", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  let authorized = "workspace_other";
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, workspaceId: authorized, event: { sessionId: "thread-1", cwd: target.cwd } });
+  const register = () => h.register({ mcpLaunch: { instance: "launch-one" } });
+  assert.deepEqual(await register(), { registered: false, reason: "unauthorized" });
+  authorized = (await h.register({ event: { sessionId: "thread-2", cwd: h.root },
+    adapters: { hosted: daemonHosted([]) } })).workspaceId;
+  assert.equal((await register()).registered, true);
+});
+
+test("a rebuilt binding follows the handoffs, not the clock", async t => {
+  const h = await setup(t);
+  const hosted = h.adapters.hosted;
+  hosted.participantForSession = () => "pi_thread-1";
+  hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
+    instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
+  let now = "2026-10-02T00:00:00.000Z";
+  const clock = { now: () => now };
+  const ids = createFakeIds();
+  const register = instance => h.register({ mcpLaunch: { instance }, runtime: { clock, ids } });
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  const finish = owner => service.finishSession({ ...owner, clientMessageId: `client_${owner.ownerToken}`, goal: "done" });
+  await finish(first);
+  now = "2026-10-01T00:00:00.000Z";
+  const second = await register("launch-two");
+  const finished = await finish(second);
+  await clearSessionBinding({ runtimeDir, harnessSessionId: "native:hosted:thread-1" });
+  const retry = await register("launch-two");
+  assert.equal(retry.sessionId, second.sessionId);
+  assert.equal((await finish(retry)).message.messageId, finished.message.messageId);
+});
+
+test("a session promoted to durable storage during recovery is still found", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-owned-")));
+  t.after(() => removeFixture(root));
+  const record = { sessionId: "session_1", generation: "generation_1", harness: "hosted",
+    participantId: "pi_thread-1", state: "open", startedAt: "2026-10-01T00:00:00.000Z", pid: 42,
+    extensions: { ownerToken: "launch-one" } };
+  // Whichever tier is read first, the promotion completes right after it.
+  let promoted = false;
+  const read = value => { promoted = true; return value; };
+  const store = { stateRecord: async () => null,
+    ephemeral: { get: async () => ({}), list: async () => read(promoted ? [] : [record]) },
+    snapshot: async () => read({ sessions: promoted ? [record] : [] }) };
+  const found = await ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" } });
+  assert.equal(found?.accSessionId, "session_1");
 });
 
 test("the caller's own participant name never names the chat", async t => {

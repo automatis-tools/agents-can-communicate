@@ -92,6 +92,16 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     } })}\n`);
     return JSON.parse((await child).stdout).result;
   };
+  // The credential is for the workspace it was issued in, not for whatever
+  // workspace this checkout declares before the MCP child first connects.
+  const declared = path.join(project, "acc.workspace.json");
+  await writeFile(declared, JSON.stringify({ schemaVersion: 1, workspaceId: "workspace_another_room",
+    displayName: "another room", roots: ["."], policy: { claimMode: "advisory", contextBudgetBytes: 6000 },
+    requiredAdapters: [] }));
+  const moved = await mcpCall("acc_status");
+  assert.equal(moved.isError, true, "a moved workspace must refuse the launch");
+  assert.match(moved.content[0].text, /ownership could not be verified/);
+  await rm(declared);
   const status = await mcpCall("acc_status");
   assert.equal(status.isError, undefined, JSON.stringify(status.content));
   const piSession = status.structuredContent.participants.find(p => p.participantId === mcp.env.ACC_MCP_PARTICIPANT);
@@ -189,7 +199,7 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
 
   // Simulate the older installation that had assigned this durable address
   // without saving a trustworthy session-file identity for it.
-  const identityName = createHash("sha256").update(sessionId).digest("hex");
+  const identityName = createHash("sha256").update(JSON.stringify([sessionId, workspace])).digest("hex");
   const identityFile = path.join(dataHome, "acc", "pi-session-identities", `${identityName}.json`);
   await rm(identityFile);
   await clearNative();

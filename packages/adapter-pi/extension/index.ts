@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -29,7 +29,6 @@ const REQUEST_MS = 2_000;
 // Pi creates the file, and a project's whole session directory, only when it
 // saves the first entry. Resolve what exists and keep the rest as named.
 async function canonicalSessionFile(file: string): Promise<string | null> {
-	const { realpath } = await import("node:fs/promises");
 	const unsaved: string[] = [];
 	for (let current = file; ; current = dirname(current)) {
 		try { return join(await realpath(current), ...unsaved); }
