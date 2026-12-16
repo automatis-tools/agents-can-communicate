@@ -29,6 +29,7 @@ const FIELD_CANDIDATES = Object.freeze({
   model: ["model", "model_slug"],
   parentSessionId: ["parent_thread_id", "parentSessionId", "parent_session_id"],
   tool: ["tool_name", "toolName", "tool"],
+  permissionMode: ["permission_mode"],
   event: ["hook_event_name", "eventName", "event_name"],
 });
 
@@ -69,6 +70,7 @@ export function normalizeCodexHook(payload) {
     parentSessionId: pick(payload, FIELD_CANDIDATES.parentSessionId),
     tool,
     targets: writeTargets(tool, payload?.tool_input),
+    permissionMode: pick(payload, FIELD_CANDIDATES.permissionMode),
   });
 }
 

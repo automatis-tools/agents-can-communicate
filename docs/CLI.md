@@ -241,21 +241,26 @@ acc landing status
 acc landing off
 ```
 
-With landing on, ACC reads Git when a session ends its turn:
+With landing on, ACC reads Git when a session that changed something ends its turn:
 
 | What ACC finds | What happens |
 |---|---|
 | A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, merge that commit, keep both tasks working, run the tests |
-| Uncommitted work, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to merge |
+| Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to merge |
 | Neither | The turn ends, and the session's own commits count as landed |
 
 The agent makes every commit and merge, on its own branch and under its client's permissions. ACC
 only reads Git: it never commits, merges or pushes. Branches that changed different files stay
-apart. The same request is made at most twice, then the turn ends; an error, a slow Git or plan
-mode ends it as well. A held turn is another model call, so it uses the session's tokens.
+apart. A session is asked only about its own work: commits it wrote, and files that changed during
+the turn. Nobody is asked anything on the default branch, with a detached HEAD, in plan mode, or in
+a worktree that another open session shares.
 
-Claude Code and Codex turns can be held. Commits from other clients still land, so a Claude Code or
-Codex session merges them. Landing sees the repository a client is in when its turn ends.
+One request is made at most twice and a turn gets at most four; then the turn ends, as it does on an
+error or a slow Git. A held turn is another model call, so it uses the session's tokens.
+
+Claude Code turns can be held. Codex uses the same hook answer, but ACC has not yet observed a real
+Codex session follow it. Commits from every client land. If a client that cannot be held finishes
+second, the branches stay unmerged until a session that can be held finishes work on the same files.
 
 ### Messages and requests
 
