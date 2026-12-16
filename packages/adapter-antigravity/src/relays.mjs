@@ -15,7 +15,7 @@ import { listRegistrations, relayDir, removeRegistration } from "./relay-endpoin
  * command line still names the relay binary, because a pid outlives its
  * process and can be reused by anything.
  */
-const RELAY_MARK = "acc-antigravity-relay";
+export const RELAY_MARK = "acc-antigravity-relay";
 const RELAY_LOG = /^antigravity_relay_[a-f0-9]{32}\.log$/;
 const defaultAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const psArgv = async pid => await readProcessArgs(pid, { timeoutMs: 1_000 }) ?? [];

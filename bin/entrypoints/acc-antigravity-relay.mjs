@@ -8,8 +8,9 @@ import path from "node:path";
 
 import { agentApiCommand, createAgentApi } from "@agents-can-communicate/adapter-antigravity/agentapi";
 import { createRelay } from "@agents-can-communicate/adapter-antigravity/relay";
-import { listRegistrations, newRelayId, relayDir } from "@agents-can-communicate/adapter-antigravity/relay-endpoint";
-import { findConversation, spawnRelay, startRelay } from "@agents-can-communicate/adapter-antigravity/relay-start";
+import { newRelayId, relayDir } from "@agents-can-communicate/adapter-antigravity/relay-endpoint";
+import { findConversation, relayServesConversation, spawnRelay, startRelay }
+  from "@agents-can-communicate/adapter-antigravity/relay-start";
 import { loadSessionBinding, readProcessArgs } from "@agents-can-communicate/adapter-sdk";
 import { platformDataHome } from "@agents-can-communicate/cli/runtime-paths";
 import { createCoordinationService } from "@agents-can-communicate/core";
@@ -41,8 +42,8 @@ async function start() {
     resolveAgyPid: (table, from) => resolveClientPid({ table, from, command: "agy" }),
     readPolicy: () => readInstalledLivePolicy({ dataHome, adapterId: "antigravity" }),
     findConversation: ({ conversationId, agyPid }) => findConversation({ dataHome, conversationId, agyPid }),
-    liveRelayFor: async ({ runtimeDir, conversationId }) => (await listRegistrations({ runtimeDir }))
-      .some(record => record.conversationId === conversationId && alive(record.relayPid)),
+    liveRelayFor: ({ runtimeDir, conversationId }) => relayServesConversation({
+      runtimeDir, conversationId, alive, argvOf }),
     spawnRun });
   process.stdout.write(`${line}\n`);
 }

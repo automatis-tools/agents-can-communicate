@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — the Antigravity relay on Windows outlives its start command
+
+- On Windows, Antigravity runs the relay's start command inside a job that ends every process
+  in it when the command returns, so the relay printed its ready line and then died. ACC now
+  starts the relay outside that job. The session endpoint travels on stdin and a private pipe,
+  never on a command line or in a file (#461, thanks to @schmiereck).
+- Starting the relay asks the registered endpoint before it answers "already running", so a
+  reused process id no longer stands in for a relay.
+
+| Development artifact | Value |
+|---|---|
+| Built from | `aac3152111f4f3ad3d7a4d61b0dcb589678be019` |
+| Tarball | `agents-can-communicate-0.16.0.tgz`, 688,216 bytes, 403 files |
+| sha256 | `aff792d459248b78f48e86cddc676f7c0b3085b4f9a7786604f63b863a3cf634` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/windows-antigravity-relay-job-2026-12-15.md).
+
 ## Unreleased — README installation link
 
 - The GitHub README links to the ACC installation walkthrough on getacc.dev. The link
