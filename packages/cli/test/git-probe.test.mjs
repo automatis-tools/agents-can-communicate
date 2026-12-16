@@ -46,13 +46,14 @@ test("on Windows the probe runs the Git that PATH installs, never one named rela
 });
 
 test("a Git lookup that outlasts the deadline starts no Git", async t => {
-  const { main } = await gitRepository(t);
-  const started = Date.now();
-  let answer;
-  const probe = createGitProbe({ deadlineAt: started + 100, locateGit: () => new Promise(resolve => { answer = resolve; }) });
-  await assert.rejects(probe({ cwd: main }), /deadline expired/);
-  assert.equal(Date.now() - started >= 95, true);
-  answer("git");
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const looking = Promise.withResolvers();
+  const probe = createGitProbe({ deadlineAt: 1_100,
+    locateGit: () => { looking.resolve(); return new Promise(() => {}); } });
+  const answer = assert.rejects(probe({ cwd: import.meta.dirname }), /deadline expired/);
+  await looking.promise;
+  t.mock.timers.tick(100);
+  await answer;
 });
 
 test("a git.exe inside the checkout does not run", { skip: process.platform !== "win32" }, async t => {

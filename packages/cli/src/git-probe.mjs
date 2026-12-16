@@ -52,8 +52,10 @@ export function createGitProbe({ run, deadlineAt, locateGit = installedGit } = {
     return Promise.race([installed, expired]).finally(() => clearTimeout(timer));
   };
   const exec = async (cwd, args) => {
-    remaining();
-    if (run !== undefined) return run(cwd, args);
+    if (run !== undefined) {
+      remaining();
+      return run(cwd, args);
+    }
     const git = await locate();
     // A detached hook has no console, and git would open one on Windows.
     return (await runExecutable(git, args, { cwd, env: hermeticEnv(), timeout: remaining(),
