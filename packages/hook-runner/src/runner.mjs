@@ -1097,8 +1097,8 @@ export async function ownedSession({ store, workspaceId, adapterId, participantI
  */
 export async function registerNativeSession({ adapterId, adapters, event: target, clientPid,
   workspaceId, dataHome, env = {}, runtime = defaultRuntime(), budgetMs = DEFAULT_BUDGET_MS,
-  probeClientVersion = defaultProbeClientVersion, platform = `${process.platform}-${process.arch}`,
-  mcpLaunch }) {
+  probeClientVersion: probeInstalledVersion = defaultProbeClientVersion,
+  platform = `${process.platform}-${process.arch}`, mcpLaunch }) {
   const deadline = Date.now() + budgetMs;
   const skipped = reason => ({ registered: false, reason });
   const register = async () => {
@@ -1117,6 +1117,10 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       cwd: owner?.event.cwd ?? target?.cwd });
     const event = owner ? { ...owner.event, instance: owner.instance, ...normalized } : normalized;
     const clientInstance = owner?.instance;
+    // A verified launch can name the version it runs. The client on PATH can be
+    // another one, and can take longer to answer than a hook may wait.
+    const probeClientVersion = typeof owner?.clientVersion === "string"
+      ? async () => owner.clientVersion : probeInstalledVersion;
     const participantId = shared ? adapter.participantForSession?.(event) : null;
     if (shared && (participantId == null || owner.participantId !== participantId)) {
       return skipped("unauthorized");

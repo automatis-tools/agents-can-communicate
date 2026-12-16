@@ -1,11 +1,12 @@
 {
   "name": "@agents-can-communicate/adapter-pi",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "exports": { ".": "./src/adapter.mjs" },
   "files": ["COMPATIBILITY.md", "certification.json", "fixtures/certification-provenance.json",
-    "fixtures/pi-loopback-wake-1.8.0.json", "fixtures/session_start.json", "fixtures/session_shutdown.json",
+    "fixtures/delivery/pi-1.8.0.json",
+    "fixtures/delivery/pi-1.8.0-product-evidence.json", "fixtures/session_start.json", "fixtures/session_shutdown.json",
     "fixtures/before_agent_start.json", "fixtures/tool_call-write.json",
     "fixtures/tool_call-bash.json", "src/", "extension/"]
 }

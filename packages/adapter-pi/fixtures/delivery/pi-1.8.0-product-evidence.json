@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "source": "real-client-capture",
+  "client": "pi",
+  "phase": "product",
+  "clientVersion": "1.8.0",
+  "platform": "darwin-arm64",
+  "packageSha256": "4bb03abeadbdb398c821271d4f69c11140dfd47e0c99922d0fdbbbf07754a059",
+  "startedAt": "2026-12-16T19:33:13.454Z",
+  "finishedAt": "2026-12-16T19:36:33.232Z",
+  "scenarioCount": 7,
+  "passedCount": 7,
+  "failedCount": 0,
+  "cleanup": {
+    "attempted": true,
+    "outcome": "passed",
+    "ownedProcesses": "stopped",
+    "temporaryState": "removed"
+  },
+  "scenarios": [
+    {
+      "caseId": "C01",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:33:47.319Z",
+      "finishedAt": "2026-12-16T19:34:10.278Z",
+      "messageId": "message_UXtxqxx_bFIgT0oE526jFg",
+      "observations": [
+        {
+          "kind": "delivery",
+          "outcome": "woken",
+          "at": "2026-12-16T19:34:10.278Z"
+        },
+        {
+          "kind": "wake",
+          "outcome": "started-turn",
+          "at": "2026-12-16T19:34:10.278Z"
+        },
+        {
+          "kind": "projection",
+          "outcome": "body-shown",
+          "at": "2026-12-16T19:34:10.278Z"
+        },
+        {
+          "kind": "offer",
+          "outcome": "next-turn",
+          "at": "2026-12-16T19:34:10.278Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C02",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:34:10.279Z",
+      "finishedAt": "2026-12-16T19:34:50.981Z",
+      "messageId": "message_iL-OVJZGh_5fnE9Lqq3Fvg",
+      "observations": [
+        {
+          "kind": "delivery",
+          "outcome": "woken",
+          "at": "2026-12-16T19:34:50.981Z"
+        },
+        {
+          "kind": "running-turn",
+          "outcome": "answered-first",
+          "at": "2026-12-16T19:34:50.981Z"
+        },
+        {
+          "kind": "body",
+          "outcome": "read-by-model",
+          "at": "2026-12-16T19:34:50.981Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C03",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:34:50.981Z",
+      "finishedAt": "2026-12-16T19:35:08.998Z",
+      "messageId": "message_llJ5WvxNdJHS7BTRn1DA-g",
+      "observations": [
+        {
+          "kind": "answer",
+          "outcome": "recorded",
+          "at": "2026-12-16T19:35:08.998Z"
+        },
+        {
+          "kind": "receipt",
+          "outcome": "acknowledged",
+          "at": "2026-12-16T19:35:08.998Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C04",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:35:08.999Z",
+      "finishedAt": "2026-12-16T19:35:23.678Z",
+      "messageId": "message_gHtdKiGz_yyAswehFSgdTg",
+      "observations": [
+        {
+          "kind": "logical-message",
+          "outcome": "same-message-id",
+          "at": "2026-12-16T19:35:23.678Z"
+        },
+        {
+          "kind": "wake",
+          "outcome": "delivered-once",
+          "at": "2026-12-16T19:35:23.678Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C05",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:35:43.512Z",
+      "finishedAt": "2026-12-16T19:35:50.599Z",
+      "messageId": "message_7yFJxiUnMuHhgiKmKNxl1Q",
+      "observations": [
+        {
+          "kind": "client",
+          "outcome": "exited",
+          "at": "2026-12-16T19:35:50.598Z"
+        },
+        {
+          "kind": "delivery",
+          "outcome": "queued",
+          "at": "2026-12-16T19:35:50.598Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C06",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:35:23.679Z",
+      "finishedAt": "2026-12-16T19:35:43.512Z",
+      "messageId": "message_Pj1EI5Etwt1rd3J13UQ4Ww",
+      "observations": [
+        {
+          "kind": "delivery",
+          "outcome": "woken",
+          "at": "2026-12-16T19:35:43.512Z"
+        },
+        {
+          "kind": "wake",
+          "outcome": "started-turn",
+          "at": "2026-12-16T19:35:43.512Z"
+        },
+        {
+          "kind": "other-session",
+          "outcome": "not-woken",
+          "at": "2026-12-16T19:35:43.512Z"
+        }
+      ]
+    },
+    {
+      "caseId": "C07",
+      "outcome": "passed",
+      "startedAt": "2026-12-16T19:35:50.599Z",
+      "finishedAt": "2026-12-16T19:36:28.435Z",
+      "messageId": "message_gpMGCLA9YkJuo02zg7UiHg",
+      "observations": [
+        {
+          "kind": "address",
+          "outcome": "kept",
+          "at": "2026-12-16T19:36:28.435Z"
+        },
+        {
+          "kind": "queued-message",
+          "outcome": "answered",
+          "at": "2026-12-16T19:36:28.435Z"
+        },
+        {
+          "kind": "delivery",
+          "outcome": "woken",
+          "at": "2026-12-16T19:36:28.435Z"
+        }
+      ]
+    }
+  ]
+}
