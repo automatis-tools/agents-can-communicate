@@ -18,15 +18,15 @@ const repo = path.resolve(import.meta.dirname, "..", "..");
  * not name a remote network module, call `fetch`, or import the one file that does.
  *
  * Native delivery is the bounded exception: a session-scoped local Unix socket,
- * or Kimi Web's loopback-only HTTP client. The hook's native-binding retry and
+ * or the loopback-only HTTP client of Kimi Web or Pi. The hook's native-binding retry and
  * the delivery router open only a vendor endpoint on this machine, always with
  * a short timeout and fail-open behavior. That is categorically different from
  * a remote fetch that can stall unbounded, so `node:net` is allowed only in the
- * named native-transport files below, and `node:http` only in the client that
- * rejects every non-loopback host before opening a socket.
+ * named native-transport files below, and `node:http` only in the two clients that
+ * reject every non-loopback host before opening a socket.
  */
 const HOOK_PATH = ["hook-runner", "adapter-sdk", "adapter-claude-code", "adapter-codex",
-  "adapter-gemini-cli", "adapter-grok", "adapter-kimi", "core", "storage-filesystem",
+  "adapter-gemini-cli", "adapter-grok", "adapter-kimi", "adapter-pi", "core", "storage-filesystem",
   "protocol"];
 
 // Reached only by the delivery router, or by the hook's bounded fail-open
@@ -42,6 +42,7 @@ const BOOTSTRAP_MODULES = ["entry.mjs", "command-prefix.mjs", "state.mjs", "gene
     "mutex.mjs", "leases.mjs", "schedule.mjs", "policy.mjs", "portable-fs.mjs", "admission.mjs"];
 const bootstrap = path.join(repo, "packages", "cli", "src", "managed-runtime");
 
+const LOOPBACK_HTTP = new Set(["web-client.mjs", "endpoint-store.mjs"]);
 const REMOTE = [
   [/\bfetch\s*\(/, "calls fetch"],
   [/update-check\.mjs/, "imports the update check"],
@@ -94,7 +95,7 @@ test("nothing a turn runs can reach the network", async () => {
         offenders.push(`${path.relative(repo, file)} reaches outside the closed launcher module set`);
       }
       if (/^(?:node:)?(?:https?|tls|dgram|dns)$/.test(dependency)
-        && !(/^(?:node:)?http$/.test(dependency) && path.basename(file) === "web-client.mjs")) {
+        && !(/^(?:node:)?http$/.test(dependency) && LOOPBACK_HTTP.has(path.basename(file)))) {
         offenders.push(`${path.relative(repo, file)} imports a remote network module`);
       }
       if (/^(?:node:)?net$/.test(dependency) && !NATIVE_TRANSPORT.has(path.basename(file))) {

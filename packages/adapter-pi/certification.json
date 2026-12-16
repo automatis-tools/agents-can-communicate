@@ -18,6 +18,109 @@
         "transport acceptance and client receipt were verified; no latency bound is certified"
       ],
       "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "lifecycle.sessionStart",
+      "fixture": "fixtures/session_start.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "session-start",
+      "idleBehavior": "fires when a session starts or replaces another one",
+      "busyBehavior": "fires before the first model turn",
+      "authorityLevel": "advisory",
+      "limitations": [
+        "Pi does not wait for ACC's hook"
+      ],
+      "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "context.beforeTurnInjection",
+      "fixture": "fixtures/before_agent_start.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "before-agent-start",
+      "idleBehavior": "waits for the next run",
+      "busyBehavior": "does not add to a run that has started",
+      "authorityLevel": "context",
+      "limitations": [
+        "captured in RPC mode with a local model stand-in"
+      ],
+      "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "delivery.nextTurn",
+      "fixture": "fixtures/before_agent_start.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "before-agent-start",
+      "idleBehavior": "offers complete peer messages at the start of the next run",
+      "busyBehavior": "does not add to a run that has started",
+      "authorityLevel": "context",
+      "limitations": [
+        "delivery requires a run, which a user prompt or an ACC wake starts"
+      ],
+      "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "guards.beforeWrite",
+      "fixture": "fixtures/tool_call-write.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "tool-call-write",
+      "idleBehavior": "no write exists to guard",
+      "busyBehavior": "blocks write and edit before the file changes",
+      "authorityLevel": "blocking",
+      "limitations": [
+        "covers Pi's own write and edit tools, not a tool that another extension adds"
+      ],
+      "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "guards.beforeShell",
+      "fixture": "fixtures/tool_call-bash.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "tool-call-bash",
+      "idleBehavior": "no shell call exists to guard",
+      "busyBehavior": "blocks bash before the command runs",
+      "authorityLevel": "blocking",
+      "limitations": [
+        "covers writes that the command text shows",
+        "the optional Windows powershell tool and the user's own ! commands are outside the guard"
+      ],
+      "result": "pass"
+    },
+    {
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "capability": "lifecycle.sessionEnd",
+      "fixture": "fixtures/session_shutdown.json",
+      "provenance": "fixtures/certification-provenance.json",
+      "provenanceId": "session-shutdown",
+      "idleBehavior": "fires on exit and when another session replaces this one",
+      "busyBehavior": "Pi ends the run first",
+      "authorityLevel": "advisory",
+      "limitations": [
+        "a killed Pi process sends no event"
+      ],
+      "result": "pass"
     }
   ]
 }

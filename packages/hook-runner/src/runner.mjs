@@ -305,10 +305,13 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // An adapter's one-line ask rides with the owner line, which every projected
   // turn carries - and only when both fit in half the budget, so peer bodies
   // always keep the rest.
-  const header = ownerHeader(binding, context.workspaceCwd, context.workspaceRef);
+  // A client whose tools already act as this exact session needs no arguments.
+  const header = adapter.ownerArguments === false ? ""
+    : ownerHeader(binding, context.workspaceCwd, context.workspaceRef);
   const hintFits = activationHint !== null
     && byteLength(header) + 1 + byteLength(activationHint) <= totalBudget / 2;
   const owner = hintFits ? `${header}\n${activationHint}` : header;
+  const ownerOnly = () => owner === "" ? { stdout: "" } : ownerOnlyOutcome(inject, owner, totalBudget);
   const withHint = (outcome, attached) => ({ ...outcome,
     activationHintIncluded: attached === true && outcome.stdout !== "" });
   // The ask's line for the user travels with its line for the model, or not
@@ -321,8 +324,7 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // have its own arguments when it needs inbox/reply, without reattaching or
   // waiting for another user prompt. Solo emits identity, not a peer notice.
   if (sync.solo && messages.length === 0) {
-    return withHint(ownerOnlyOutcome(inject, owner, totalBudget),
-      hintFits);
+    return withHint(ownerOnly(), hintFits);
   }
 
   const projectionInput = { ...sync, messages: canOfferNextTurn ? messages : [],
@@ -335,11 +337,12 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // If both cannot fit, preserve recovery and explain the missing owner pair.
   const minimumBodyBytes = messages.length === 0 ? 1
     : byteLength(compactInboxRecovery(messages.slice(0, 1)));
-  const ownerFits = byteLength(owner) + 1 + minimumBodyBytes <= totalBudget;
+  const ownerBytes = owner === "" ? 0 : byteLength(owner) + 1;
+  const ownerFits = ownerBytes + minimumBodyBytes <= totalBudget;
   const ownerWarning = ownerFits ? null
     : "acc: context budget cannot fit owner arguments with coordination context; increase contextBudgetBytes";
   const projectionOptions = {
-    budgetBytes: ownerFits ? totalBudget - byteLength(owner) - 1 : totalBudget };
+    budgetBytes: ownerFits ? totalBudget - ownerBytes : totalBudget };
   // Delivery is state, not text parsing. Peer-controlled bodies can imitate
   // another message's visible header, so only projector metadata proves
   // which complete groups survived the byte budget. A custom adapter without
@@ -370,10 +373,9 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
   // Own claims make sync non-solo but produce no peer context. They cannot
   // remove this turn's identity or consume a nonexistent body separator.
   if (body === "" && messages.length === 0) {
-    return withHint(ownerOnlyOutcome(inject, owner, totalBudget),
-      hintFits);
+    return withHint(ownerOnly(), hintFits);
   }
-  const projected = body === "" ? "" : ownerFits ? `${owner}\n${body}` : body;
+  const projected = body === "" ? "" : ownerFits && owner !== "" ? `${owner}\n${body}` : body;
   if (projected === "") {
     return withHint({ stdout: "", stderr: messages.length === 0 ? ""
       : [ownerWarning, degradation].filter(Boolean).join("\n") }, false);
@@ -491,6 +493,9 @@ function clientGone(binding) {
     return error?.code === "ESRCH";
   }
 }
+
+// Where the binding of a session that its launch proves is kept.
+const launchedBindingKey = (adapterId, sessionId) => `native:${adapterId}:${sessionId}`;
 
 const HANDLERS = {
   // `knownClientPid` and `pins: false` are registration's (#167): it runs in
@@ -648,7 +653,7 @@ const HANDLERS = {
     return { nativeBinding };
   },
 
-  async sessionEnd({ binding, context, event, paths, adapter, deadline }) {
+  async sessionEnd({ binding, context, event, paths, adapter, deadline, bindingKey = event.sessionId }) {
     if (binding === null) return {};
     await retireNativeBinding({ adapter, service: context.service, sessionId: binding.accSessionId,
       generation: binding.generation, runtimeDir: paths.root,
@@ -662,7 +667,7 @@ const HANDLERS = {
       // endpoint and binding; do not close a replacement or repeat a close event.
       await context.service.clearDeliveryBinding(owner);
     }
-    await clearSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: event.sessionId });
+    await clearSessionBinding({ runtimeDir: paths.root, deadlineAt: deadline, harnessSessionId: bindingKey });
     await clearPin({ root: managerRootFor(context.dataHome), harnessSessionId: event.sessionId });
     const diagnosticDeadline = nativeDiagnosticDeadline(deadline);
     if (diagnosticDeadline !== null) {
@@ -673,7 +678,7 @@ const HANDLERS = {
   },
 
   async beforeTurn(input) {
-    const { binding, context, adapter, event, paths, deadline } = input;
+    const { binding, context, adapter, event, paths, deadline, bindingKey = event.sessionId } = input;
     if (binding === null) {
       // SessionStart can be skipped when an automatic runtime refresh races
       // process admission. A genuine prompt is the next safe proof that this
@@ -682,7 +687,7 @@ const HANDLERS = {
       // crash recovery, client facts, and the native handshake stay atomic.
       const started = await HANDLERS.sessionStart(input);
       const fresh = await loadSessionBinding({ runtimeDir: paths.root,
-        harnessSessionId: event.sessionId });
+        harnessSessionId: bindingKey });
       const offered = await nativeActivationHintFor({ adapter, event,
         nativeBinding: started.nativeBinding, binding: fresh, context, paths, deadline });
       const turn = await projectActivation({ ...input, binding: fresh }, offered);
@@ -698,7 +703,7 @@ const HANDLERS = {
       // and its single native handshake rather than binding a second time.
       const started = await HANDLERS.sessionStart(input);
       const fresh = await loadSessionBinding({ runtimeDir: paths.root,
-        harnessSessionId: event.sessionId });
+        harnessSessionId: bindingKey });
       const offered = await nativeActivationHintFor({ adapter, event,
         nativeBinding: started.nativeBinding, binding: fresh, context, paths, deadline });
       const turn = await projectActivation({ ...input, binding: fresh }, offered);
@@ -727,7 +732,7 @@ const HANDLERS = {
       const started = await HANDLERS.sessionStart({ ...input, clientRestarted: true,
         ...(lateClient ? { tableRead: Promise.resolve(found) } : {}) });
       const fresh = await loadSessionBinding({ runtimeDir: paths.root,
-        harnessSessionId: event.sessionId });
+        harnessSessionId: bindingKey });
       const offered = await nativeActivationHintFor({ adapter, event,
         nativeBinding: started.nativeBinding, binding: fresh, context, paths, deadline });
       const turn = await projectActivation({ ...input, binding: fresh }, offered);
@@ -867,7 +872,8 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
   runtime = defaultRuntime(), budgetMs = DEFAULT_BUDGET_MS,
   readProcessTable = defaultReadProcessTable,
   probeClientVersion = defaultProbeClientVersion,
-  platform = `${process.platform}-${process.arch}`, includeSessions = false }) {
+  platform = `${process.platform}-${process.arch}`, includeSessions = false,
+  clientPid = process.ppid }) {
   const deadline = Date.now() + budgetMs;
   const fallback = { stdout: "", exitCode: 0, decision: "allow", sessions: [], deadlineAt: deadline,
     commitOffers: async () => {} };
@@ -881,15 +887,31 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
 
     const event = await adapter.normalizeHook(payload, { args });
     trail.kind = event.kind;
+    const launched = typeof adapter.launchOfHook === "function";
+    const launch = launched ? adapter.launchOfHook(payload) : null;
+    // A client that proves its sessions by launch gets nothing without a proof.
+    if (launched && launch === null) return fallback;
+    if (launched && ["sessionStart", "beforeTurn"].includes(event.kind)) {
+      mark("registering the session");
+      const registration = await registerNativeSession({ adapterId, adapters, event: { cwd: event.cwd },
+        clientPid, dataHome, env, runtime, budgetMs: Math.max(1, deadline - Date.now()),
+        probeClientVersion, platform, mcpLaunch: launch });
+      if (!registration.registered || event.kind === "sessionStart") return fallback;
+    }
+    const bindingKey = launched ? launchedBindingKey(adapterId, event.sessionId) : event.sessionId;
     // A session start reads the process table once, and it depends on nothing
     // below: it starts now, while the store opens. On Windows it is the part
     // of a start that runs another program.
-    const tableRead = event.kind !== "sessionStart" || (adapter.client?.command ?? null) === null
+    const tableRead = launched || event.kind !== "sessionStart" || (adapter.client?.command ?? null) === null
       ? null : readClientTable(readProcessTable, adapter, deadline);
     tableRead?.catch(() => {});
     mark("finding the workspace");
-    const context = await openContext({ event, adapterId, dataHome, runtime, env, deadline });
-    assertOwnerQuotable(context.workspaceCwd, context.workspaceRef, String(platform).split("-")[0]);
+    const context = await openContext({
+      event: launched ? { ...event, kind: "observe", sessionId: bindingKey } : event,
+      adapterId, dataHome, runtime, env, deadline });
+    if (adapter.ownerArguments !== false) {
+      assertOwnerQuotable(context.workspaceCwd, context.workspaceRef, String(platform).split("-")[0]);
+    }
     const handler = HANDLERS[event.kind];
     const lifecycle = ["sessionStart", "sessionEnd", "beforeTurn"].includes(event.kind)
       || (event.kind === "heartbeat" && adapter.nativeDelivery !== undefined);
@@ -905,20 +927,31 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
       }
       mark("reading the session binding");
       const binding = await loadSessionBinding({ runtimeDir: context.paths.root,
-        harnessSessionId: event.sessionId });
+        harnessSessionId: bindingKey });
       assertHookBudget(deadline);
+      // Registration published this launch in the binding. A launch that another
+      // one has replaced acts for nobody, so its late hook changes nothing.
+      // An end is sent by a client that is leaving, so it may no longer be the
+      // parent of this process; the proof names the client that held the launch.
+      const launchPid = event.kind === "sessionEnd" ? launch?.clientPid : clientPid;
+      if (launched && (binding?.clientInstance !== launch.instance || binding.clientPid !== launchPid
+        || await isNativeOwnerRetired({ root: context.paths.root, sessionId: bindingKey,
+          instance: launch.instance }))) return {};
       mark("handling the event");
       // The raw payload goes to a handler only to be handed back to the adapter
       // that produced it; nothing in core reads it.
-      const result = handler === undefined ? {} : await handler({ event, context, adapter, adapterId,
-        binding, paths: context.paths, payload,
+      const result = handler === undefined ? {} : await handler({ context, adapter, adapterId,
+        event: launched ? { ...event, instance: launch.instance } : event,
+        ...(launched ? { clientInstance: launch.instance, knownClientPid: clientPid, pins: false,
+          prior: binding } : {}),
+        binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
       return appendToolOwner(appendStartOwner(result, { event, context, adapter }),
         { event, binding, context, adapter });
     };
     if (lifecycle) mark("waiting for the session lock");
     const work = lifecycle
-      ? withSessionLifecycle({ root: context.paths.root, sessionId: event.sessionId,
+      ? withSessionLifecycle({ root: context.paths.root, sessionId: bindingKey,
         clock: runtime.clock, deadlineAt: deadline }, invoke)
       : invoke();
     // Keep the late continuation's result private. Once the budget wins, it
@@ -1072,7 +1105,7 @@ export async function registerNativeSession({ adapterId, adapters, event: target
     if (shared && (participantId == null || owner.participantId !== participantId)) {
       return skipped("unauthorized");
     }
-    const bindingKey = shared ? `native:${adapterId}:${event.sessionId}` : event.sessionId;
+    const bindingKey = shared ? launchedBindingKey(adapterId, event.sessionId) : event.sessionId;
     const { ACC_PARTICIPANT: _callerName, ...hostEnv } = env;
     // A hook's first event chooses the room its session keeps. A verified launch
     // names its own workspace, so observe here: a refused launch must not bind

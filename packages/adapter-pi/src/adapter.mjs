@@ -8,6 +8,7 @@ import { defaultRunner, defineAdapter, projectContext, projectContextResult, res
 import certification from "../certification.json" with { type: "json" };
 import { endpointName, findEndpointFiles, loopback, probeWake, readPrivateEndpoints, readSessionOwner,
   readSmallJson, SESSION_ID, sessionOwnerStillRegistered, wakeIdentity } from "./endpoint-store.mjs";
+import { denyOutcome, injectOutcome, launchOfHook, normalizePiHook, READS } from "./hooks.mjs";
 
 const CONTRACT = "pi-loopback-wake-v1";
 const TRANSPORT = "pi-loopback";
@@ -224,7 +225,7 @@ async function install({ home, env = process.env, runner = defaultRunner(), data
   await rm(target, { recursive: true, force: true });
   await cp(extensionBundle, target, { recursive: true });
   const launcher = { command: process.execPath, entry: path.join(path.dirname(runner), "acc-mcp.mjs"),
-    endpointModule, dataHome };
+    hook: runner, endpointModule, dataHome };
   await writeFile(path.join(target, "launcher.json"), `${JSON.stringify(launcher)}\n`);
   return { ok: true, changes: [target], diagnostics: ["Pi wake extension installed; reload open Pi sessions"] };
 }
@@ -243,7 +244,12 @@ export function createPiAdapter() {
     displayName: "Pi",
     client: { command: "pi", certificationName: "pi", versionArgs: ["--version"] },
     certification,
-    capabilities: { delivery: { livePush: true } },
+    capabilities: {
+      lifecycle: { sessionStart: true, sessionEnd: true },
+      context: { beforeTurnInjection: true },
+      guards: { beforeWrite: true, beforeShell: true },
+      delivery: { nextTurn: true, livePush: true },
+    },
     // Cold PowerShell ACL checks exceeded the generic 750 ms handshake budget
     // in the installed Windows runtime. Others retain the ordinary budget.
     ...(process.platform === "win32" ? { nativeBindTimeoutMs: 1_500 } : {}),
@@ -251,6 +257,8 @@ export function createPiAdapter() {
       knownBad: [], activationKinds: ["native-service"], policySource: "installation-record", offerKind: "wake" },
     deliveryFallback: { diagnostic: "Pi live delivery uses its local ACC wake extension; durable ACC inbox remains available" },
     participantForSession,
+    launchOfHook,
+    ownerArguments: false,
     authorizeMcpSession,
     isMcpSessionOwnerActive,
     startSession: async () => ({ ok: true, changes: [], diagnostics: [] }),
@@ -273,10 +281,10 @@ export function createPiAdapter() {
     offerMessage,
     discoverNativeSessions,
     inboundLoopback: context => ["actionable", "all"].includes(context?.livePolicies?.pi),
-    normalizeHook: () => null,
-    denyOutcome: () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    injectOutcome: () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    renderContext: (sync, options) => projectContext(sync, options),
-    renderContextResult: (sync, options) => projectContextResult(sync, options),
+    normalizeHook: normalizePiHook,
+    denyOutcome,
+    injectOutcome,
+    renderContext: (sync, options) => projectContext(sync, { ...options, reads: READS }),
+    renderContextResult: (sync, options) => projectContextResult(sync, { ...options, reads: READS }),
   });
 }

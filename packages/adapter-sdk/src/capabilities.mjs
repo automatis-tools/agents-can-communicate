@@ -179,6 +179,20 @@ export function defineAdapter(manifest) {
       usage(`optional native method ${method} must be a function`, { id: manifest.id, method });
     }
   }
+  // `launchOfHook(payload)` reads the launch proof a hook payload carries, as
+  // `{ instance, clientPid, ... }`, or null. Declaring it says that a session of this client
+  // belongs to the launch that proves it, so its hooks act only for that launch.
+  if (manifest.launchOfHook !== undefined && (typeof manifest.launchOfHook !== "function"
+    || typeof manifest.authorizeMcpSession !== "function"
+    || typeof manifest.participantForSession !== "function")) {
+    usage("optional launchOfHook must be a function and requires authorizeMcpSession() and "
+      + "participantForSession()", { id: manifest.id });
+  }
+  // `ownerArguments: false` leaves the CLI arguments out of a turn's context, for
+  // a client whose own ACC tools already act as the session.
+  if (manifest.ownerArguments !== undefined && typeof manifest.ownerArguments !== "boolean") {
+    usage("optional ownerArguments must be a boolean", { id: manifest.id });
+  }
   // `inboundSockets(context)` names the Unix socket paths - directories or
   // sockets - a sender connects to when this adapter's sessions receive live
   // delivery. A sandboxed sender's installer allows exactly these, so a value

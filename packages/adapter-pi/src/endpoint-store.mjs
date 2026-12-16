@@ -50,7 +50,7 @@ const direct = new Agent({ keepAlive: false });
 
 export function endpointName(name) {
   const match = FILE.exec(name);
-  return match && { pid: Number(match[1]), sessionId: match[3] };
+  return match && { pid: Number(match[1]), proof: match[2], sessionId: match[3] };
 }
 
 export const wakeIdentity = token => createHash("sha256").update(token).digest("hex");

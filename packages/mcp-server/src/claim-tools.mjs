@@ -36,7 +36,7 @@ export function validateClaimSelectors(name, args) {
 export async function claimTool(service, owner, args) {
   if (args.action === "renew") return service.renewClaim({ ...owner,
     claimId: args.claimId, leaseSeconds: args.leaseSeconds });
-  const input = { ...owner, mode: args.mode ?? "exclusive", enforcement: "advisory",
+  const input = { ...owner, mode: args.mode ?? "exclusive", enforcement: args.enforcement ?? "advisory",
     reason: args.reason ?? "unspecified", leaseSeconds: args.leaseSeconds };
   if (args.resources !== undefined) {
     return { claims: await service.acquireClaims({ ...input, resources: args.resources }) };

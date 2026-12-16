@@ -18,6 +18,150 @@
         "captured on this host only",
         "the endpoint implementation was the local experimental Pi extension; the ACC router adapter is not yet installed"
       ]
+    },
+    {
+      "id": "session-start",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "fixture": "fixtures/session_start.json",
+      "sha256": "a67ded919f58cfc57de0c1efa8d1e3d5998f826395bcc8008791b5f8f6d41384",
+      "event": "session_start",
+      "tool": null,
+      "claims": [
+        {
+          "capability": "lifecycle.sessionStart",
+          "result": "pass",
+          "outcome": {
+            "kind": "event-observed",
+            "idle": "fires when a session starts or replaces another one",
+            "busy": "fires before the first model turn",
+            "authority": "advisory",
+            "limitations": [
+              "Pi does not wait for ACC's hook"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "before-agent-start",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "fixture": "fixtures/before_agent_start.json",
+      "sha256": "62c57a65329a534e554b39054f3f7cfcd8d7cfe60669b7803b813bd31690ccd3",
+      "event": "before_agent_start",
+      "tool": null,
+      "claims": [
+        {
+          "capability": "context.beforeTurnInjection",
+          "result": "pass",
+          "outcome": {
+            "kind": "model-context-observed",
+            "idle": "waits for the next run",
+            "busy": "does not add to a run that has started",
+            "authority": "context",
+            "limitations": [
+              "captured in RPC mode with a local model stand-in"
+            ]
+          }
+        },
+        {
+          "capability": "delivery.nextTurn",
+          "result": "pass",
+          "outcome": {
+            "kind": "model-context-observed",
+            "idle": "offers complete peer messages at the start of the next run",
+            "busy": "does not add to a run that has started",
+            "authority": "context",
+            "limitations": [
+              "delivery requires a run, which a user prompt or an ACC wake starts"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tool-call-write",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "fixture": "fixtures/tool_call-write.json",
+      "sha256": "d0e2bcf8932fb4018c138e45d8d2ddbb29d9ea4f14e805801f34c8dbb448688c",
+      "event": "tool_call",
+      "tool": "write",
+      "claims": [
+        {
+          "capability": "guards.beforeWrite",
+          "result": "pass",
+          "outcome": {
+            "kind": "tool-denied-before-mutation",
+            "idle": "no write exists to guard",
+            "busy": "blocks write and edit before the file changes",
+            "authority": "blocking",
+            "limitations": [
+              "covers Pi's own write and edit tools, not a tool that another extension adds"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tool-call-bash",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "fixture": "fixtures/tool_call-bash.json",
+      "sha256": "9f8aca74c659c245871efdaaafe00860595069528e5b464ae8dd5258dd39ae68",
+      "event": "tool_call",
+      "tool": "bash",
+      "claims": [
+        {
+          "capability": "guards.beforeShell",
+          "result": "pass",
+          "outcome": {
+            "kind": "tool-denied-before-mutation",
+            "idle": "no shell call exists to guard",
+            "busy": "blocks bash before the command runs",
+            "authority": "blocking",
+            "limitations": [
+              "covers writes that the command text shows",
+              "the optional Windows powershell tool and the user's own ! commands are outside the guard"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "session-shutdown",
+      "client": "pi",
+      "version": "1.8.0",
+      "platform": "darwin-arm64",
+      "observedAt": "2026-12-16",
+      "fixture": "fixtures/session_shutdown.json",
+      "sha256": "1d9a1025e2645550ae30c6e8d08956277ea04c4e79c5ba0e49a3249e3292bc89",
+      "event": "session_shutdown",
+      "tool": null,
+      "claims": [
+        {
+          "capability": "lifecycle.sessionEnd",
+          "result": "pass",
+          "outcome": {
+            "kind": "event-observed",
+            "idle": "fires on exit and when another session replaces this one",
+            "busy": "Pi ends the run first",
+            "authority": "advisory",
+            "limitations": [
+              "a killed Pi process sends no event"
+            ]
+          }
+        }
+      ]
     }
   ]
 }
