@@ -20,6 +20,10 @@ import { installSlowClock } from "./slow-clock.mjs";
 
 const { ACC_TEST_CLOCK_TIMES: times, ACC_TEST_PROBE_LOG: log, ACC_TEST_HELD_PROBE: held,
   ACC_TEST_PROBE_READY: readyFile, ACC_TEST_EXPIRE_MS: expireMs } = process.env;
+// A hook fails open: a setting that does nothing would go unnoticed later.
+if ((held === undefined) !== (readyFile === undefined) || (expireMs !== undefined && held === undefined)) {
+  throw new Error("ACC_TEST_HELD_PROBE needs ACC_TEST_PROBE_READY, and ACC_TEST_EXPIRE_MS needs both");
+}
 const clock = installSlowClock(times === undefined ? {} : { times: Number(times) });
 const { execFile } = childProcess;
 // Only a probe that never gets ready waits this long; its test then finds no
@@ -59,6 +63,8 @@ function started(file, args, options, child) {
     timeout: options?.timeout ?? null };
   if (probe.command === held && probe.pid !== null) {
     holdUntilReady(probe.pid);
+    // Nothing here can wait for it: a failure is an unhandled rejection, which
+    // ends the process with an error.
     if (expireMs !== undefined && !expired) setImmediate(() => clock.advance(Number(expireMs)));
     expired = true;
   }

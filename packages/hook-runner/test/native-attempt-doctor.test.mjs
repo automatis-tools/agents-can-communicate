@@ -163,11 +163,13 @@ test("handshake timeout and recorded consent survive into doctor without vendor 
   const m = await machine(t);
   await recordInstall({ dataHome: m.dataHome, adapterId: "claude_code", version: "2.1.282",
     artifacts: [], deliveryPolicy: "all" });
+  let passed;
   await m.hook("timeout", { policySource: "installation-record", policy: null,
     bindNativeSession: () => {
-      setImmediate(() => m.clock.advance(HANDSHAKE_MS));
+      setImmediate(() => { passed = m.clock.advance(HANDSHAKE_MS); });
       return new Promise(() => {});
     } });
+  await passed;
   const [session] = await m.doctor();
   assert.equal(session?.lastAttempt?.reasonCode, "handshake_timeout");
   assert.equal(session.lastAttempt.policy, "all");

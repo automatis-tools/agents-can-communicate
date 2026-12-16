@@ -367,14 +367,14 @@ test("a contended offer deadline cannot publish after commit rejects", async t =
   // sleeps before another try. That second passes during the sleep, on this clock
   // alone, and the commit has to end there: not sleep once more, up to the lock's
   // own longer limit.
-  clock.advance(result.deadlineAt - Date.now() - 1_000);
+  await clock.advance(result.deadlineAt - Date.now() - 1_000);
   const sleeping = clock.nextTimer();
   const rejected = assert.rejects(result.commitOffers(),
     /deadline expired while waiting for the store lock/);
   await Promise.race([sleeping, rejected]);
   assert.equal((await waitingWriters()).length, 1, "the commit did not wait for the held lock");
+  await clock.advance(1_000);
   const sleepsAgain = clock.nextTimer().then(() => "sleeps again");
-  clock.advance(1_000);
   assert.equal(await Promise.race([rejected.then(() => "rejected"), sleepsAgain]), "rejected");
   assert.equal((await receipt()).state, "queued");
   // Only a writer that still waits could publish once the lock is free.

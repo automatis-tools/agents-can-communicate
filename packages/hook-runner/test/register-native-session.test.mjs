@@ -43,11 +43,10 @@ function daemonHosted(binds) {
   };
 }
 
-async function setup(t) {
+async function setup(t, { clock = slowClock(t) } = {}) {
   // Registration, discovery and the native handshake each have a limit a loaded
   // machine can spend. Only the two budget cases below are about one, and they
   // move this clock over it.
-  const clock = slowClock(t);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-data-")));
   t.after(() => Promise.all([removeFixture(root),
@@ -95,7 +94,7 @@ test("a chat that already has a session is left alone", async t => {
   const h = await setup(t);
   await h.hook("sessionStart");
   assert.equal((await h.register()).registered, false);
-  const first = await setup(t);
+  const first = await setup(t, { clock: h.clock });
   const once = await first.register();
   const again = await first.register();
   assert.equal(again.registered, false);
@@ -440,8 +439,7 @@ async function assertEndsWithBudget(h, discover) {
   let answer;
   discover(() => { reached(); return new Promise(() => {}); }).then(result => { answer = result; });
   await waiting;
-  h.clock.advance(200);
-  await new Promise(resolve => { setImmediate(resolve); });
+  await h.clock.advance(200);
   assert.deepEqual(answer, []);
 }
 
