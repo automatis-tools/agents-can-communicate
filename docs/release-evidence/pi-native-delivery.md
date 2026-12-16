@@ -2,15 +2,24 @@
 
 ## Development candidate
 
-- Source commit `ee106754302518abb1fc634426f00991e563d20d`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 700,907 bytes, 413 entries.
-- SHA-256 `7e94ece54bbfad6219b1db3a56106fba85983239df8be0781a5be692de7c8bce`.
-- The exact archive passed `scripts/verify-package.mjs` on macOS arm64. It has had no Pi run:
-  the Pi 1.8.0 checks below used the previous candidate.
+- Source commit `d1a885a2d15d589e97e015e400998ef1018db661`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 701,012 bytes, 413 entries.
+- SHA-256 `9c3a965973bef7c551196753b60e8f586310e929dfb0f9b63d966e3e94e356b9`.
+- The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
+- The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
+  Pi 1.10.0, each from an empty home and ACC store. Pi ran in RPC mode against a scripted
+  local model, and the peer was an ACC CLI session. The first session of the project attached;
+  a question woke it while idle (`woken`, `live-adapter`), and Pi read the body from its inbox
+  and replied. After `SIGKILL` the next question stayed queued. With the native binding file
+  then deleted, the resumed session kept its address, read the queued question and replied,
+  and the next question woke it again. This is a development check, not a certification capture.
+- That run first exposed a defect: Pi creates a project's session directory with the first saved
+  entry, so the first session in a new project got a random inbox and no wake. The candidate
+  fixes it.
 - Focused tests covered an enrolled session that reads its queued message after its native
   binding is cleared, a participant that holds the address before and after enrollment, a
   finish retry while a successor is stopped before its session opens, and a cyclic workspace
-  link. Each one failed on the previous candidate's source.
+  link, and a first session whose directory does not exist yet. Each one failed without its fix.
 
 ## Previous candidates
 
