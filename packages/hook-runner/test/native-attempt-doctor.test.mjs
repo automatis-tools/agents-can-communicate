@@ -10,6 +10,8 @@ import { recordInstall } from "@agents-can-communicate/installer";
 import { runHook } from "../src/runner.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+import { slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const exec = promisify(execFile);
 // A hook process ends within its own budget, 5 s, whatever its optional diagnostics do. The
@@ -17,10 +19,16 @@ const exec = promisify(execFile);
 // 40 to 59 ran a hook past it with nothing held open (2026-10-28). Still short of the 9 s
 // diagnostic write below, which a hook held open by it would reach.
 const HOOK_PROCESS_MS = 8_000;
+// What a native handshake is given before the hook goes on without it.
+const HANDSHAKE_MS = 750;
 const binary = path.resolve(import.meta.dirname, "../../../bin/acc.mjs");
 const claudeCodeAdapter = createClaudeCodeAdapter();
 
 async function machine(t) {
+  // The in-process hooks' handshake (750 ms) and diagnostic (1.5 s) limits are no
+  // subject here, or are moved past on purpose. A worker writes the diagnostic and
+  // holds it to its own, real clock, so this clock also runs ahead of that one.
+  const clock = slowClock(t, { aheadMs: 60_000 });
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "acc-attempt-")));
   const project = path.join(home, "project");
   const dataHome = path.join(home, "data");
@@ -46,11 +54,8 @@ async function machine(t) {
       nativeDelivery: { ...claudeCodeAdapter.nativeDelivery,
         ...(policySource ? { policySource } : {}) },
       ...(bindNativeSession ? { bindNativeSession } : {}) };
-    // The tests write through the service a hook returns after running
-    // `acc doctor` several times, and that service's store keeps the hook's
-    // deadline: with the five-second default, a loaded machine spent it on the
-    // doctor runs and the next write refused with "transaction deadline expired".
-    // The budget outlives the test; the hook's own work is the same.
+    // No case here is about this in-process hook's budget, so a loaded machine
+    // must not spend it and turn the hook's work into a fail-open answer.
     const result = await runHook({ includeSessions: true, adapterId: adapter.id, adapters: { [adapter.id]: adapter },
       payload: { hook_event_name: kind, session_id: name, cwd: project,
         prompt: "secret-prompt-must-not-be-recorded" }, dataHome, env,
@@ -75,7 +80,7 @@ async function machine(t) {
     const target = path.join(path.dirname(path.dirname(file)), "native-attempts", path.basename(file));
     return { file: target, record: JSON.parse(await readFile(target, "utf8")), owner };
   };
-  return { home, dataHome, doctor, hook, bindingFile, attemptFile };
+  return { clock, home, dataHome, doctor, hook, bindingFile, attemptFile };
 }
 
 test("doctor preserves the hook's missing consent and PID failures per session", async t => {
@@ -117,7 +122,8 @@ test("a later turn replaces the failed attempt; old success never claims current
   // check reports it undeliverable - the attempt itself stays the active one.
   assert.equal(session.runtime, "degraded");
   assert.equal(session.delivery.deliverable, false);
-  await active.service.clearDeliveryBinding({ sessionId: failed.accSessionId,
+  const service = await serviceAfterHook(active);
+  await service.clearDeliveryBinding({ sessionId: failed.accSessionId,
     generation: active.generation ?? failed.generation });
   [session] = await m.doctor();
   assert.equal(session.lastAttempt.state, "active");
@@ -142,7 +148,8 @@ test("doctor ignores superseded or corrupt attempts and closed sessions", async 
     ...record.attempt, prompt: "secret-extra-property" } }));
   assert.doesNotMatch(JSON.stringify(await m.doctor()), /secret-extra-property/);
   await writeFile(file, JSON.stringify(record));
-  await started.service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
+  const service = await serviceAfterHook(started);
+  await service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
   assert.deepEqual(await m.doctor(), []);
   const fresh = await m.hook("restart", { policy: "off" });
   const [session] = await m.doctor();
@@ -157,7 +164,10 @@ test("handshake timeout and recorded consent survive into doctor without vendor 
   await recordInstall({ dataHome: m.dataHome, adapterId: "claude_code", version: "2.1.282",
     artifacts: [], deliveryPolicy: "all" });
   await m.hook("timeout", { policySource: "installation-record", policy: null,
-    bindNativeSession: async () => new Promise(() => {}) });
+    bindNativeSession: () => {
+      setImmediate(() => m.clock.advance(HANDSHAKE_MS));
+      return new Promise(() => {});
+    } });
   const [session] = await m.doctor();
   assert.equal(session?.lastAttempt?.reasonCode, "handshake_timeout");
   assert.equal(session.lastAttempt.policy, "all");

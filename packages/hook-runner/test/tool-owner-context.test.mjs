@@ -8,6 +8,11 @@ import { createGrokAdapter } from "@agents-can-communicate/adapter-grok";
 import { storeSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 
 async function stage(t) {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-tool-owner-")));
@@ -22,7 +27,7 @@ async function stage(t) {
     readProcessTable: async () => new Map(), probeClientVersion: async () => "1.0.24",
     payload: { hookEventName: kind, sessionId: native, cwd: project,
       toolName: "run_terminal_command", toolInput: { command: "printf nope > guarded.mjs" } },
-    ...options,
+    ...UNHURRIED, ...options,
   });
   const started = await hook("session_start");
   assert.equal(started.failed, undefined, started.reason);
@@ -33,7 +38,8 @@ test("Grok owner context cannot overwrite a real guard refusal", async t => {
   const { hook } = await stage(t);
   assert.match((await hook("pre_tool_use")).stdout, /ACC CLI/);
   const peer = await hook("session_start", "native-peer");
-  await peer.service.acquireClaim({ sessionId: peer.accSessionId, generation: peer.generation,
+  const service = await serviceAfterHook(peer);
+  await service.acquireClaim({ sessionId: peer.accSessionId, generation: peer.generation,
     resource: "file:guarded.mjs", mode: "exclusive", enforcement: "guarded", reason: "held" });
   const denied = await hook("pre_tool_use");
   assert.equal(denied.decision, "deny");
@@ -66,7 +72,7 @@ test("an owner formatter failure remains a failed-open hook", async t => {
 
 test("a vanished owner cannot adopt a replacement created while the next turn probes", async t => {
   const { hook, started } = await stage(t);
-  const service = started.service;
+  const service = await serviceAfterHook(started);
   const participantId = started.sessions[0].participantId;
   await service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
   assert.equal(await service.locateSession(started.accSessionId), null);

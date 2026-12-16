@@ -4,7 +4,9 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 // Installed runner and real filesystem locks; controlled probes expose ordering.
 async function fixture(t) {
@@ -19,7 +21,10 @@ async function fixture(t) {
     adapters: { [adapter.id]: adapter }, dataHome: packed.dataHome, env: packed.env,
     payload: { kind, sessionId, cwd: packed.project, targets: [] },
     readProcessTable: async () => new Map([[process.pid, { ppid: 1, comm: "fixture" }]]),
-    probeClientVersion: async () => "1.0.0", ...extra });
+    probeClientVersion: async () => "1.0.0",
+    // Only the case that passes its own budget is about it: a loaded machine
+    // must not make any other hook fail open.
+    budgetMs: 30_000, ...extra });
   const prepare = async nativeId => {
     const start = await invoke("sessionStart", nativeId);
     assert.equal(start.failed, undefined, start.reason);
@@ -148,6 +153,8 @@ test("missing owners recover while stale generations and heartbeats cannot alloc
 });
 
 test("a replacement turn retains its client PID and performs one native handshake", async t => {
+  // How many handshakes run, not how long one may take (750 ms).
+  slowClock(t);
   const f = await fixture(t);
   const platform = `${process.platform}-${process.arch}`;
   const calls = [];
@@ -178,8 +185,9 @@ test("a replacement turn retains its client PID and performs one native handshak
   assert.equal(calls[0].clientPid, process.pid);
   const binding = await f.packed.findBinding("native-delivery");
   assert.equal(binding.clientPid, process.pid);
-  const { record } = await result.service.locateSession(binding.accSessionId);
-  const deliveries = await result.service.listDeliveryBindings({
+  const service = await serviceAfterHook(result);
+  const { record } = await service.locateSession(binding.accSessionId);
+  const deliveries = await service.listDeliveryBindings({
     participantId: record.participantId, now: new Date().toISOString() });
   assert.equal(deliveries.some(b => b.sessionId === binding.accSessionId && b.retiredAt === null), true);
 });

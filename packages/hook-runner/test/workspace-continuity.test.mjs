@@ -10,9 +10,13 @@ import { hermeticEnv } from "@agents-can-communicate/cli";
 import { runHook } from "../src/runner.mjs";
 import { parseOwnerHeader } from "../../../tests/helpers/owner-header.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 const exec = promisify(execFile);
 const platform = `${process.platform}-${process.arch}`;
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 // The adapter supplies a normalized hook contract. Storage, discovery, session
 // lifecycle, projection and guard decisions all run through production code.
 const adapter = {
@@ -40,7 +44,7 @@ async function fixture(t, parentGit = false) {
   const hook = (kind, sessionId, cwd = parent, extra = {}, env = {}) => runHook({ includeSessions: true,
     adapterId: adapter.id, adapters: { [adapter.id]: adapter }, dataHome,
     readProcessTable: async () => new Map(), probeClientVersion: async () => "1.0.0", platform,
-    payload: { kind, sessionId, cwd, targets: [], ...extra }, env,
+    payload: { kind, sessionId, cwd, targets: [], ...extra }, env, ...UNHURRIED,
   });
   return { root, parent, web, api, plain, dataHome, hook, git };
 }
@@ -51,7 +55,8 @@ for (const parentGit of [false, true]) {
     const first = await f.hook("sessionStart", "first");
     const second = await f.hook("sessionStart", "second");
     const recipient = second.sessions.find(p => p.sessionId === second.accSessionId).participantId;
-    const message = await second.service.sendMessage({ sessionId: first.accSessionId,
+    const service = await serviceAfterHook(second);
+    const message = await service.sendMessage({ sessionId: first.accSessionId,
       generation: first.generation, clientMessageId: "room-question", toParticipantIds: [recipient], kind: "question",
       obligation: "reply", subject: "Same room", body: "Keep the parent inbox" });
     for (const cwd of [f.web, f.api, f.plain]) {
@@ -68,7 +73,7 @@ for (const parentGit of [false, true]) {
     assert.equal(compact.generation, second.generation);
     const ended = await f.hook("sessionEnd", "second", f.web);
     assert.equal(ended.failed, undefined, ended.reason);
-    assert.equal((await ended.service.locateSession(second.accSessionId)).record.state, "closed");
+    assert.equal((await service.locateSession(second.accSessionId)).record.state, "closed");
   });
 }
 
@@ -86,7 +91,8 @@ test("relative writes in a nested repository still consult the parent room's cla
   const f = await fixture(t);
   const holder = await f.hook("sessionStart", "holder");
   const writer = await f.hook("sessionStart", "writer");
-  await writer.service.acquireClaim({ sessionId: holder.accSessionId, generation: holder.generation,
+  const service = await serviceAfterHook(writer);
+  await service.acquireClaim({ sessionId: holder.accSessionId, generation: holder.generation,
     resource: "file:web/src/**", mode: "exclusive", enforcement: "guarded", reason: "editing" });
   const result = await f.hook("beforeTool", "writer", f.web, { targets: ["src/widget.mjs"] });
   assert.equal(result.failed, undefined, result.reason);
@@ -121,7 +127,8 @@ test("moving to another worktree keeps the room and repository-relative guard pa
   await f.git(f.parent, "worktree", "add", "-b", "linked", linked);
   const holder = await f.hook("sessionStart", "holder");
   const writer = await f.hook("sessionStart", "writer");
-  await writer.service.acquireClaim({ sessionId: holder.accSessionId, generation: holder.generation,
+  const service = await serviceAfterHook(writer);
+  await service.acquireClaim({ sessionId: holder.accSessionId, generation: holder.generation,
     resource: "file:src/**", mode: "exclusive", enforcement: "guarded", reason: "editing" });
   const result = await f.hook("beforeTool", "writer", linked, { targets: ["src/widget.mjs"] });
   assert.equal(result.failed, undefined, result.reason);

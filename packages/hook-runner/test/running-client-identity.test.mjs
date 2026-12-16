@@ -9,6 +9,11 @@ import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { resolveClient } from "../src/client-pid.mjs";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
+
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
 
 // The binary on PATH is not always the program a session runs in. Claude.app
 // runs its own claude build; Antigravity 2.0 runs a language server and no agy
@@ -63,6 +68,7 @@ async function start(t, { fixture = adapter(), table, pathVersion = "1.2.16" }) 
     readProcessTable: async () => table,
     probeClientVersion: async () => pathVersion,
     payload: { kind: "sessionStart", sessionId: "running-client", cwd: root, targets: [] },
+    ...UNHURRIED,
   });
   assert.equal(result.failed, undefined, result.reason);
   const workspaces = path.join(dataHome, "acc", "workspaces");
@@ -167,7 +173,7 @@ test("a turn after the client restarted binds the session to the client running 
   const fixture = adapter({ identifyClientProcess: identifyDesktop });
   const run = (kind, table) => runHook({ adapterId: fixture.id, adapters: { [fixture.id]: fixture },
     dataHome, readProcessTable: async () => table, probeClientVersion: async () => "1.2.16",
-    payload: { kind, sessionId: "restarted-client", cwd: root, targets: [] } });
+    payload: { kind, sessionId: "restarted-client", cwd: root, targets: [] }, ...UNHURRIED });
   const tableWith = pid => new Map([
     [process.pid, { ppid: pid, comm: "node", args: "node /data/acc-hook.mjs fixture PreInvocation" }],
     [pid, { ppid: 1, comm: "/Applications/Fixture.app/Contents/Resources/bin/language_server",
@@ -199,7 +205,7 @@ test("a turn while the client still runs keeps the client the session started wi
       [process.ppid, { ppid: 1, comm: "/Applications/Fixture.app/Contents/Resources/bin/language_server",
         args: SERVER_ARGS }]]); },
     probeClientVersion: async () => "1.2.16",
-    payload: { kind, sessionId: "live-client", cwd: root, targets: [] } });
+    payload: { kind, sessionId: "live-client", cwd: root, targets: [] }, ...UNHURRIED });
 
   await run("sessionStart");
   const before = reads;
@@ -217,14 +223,15 @@ test("a turn after the client exited and its session closed resumes it on the cl
     const fixture = adapter({ identifyClientProcess: identifyDesktop });
     const run = (kind, table) => runHook({ adapterId: fixture.id, adapters: { [fixture.id]: fixture },
       dataHome, readProcessTable: async () => table, probeClientVersion: async () => "1.2.16",
-      payload: { kind, sessionId: "closed-while-down", cwd: root, targets: [] } });
+      payload: { kind, sessionId: "closed-while-down", cwd: root, targets: [] }, ...UNHURRIED });
     const tableWith = pid => new Map([
       [process.pid, { ppid: pid, comm: "node", args: "node /data/acc-hook.mjs fixture PreInvocation" }],
       [pid, { ppid: 1, comm: "/Applications/Fixture.app/Contents/Resources/bin/language_server",
         args: SERVER_ARGS }]]);
 
     const started = await run("sessionStart", tableWith(gone));
-    await started.service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
+    const service = await serviceAfterHook(started);
+    await service.closeSession({ sessionId: started.accSessionId, generation: started.generation });
     const turn = await run("beforeTurn", tableWith(process.ppid));
 
     assert.equal(turn.failed, undefined, turn.reason);
@@ -245,7 +252,7 @@ test("a session whose start could not find its client binds it on the next turn"
   const fixture = adapter({ identifyClientProcess: identifyDesktop });
   const run = (kind, table) => runHook({ adapterId: fixture.id, adapters: { [fixture.id]: fixture },
     dataHome, readProcessTable: async () => table, probeClientVersion: async () => "1.2.16",
-    payload: { kind, sessionId: "late-client", cwd: root, targets: [] } });
+    payload: { kind, sessionId: "late-client", cwd: root, targets: [] }, ...UNHURRIED });
   const binding = async () => {
     const workspaces = path.join(dataHome, "acc", "workspaces");
     const [workspace] = await readdir(workspaces);
@@ -274,7 +281,7 @@ test("a turn that still cannot find the client keeps the session and looks again
   const run = kind => runHook({ adapterId: "fixture", adapters: { fixture: adapter() }, dataHome,
     readProcessTable: async () => { reads += 1; return new Map(); },
     probeClientVersion: async () => "1.2.16",
-    payload: { kind, sessionId: "never-found", cwd: root, targets: [] } });
+    payload: { kind, sessionId: "never-found", cwd: root, targets: [] }, ...UNHURRIED });
 
   const started = await run("sessionStart");
   for (let turn = 1; turn <= 2; turn += 1) {
@@ -293,7 +300,7 @@ test("an adapter that declares no client command is never looked up on a turn", 
   const run = kind => runHook({ adapterId: fixture.id, adapters: { [fixture.id]: fixture }, dataHome,
     readProcessTable: async () => { reads += 1; return new Map(); },
     probeClientVersion: async () => "1.2.16",
-    payload: { kind, sessionId: "no-command", cwd: root, targets: [] } });
+    payload: { kind, sessionId: "no-command", cwd: root, targets: [] }, ...UNHURRIED });
 
   await run("sessionStart");
   assert.equal((await run("beforeTurn")).failed, undefined);

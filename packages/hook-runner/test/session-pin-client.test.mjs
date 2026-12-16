@@ -9,6 +9,10 @@ import { readPin, writePin } from "@agents-can-communicate/cli";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
+
 const adapter = {
   id: "test_harness",
   client: { command: "test-harness", versionArgs: ["--version"] },
@@ -40,6 +44,7 @@ const start = ({ root, dataHome }, readProcessTable) => runHook({
   probeClientVersion: async () => null,
   payload: { kind: "sessionStart", sessionId: "pinned-harness-session", cwd: root,
     model: null, parentSessionId: null, tool: null, targets: [] },
+  ...UNHURRIED,
 });
 
 // Gemini CLI is a node script, so its process is `node` and only the script it
@@ -58,6 +63,7 @@ test("a client that is a node script is found and pins its session", async t => 
     probeClientVersion: async () => null,
     payload: { kind: "sessionStart", sessionId: "pinned-harness-session", cwd: workspace.root,
       model: null, parentSessionId: null, tool: null, targets: [] },
+    ...UNHURRIED,
   });
   assert.equal(started.failed, undefined, started.reason);
   const pin = await readPin({ root: workspace.managerRoot, harnessSessionId: "pinned-harness-session" });

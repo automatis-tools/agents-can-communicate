@@ -5,11 +5,10 @@ import path from "node:path";
 import test from "node:test";
 
 import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
-import { createCoordinationService } from "@agents-can-communicate/core";
 import { runHook } from "@agents-can-communicate/hook-runner";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { serviceAfterHook } from "../helpers/hook-service.mjs";
 
 // What one hook reads, counted on the real store. A turn used to read every
 // message and receipt the workspace held three times - twice for its context and
@@ -30,9 +29,8 @@ const adapter = {
 };
 const MESSAGES = 30;
 const PEERS = 12;
-// This file counts reads, and a count does not depend on time. So no hook here
-// may meet its budget; a hook that hangs meets the test's own timeout.
-const UNHURRIED = { budgetMs: 600_000 };
+// Setup is not what is measured, and a loaded machine must not fail it open.
+const UNHURRIED = { budgetMs: 30_000 };
 const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
   model: null, parentSessionId: null, tool: null, targets: [] });
 
@@ -48,19 +46,17 @@ test("a turn reads each message and receipt once, and its heartbeat one session"
   const recipient = await invoke("sessionStart", "recipient-session", { includeSessions: true });
   const sender = await invoke("sessionStart", "sender-session");
   for (let i = 0; i < PEERS; i += 1) await invoke("sessionStart", `peer-session-${i}`);
-  // A service a hook returns keeps that hook's deadline, and on a loaded machine
-  // the setup below outlasted it. What a peer does between hooks has none.
-  const { store: { root: storeRoot, workspaceId }, clock, ids } = recipient.service;
-  const store = await openFilesystemStore({ root: storeRoot, workspaceId, clock, ids });
-  const service = createCoordinationService({ store, clock, ids });
   const recipientId = recipient.sessions
     .find(item => item.sessionId === recipient.accSessionId).participantId;
+  // Opened before the probe starts, so opening it is not counted.
+  const service = await serviceAfterHook(sender);
   const messages = [];
   for (let i = 0; i < MESSAGES; i += 1) {
     messages.push(await service.sendMessage({ sessionId: sender.accSessionId, generation: sender.generation,
       clientMessageId: `client_read_cost_${i}`, toParticipantIds: [recipientId], kind: "note",
       obligation: "none", subject: `Backlog ${i}`, body: "A message the turn has to consider." }));
   }
+  const { store } = service;
   const stored = await store.snapshot(store.workspaceId);
   assert.equal(stored.messages.length, MESSAGES);
   assert.equal(stored.sessions.length, PEERS + 2);

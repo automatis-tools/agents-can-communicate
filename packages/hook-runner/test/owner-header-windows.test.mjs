@@ -8,6 +8,10 @@ import { ownerHeader } from "../src/owner-context.mjs";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
+// No case here is about the hook's budget, so a loaded machine must not spend it:
+// a hook past its budget fails open, and the case would fail on machine speed.
+const UNHURRIED = { budgetMs: 30_000 };
+
 const binding = { accSessionId: "session_a", generation: "generation_b" };
 
 // The model appends the header to commands it runs in whatever shell its client
@@ -55,7 +59,7 @@ test("a refused header tells the user what to rename, without the path", async (
         { value: "C:\\it's\\$x", reasonCode: "workspace_path_unquotable" });
     } };
   const result = await runHook({ adapterId: adapter.id, adapters: { [adapter.id]: adapter },
-    dataHome: "/nonexistent", payload: {} });
+    dataHome: "/nonexistent", payload: {}, ...UNHURRIED });
   assert.equal(result.failureCode, "workspace_path_unquotable");
 
   const written = [];
@@ -107,7 +111,7 @@ test("windows: a directory whose header is refused opens no session", async t =>
   const result = await runHook({ adapterId: adapter.id, adapters: { [adapter.id]: adapter },
     dataHome, platform: "win32-x64", readProcessTable: async () => new Map(),
     probeClientVersion: async () => "1.0.0",
-    payload: { kind: "sessionStart", sessionId: "unquotable", cwd, targets: [] } });
+    payload: { kind: "sessionStart", sessionId: "unquotable", cwd, targets: [] }, ...UNHURRIED });
 
   assert.equal(result.failureCode, "workspace_path_unquotable");
   const sessions = [];

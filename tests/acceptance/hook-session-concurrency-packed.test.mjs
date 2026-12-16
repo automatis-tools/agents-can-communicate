@@ -21,7 +21,10 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     adapters: { [adapter.id]: adapter }, dataHome: packed.dataHome, env: packed.env,
     payload: { kind: "sessionStart", sessionId, cwd: packed.project },
     readProcessTable: async () => new Map(),
-    probeClientVersion: async () => { await delay(100); return null; }, ...extra });
+    probeClientVersion: async () => { await delay(100); return null; },
+    // Only the case that passes its own budget is about it: a loaded machine
+    // must not make any other hook fail open.
+    budgetMs: 30_000, ...extra });
 
   await t.test("concurrent first starts and reattachments share a usable binding", async () => {
     const starts = await Promise.all(Array.from({ length: 3 }, () => start("same-native")));
