@@ -43,3 +43,13 @@ test("the hook preload records a probe's limit on both routes, and runs without 
   assert.equal((await run(process.execPath, ["--import", preload, "--input-type=module", "-e", program],
     { env: { ...unlogged, ACC_TEST_CLOCK_TIMES: "40" } })).stdout, "done");
 });
+
+// The hook fails open, so a preload that did nothing would look like a fast hook.
+test("the hook preload refuses settings that would do nothing", async () => {
+  const preload = new URL("./helpers/slow-hook-clock.mjs", import.meta.url).href;
+  for (const env of [{ ACC_TEST_EXPIRE_MS: "5000" }, { ACC_TEST_HELD_PROBE: "git" },
+    { ACC_TEST_PROBE_READY: "/nowhere" }, { ACC_TEST_CLOCK_TIMES: "fast" }]) {
+    await assert.rejects(run(process.execPath, ["--import", preload, "-e", ""],
+      { env: { ...process.env, ...env } }), /ACC_TEST_HELD_PROBE needs|times is NaN/);
+  }
+});
