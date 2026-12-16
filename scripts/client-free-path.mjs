@@ -13,10 +13,14 @@ import path from "node:path";
  * the runner does not load them for seven names. */
 export const CLIENT_COMMANDS = Object.freeze(["agy", "claude", "codex", "gemini", "grok", "kimi", "pi"]);
 
+/** `name` in a PATH entry, as an exec finds it. path.join would take `link/..` out
+ * before the file system has followed the link, and so name another directory. */
+export const entryFile = (entry, name) => `${entry}${path.sep}${name}`;
+
 // Looked up as an exec would: a directory can be searched without being readable,
 // and macOS finds `Codex` under `codex`. A broken link counts; it may be repaired.
 const holds = (directory, command) => {
-  try { return lstatSync(path.join(directory, command)) !== undefined; } catch { return false; }
+  try { return lstatSync(entryFile(directory, command)) !== undefined; } catch { return false; }
 };
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
@@ -49,20 +53,20 @@ function newDirectory(links) {
 }
 
 /**
- * `searchPath` without `commands`. The replacement directories go into `links`,
+ * `searchPath` without the clients. The replacement directories go into `links`,
  * which belongs to the caller; a directory with no client stays as it is.
  *
  * An empty or relative entry is left out: it names a directory of whichever
  * process searches it, and a test starts processes where a client may be.
  */
-export function clientFreePath(searchPath, { commands = CLIENT_COMMANDS, links }) {
+export function clientFreePath(searchPath, { links }) {
   const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
   const replaced = new Map();
   for (const entry of new Set(entries)) {
-    if (!holdsClient(entry, commands)) continue;
+    if (!holdsClient(entry)) continue;
     const directory = newDirectory(links);
     for (const name of readdirSync(entry)) {
-      if (!commands.includes(name.toLowerCase())) stand(path.join(entry, name), path.join(directory, name));
+      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) stand(entryFile(entry, name), path.join(directory, name));
     }
     replaced.set(entry, directory);
   }

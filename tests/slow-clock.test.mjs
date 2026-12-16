@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { slowClock } from "./helpers/slow-clock.mjs";
+import { installSlowClock, slowClock } from "./helpers/slow-clock.mjs";
 
 test("a timer armed before a partial advance keeps its place before a later one", async t => {
   const clock = slowClock(t);
@@ -138,4 +138,21 @@ test("what the clock cannot do is refused instead of ignored", async t => {
   assert.throws(() => handle.close(), /no refresh/);
   assert.throws(() => clearTimeout(Number(handle)), TypeError);
   clearTimeout(handle);
+});
+
+test("a clock that was restored leaves the next one alone", async t => {
+  const first = installSlowClock();
+  const queued = first.advance(50);
+  first.restore();
+  const second = slowClock(t);
+  const fired = [];
+  setTimeout(() => fired.push("second"), 100);
+  const patched = globalThis.setTimeout;
+
+  await queued;
+  first.restore();
+
+  assert.equal(globalThis.setTimeout, patched, "the old clock put the real timers back");
+  await second.advance(100);
+  assert.deepEqual(fired, ["second"]);
 });

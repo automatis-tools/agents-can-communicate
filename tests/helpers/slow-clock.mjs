@@ -11,7 +11,10 @@
 // Not slowed: `new Date()`, setInterval, AbortSignal.timeout, timers imported from
 // node:timers, those node:child_process and node:net keep inside Node, and other
 // processes and worker threads.
-let installed = false;
+import { setImmediate as settle } from "node:timers/promises";
+
+// The clock that holds the patches. One that was restored has no more say.
+let active = null;
 
 const atLeast = (least, name, value) => {
   if (typeof value !== "number" || !(value >= least)) throw new RangeError(`${name} is ${value}`);
@@ -21,8 +24,8 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   atLeast(1, "times", times);
   atLeast(0, "aheadMs", aheadMs);
   // A second clock would run on the first, and could put it back on restore.
-  if (installed) throw new Error("this process already has a slow clock");
-  installed = true;
+  if (active !== null) throw new Error("this process already has a slow clock");
+  const self = active = Symbol("slow clock");
   const real = { now: Date.now, setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout, monotonic: performance.now.bind(performance) };
   const wallStart = real.now() + aheadMs;
@@ -31,7 +34,6 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   // brings a timer nearer than that, so it adds an earlier `shortcut` beside it.
   const pending = new Map();
   const watchers = [];
-  const { setImmediate } = globalThis;
   let advanced = 0;
   let moving = Promise.resolve();
   const elapsed = () => (real.monotonic() - monotonicStart) / times + advanced;
@@ -58,17 +60,16 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
   };
   // Node runs what a callback queued - ticks, promise continuations, and those
   // they queue in turn - before the next timer. All of it is done when the event
-  // loop comes to an immediate, which this clock does not touch.
-  const settle = () => new Promise(resolve => { setImmediate(resolve); });
+  // loop comes to an immediate, which is what `settle` waits for.
   const unsupported = () => { throw new Error("the slow clock has no refresh() or close()"); };
   const move = async ms => {
     const target = elapsed() + ms;
     await settle();
-    for (let next = earliest(); installed && next?.due <= target; next = earliest()) {
+    for (let next = earliest(); active === self && next?.due <= target; next = earliest()) {
       run(next);
       await settle();
     }
-    if (!installed) return;
+    if (active !== self) return;
     advanced += Math.max(0, target - elapsed());
     for (const entry of pending.values()) {
       real.clearTimeout(entry.shortcut);
@@ -109,8 +110,8 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
     /** Resolves when the code under test next starts a timer. */
     nextTimer: () => new Promise(resolve => { watchers.push(resolve); }),
     restore() {
-      if (!installed) return;
-      installed = false;
+      if (active !== self) return;
+      active = null;
       Date.now = real.now;
       delete performance.now;
       globalThis.setTimeout = real.setTimeout;

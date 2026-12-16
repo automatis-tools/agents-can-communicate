@@ -41,7 +41,7 @@ test("a directory loses its client and keeps its other commands, in its place", 
   const missing = path.join(f.root, "missing");
 
   const entries = clientFreePath(join(first, shared, missing, last, shared),
-    { commands: ["claude", "codex"], links: f.links }).split(path.delimiter);
+    { links: f.links }).split(path.delimiter);
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
   assert.equal(path.dirname(entries[1]), f.links);
@@ -73,6 +73,23 @@ test("a process started in a client's directory does not find it through PATH", 
   assert.equal(filtered, tools);
   assert.equal((await start("tool", filtered)).stdout, "tool");
   await assert.rejects(start("codex", filtered), { code: 127 });
+});
+
+// The system follows the link and then goes up; path.join would go up first.
+test("a client behind a link followed by .. is found and left out", { skip }, async t => {
+  const f = await fixture(t);
+  await mkdir(path.join(f.root, "real/sub"), { recursive: true });
+  await f.command("real/bin", "codex");
+  await f.command("real/bin", "tool", 'printf "%s|" tool "$@"');
+  await symlink(path.join(f.root, "real/sub"), path.join(f.root, "current"));
+  const entry = `${f.root}/current/../bin`;
+  const start = (command, PATH) => run(command, ["x"], { env: { PATH } });
+  assert.equal((await start("codex", entry)).stdout, "codex", "the client is within reach");
+
+  const filtered = clientFreePath(entry, { links: f.links });
+
+  assert.equal((await start("tool", filtered)).stdout, "tool|x|");
+  await assert.rejects(start("codex", filtered), { code: "ENOENT" });
 });
 
 // Such a directory cannot be copied, and what it holds can still be started.
@@ -162,9 +179,14 @@ test("the test processes can always run this Node, from a directory with no clie
     assert.deepEqual(await readdir(last), ["node"]);
     assert.equal(await realpath(path.join(last, "node")), process.execPath);
     assert.equal((await run("/usr/bin/env", ["node", "-p", "1 + 1"], { env })).stdout, "2\n");
-    // What a test that needs this Node on its PATH takes.
-    assert.equal(nodeDirectory(env, { execPath }), last);
+    // What a test that needs this Node on its PATH takes: any directory that runs
+    // it and holds no client, which a system Node's own can be.
+    const taken = nodeDirectory(env, { execPath });
+    assert.ok(env.PATH.split(path.delimiter).includes(taken));
+    assert.equal(holdsClient(taken), false);
+    assert.equal(await realpath(path.join(taken, "node")), process.execPath);
   }
-  assert.ok(withoutClients({}, { links: f.links }).PATH.startsWith(`/usr/bin${path.delimiter}/bin`),
-    "what exec searches when PATH is not set stays");
+  // What exec searches when PATH is not set stays, without a client it may hold.
+  assert.equal((await run("sh", ["-c", "printf found"], { env: withoutClients({}, { links: f.links }) })).stdout,
+    "found");
 });

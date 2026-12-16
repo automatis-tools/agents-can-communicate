@@ -1,15 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { CLIENT_COMMANDS, clientFreePath, holdsClient, nodeOnlyDirectory }
+import { CLIENT_COMMANDS, clientFreePath, entryFile, holdsClient, nodeOnlyDirectory }
   from "../../scripts/client-free-path.mjs";
 
 // A test started without the suite's runner can have clients on its PATH. What
-// stands in for their directories is made when needed and lasts as long as this
-// process.
-const links = path.join(tmpdir(), `acc-test-path-${randomUUID()}`);
+// stands in for their directories lasts as long as this process. mkdtemp gives the
+// parent to this user alone: whoever could write there could put a client back.
+const links = mkdtempSync(path.join(tmpdir(), "acc-test-path-"));
 process.once("exit", () => rmSync(links, { recursive: true, force: true }));
 
 // Windows runs a client through an extension, and a link there needs a privilege:
@@ -23,7 +22,7 @@ export function nodeDirectory(env = process.env, { execPath = process.execPath }
   const own = path.dirname(execPath);
   if (windows || !holdsClient(own)) return own;
   const runsThisNode = directory => {
-    try { return realpathSync(path.join(directory, "node")) === realpathSync(execPath); } catch { return false; }
+    try { return realpathSync(entryFile(directory, "node")) === realpathSync(execPath); } catch { return false; }
   };
   return (env.PATH ?? "").split(path.delimiter).find(directory => path.isAbsolute(directory)
     && !holdsClient(directory) && runsThisNode(directory)) ?? nodeOnlyDirectory(links, execPath);
