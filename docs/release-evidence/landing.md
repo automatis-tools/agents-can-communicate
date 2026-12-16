@@ -2,17 +2,23 @@
 
 ## Development candidate
 
-- Source commit `acb156c37aa77627812191bc40116ec8e383d6b3`, built from a clean worktree. This
-  development build shares the version number of the published 0.16.1 and is not that release.
-- Archive `agents-can-communicate-0.16.1.tgz`, 726,288 bytes, 425 entries.
-- SHA-256 `bc54de3ef4da3e8a0e15bb05b85855d5910f0267bbb768571d951a34bb370713`.
+- Source commit `98077b68e3f928d772b386d8bd2d6728210dfebf`, built from a clean worktree. This
+  development build carries the version number 0.17.0 and is not that release.
+- Archive `agents-can-communicate-0.17.0.tgz`, 729,714 bytes, 426 entries.
+- SHA-256 `b9f8986eb1fea46fd846f62de7bf9019ff419c36694e50cffbf0aafa33608adc`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
 
-The same archive ran on macOS arm64 with real Claude Code 2.1.349 in print mode: fifteen pairs of
+The archive above ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
 sessions, each session in its own worktree of one repository, with `acc landing on` and nothing
-about ACC or the other session in either task.
+about ACC or the other session in either task. In both pairs the first session to finish was asked
+once to commit, and the second was asked once to merge that commit. Both did, and the branches
+merged afterwards with plain `git merge` and no conflict.
+
+Fifteen pairs ran the same way on an earlier archive of the same landing code, before it was joined
+with the 0.17.0 release: commit `acb156c37aa77627812191bc40116ec8e383d6b3`, SHA-256
+`bc54de3ef4da3e8a0e15bb05b85855d5910f0267bbb768571d951a34bb370713`.
 
 - In every pair the session that finished first was asked once to commit, and did.
 - In fourteen pairs both sessions had changed a common file. The second was asked to merge the first
@@ -21,7 +27,7 @@ about ACC or the other session in either task.
 - In one pair the sessions changed different files. No merge was asked for.
 - All fifteen pairs of branches merged afterwards with plain `git merge` and no conflict.
 
-An earlier build showed a session that ran `acc finish` before its turn ended, and so was neither
+A build before both showed a session that ran `acc finish` before its turn ended, and so was neither
 held nor recorded as landed. Landing now follows the client instead of the ACC session.
 
 ## Not observed
