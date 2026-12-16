@@ -2,9 +2,11 @@
 
 ## Development candidate
 
-- Source commit `cd4c6a53fb647c6a3dde88535b8ae642251dd251`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 702,446 bytes, 413 entries.
-- SHA-256 `5876f467de6e3bb94e34452683d56fc2754617128b47423480db61b80643ba1e`.
+- Source commit `b679f63aa60881f50c03a5753320891237844bcd`, built from a clean worktree.
+  It is the Pi adapter on main after ACC 0.16.1. This development build shares the version number
+  of the published 0.16.1 and is not that release.
+- Archive `agents-can-communicate-0.16.1.tgz`, 709,667 bytes, 415 entries.
+- SHA-256 `d02f21f961d0dd6574413aafc85279a4813a52b32d3d8ec498f24779964ef3d5`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
   Pi 1.10.0, each from an empty home and ACC store, and passed every time. Pi ran in RPC mode
