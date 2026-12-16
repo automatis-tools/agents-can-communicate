@@ -2,9 +2,9 @@
 
 ## Development candidate
 
-- Source commit `6b92ff97301949b639d3922fc7d47ae5dc3a004f`, built from a clean worktree.
-- Archive `agents-can-communicate-0.16.0.tgz`, 701,639 bytes, 413 entries.
-- SHA-256 `3b7f107dd6eddb5510b578d5d8f98a1a68adeaeb6c88af46abf75d15113bc7f7`.
+- Source commit `53678544923449b8c53386cbe97fa54cd245f7ef`, built from a clean worktree.
+- Archive `agents-can-communicate-0.16.0.tgz`, 701,919 bytes, 413 entries.
+- SHA-256 `9b5e7f2d4599b107f1567c7043fc2f3f14ec9eeacc06ff274549e17e737b8c66`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 - The same archive ran with real Pi on macOS arm64, three times with Pi 1.8.0 and once with
   Pi 1.10.0, each from an empty home and ACC store. Pi ran in RPC mode against a scripted
@@ -21,10 +21,12 @@
     launch that keeps its session and claim;
   - an inbox that exists before the enrollment, and one restored with its binding in another
     workspace, which stay closed;
-  - one session ID enrolled in two workspaces, and a checkout that declares another workspace
+  - one session ID enrolled in two workspaces, a copied session file that tries the second
+    workspace first, and a checkout that declares another workspace
     after its launch was authorized;
   - a finish retry while a successor is stopped before its session opens, and after a clock
     rollback;
+  - recovery that stops at the registration deadline;
   - a first session whose directory does not exist yet.
 
   Each one failed without its fix.
