@@ -17,13 +17,14 @@ acknowledged the ready line; one deadline covers the whole exchange.
 
 Start also took any live registered pid for the relay. It now checks the command line and asks the
 registered endpoint with that registration's nonce, through the same pipe check and request that
-every send uses. A shell whose sandbox refuses the connection leaves the running relay in place.
+every send uses. When a shell's sandbox refuses the connection and the registration's lease is
+current, start says that it could not check the relay and starts nothing.
 
 ## Development candidate
 
-- Source: clean commit `3d53a5fca231af0b9c06557d61367dbd01ccf7c5`.
-- `agents-can-communicate-0.16.0.tgz`, 687,933 bytes, 403 files.
-- SHA-256: `1d28f809d3cd7cffe2f9049c3531a90308082aa892437c66827742b65c013c7b`.
+- Source: clean commit `cdd5f44684d149d9e46ac6266088d770faed28cc`.
+- `agents-can-communicate-0.16.0.tgz`, 688,149 bytes, 403 files.
+- SHA-256: `12fa28a798aaf6c810b7eeaed242568ecc413128fed1c9bda466c06ea27b1fba`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS with no client on PATH.
 
 ## Tests
@@ -41,5 +42,5 @@ every send uses. A shell whose sandbox refuses the connection leaves the running
 
 - a reused pid, a dead pid and another registration's nonce do not serve the conversation; the
   nonce case failed with the answer check removed;
-- a refused connection does not read as a dead relay; it failed with the error treated as no
-  answer.
+- a refused connection reads as unverified while the lease is current and as a dead relay after
+  it lapses; it failed with the two answered alike.

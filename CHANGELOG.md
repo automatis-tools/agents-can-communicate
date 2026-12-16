@@ -11,9 +11,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `3d53a5fca231af0b9c06557d61367dbd01ccf7c5` |
-| Tarball | `agents-can-communicate-0.16.0.tgz`, 687,933 bytes, 403 files |
-| sha256 | `1d28f809d3cd7cffe2f9049c3531a90308082aa892437c66827742b65c013c7b` |
+| Built from | `cdd5f44684d149d9e46ac6266088d770faed28cc` |
+| Tarball | `agents-can-communicate-0.16.0.tgz`, 688,149 bytes, 403 files |
+| sha256 | `12fa28a798aaf6c810b7eeaed242568ecc413128fed1c9bda466c06ea27b1fba` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/windows-antigravity-relay-job-2026-12-15.md).
