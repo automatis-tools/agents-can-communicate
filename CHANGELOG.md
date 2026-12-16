@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.17.0 — release candidate
+
+This release carries the work merged to main after 0.16.1: #463, #470 and #473. It adds Pi as a
+supported client. It keeps store contract 8, adds no data migration, and Codex keeps trusting
+ACC's hooks across it. See [Upgrading](docs/UPGRADING.md#from-0161-to-0170).
+
+- **Pi sessions can message Claude Code, Codex and the other clients.** Run
+  `acc install --adapter pi`, then open a new Pi session or run `/reload`. ACC supports Pi 1.8.0
+  and newer. A question or a request wakes an idle Pi session, and a busy one takes the wake when
+  its run ends. Live delivery is experimental, on by default, and a woken session spends tokens
+  (#463, #468, thanks to @harukaka-765).
+- **Pi shows pending messages at its next turn and respects guarded claims.** It refuses `write`,
+  `edit` and `bash` calls that would change a file another session holds with a guarded claim.
+  ACC records why a Pi session closed (#465, #466, #467).
+- **A send from Codex to Pi asks for approval.** Codex's sandbox blocks the local address where Pi
+  receives. ACC reports `transport_permission_denied` and how to retry, and adds no network rule
+  to Codex for Pi (#471, #474).
+- **A session stays reachable after one task ends.** The description of `acc_finish` now says that
+  the tool closes the session to its peers, and what to use after an ordinary task (#472).
+- **A new Pi session gets live delivery before its first prompt** even when `pi --version` is slow
+  (#475).
+- **MCP agents can take a guarded claim.** `acc_claim` accepts `enforcement: "guarded"` (#466).
+- **On Windows, ACC runs the Git that `PATH` installs.** A `git.exe` inside a checkout no longer
+  runs in its place.
+
+| Candidate artifact | Value |
+|---|---|
+| Built from | `b0e6afc354c03296772f5f5aee0761748f482429` |
+| Tarball | `agents-can-communicate-0.17.0.tgz`, 721,035 bytes, 422 files |
+| sha256 | `4cfd0b0686fb51c2cc3506febe262c38f99b537088efa8db23c2ac8cbdfa12a3` |
+
+The exact archive passed package verification, 25 managed-update checks, an upgrade from published
+0.16.1 with real client executables, and six scripted runs with real Pi 1.8.0 and 1.10.0. A send
+from the real Codex sandbox was refused, and the same send outside it woke Pi. See
+[release evidence](docs/release-evidence/v0.17.0.md). This candidate is not published.
+
 ## Unreleased — Pi adapter
 
 - The Pi extension connects the session to ACC over MCP and supports an
