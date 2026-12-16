@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { runHook } from "@agents-can-communicate/hook-runner";
 import { completeHookOutput, writeOutput } from "../../bin/acc-hook.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../helpers/hook-service.mjs";
+import { slowClock } from "../helpers/slow-clock.mjs";
 
 // Kept cohesive above 300 lines because every case shares one durable
 // two-session hook fixture and jointly proves the stdout/deadline/receipt
@@ -351,7 +352,8 @@ test("a stdout writer that never calls back times out without committing", async
 
 test("a contended offer deadline cannot publish after commit rejects", async t => {
   const { invoke, receipt, service } = await fixture(t);
-  const result = await invoke("beforeTurn", "recipient-session", { budgetMs: 1_500 });
+  const clock = slowClock(t);
+  const result = await invoke("beforeTurn", "recipient-session");
   let releaseWriter;
   let announceWriter;
   const writerHeld = new Promise(resolve => { announceWriter = resolve; });
@@ -361,11 +363,27 @@ test("a contended offer deadline cannot publish after commit rejects", async t =
   }, { kinds: [] });
   await writerHeld;
 
-  await assert.rejects(result.commitOffers(), /budget|deadline|store lock/);
+  // A writer keeps its candidate lock here for as long as it waits.
+  const waitingWriters = async () => (await readdir(path.join(service.store.root, "locks")))
+    .filter(name => name.startsWith("writer.candidate-"));
+  // The commit starts in the last second of its budget, finds the lock held and
+  // sleeps before another try. That second passes during the sleep, on this clock
+  // alone, and the commit has to end there: not sleep once more, up to the lock's
+  // own longer limit.
+  clock.advance(result.deadlineAt - Date.now() - 1_000);
+  const sleeping = clock.nextTimer();
+  const rejected = assert.rejects(result.commitOffers(),
+    /deadline expired while waiting for the store lock/);
+  await Promise.race([sleeping, rejected]);
+  assert.equal((await waitingWriters()).length, 1, "the commit did not wait for the held lock");
+  const sleepsAgain = clock.nextTimer().then(() => "sleeps again");
+  clock.advance(1_000);
+  assert.equal(await Promise.race([rejected.then(() => "rejected"), sleepsAgain]), "rejected");
   assert.equal((await receipt()).state, "queued");
+  // Only a writer that still waits could publish once the lock is free.
+  assert.deepEqual(await waitingWriters(), [], "the rejected commit still waits for the store lock");
   releaseWriter();
   await blocker;
-  await new Promise(resolve => setTimeout(resolve, 500));
 
   assert.equal((await receipt()).state, "queued",
     "the rejected offer transaction published after its deadline");
