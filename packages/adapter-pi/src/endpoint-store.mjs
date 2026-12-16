@@ -5,7 +5,7 @@ import { Agent, request } from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
 import { openRegularNoFollow, readWindowsAcls } from "@agents-can-communicate/adapter-sdk";
-import { exists, hasLegacyPiBinding, hasUnboundLocalInbox } from "./legacy-inbox.mjs";
+import { exists, hasLegacyPiBinding, hasLocalInbox, hasNativeBinding, workspaceIdOf } from "./legacy-inbox.mjs";
 
 const run = promisify(execFile);
 const SECURE_NEW_DIR = `$ErrorActionPreference = 'Stop'
@@ -202,19 +202,20 @@ export async function sessionOwnerStillRegistered(dataHome, instance, sessionId,
 const sessionIdentityFile = (dataHome, sessionId) => path.join(dataHome, "acc", "pi-session-identities",
   `${createHash("sha256").update(sessionId).digest("hex")}.json`);
 
-// An identity record settles who owns the address: the session file it names,
-// whatever bindings or participants exist. Records written before any identity
-// existed cannot prove an owner, so they only hold back the first enrollment.
+// An identity record settles who owns the address in the workspace it was
+// enrolled in, whatever bindings or participants exist there. In any other
+// workspace the same file proves nothing about an inbox it has no binding to.
 async function claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, reason }) {
   const file = sessionIdentityFile(dataHome, sessionId);
   const dir = path.dirname(file);
   await mkdir(path.dirname(dir), { recursive: true, mode: 0o700 });
+  const local = { dataHome, sessionId, workspaceId: await workspaceIdOf(cwd) };
   if (!await exists(file)) {
-    if (await hasLegacyPiBinding(dataHome, sessionId)
-      || await hasUnboundLocalInbox({ dataHome, sessionId, cwd })) return false;
+    if (await hasLegacyPiBinding(dataHome, sessionId) || await hasLocalInbox(local)) return false;
     const temporary = path.join(dir, `.identity-${randomUUID()}.tmp`);
     try {
-      await writePrivateRecord(temporary, { version: 1, sessionId, sessionFile }, file);
+      await writePrivateRecord(temporary, { version: 1, sessionId, sessionFile,
+        workspaceId: local.workspaceId }, file);
       return true;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
@@ -225,7 +226,9 @@ async function claimSessionIdentity({ dataHome, sessionId, cwd, sessionFile, rea
   // Leave it reserved for explicit recovery, just like a mismatched valid one.
   const existing = await readPrivateJson(dir, file);
   return existing?.version === 1 && existing.sessionId === sessionId
-    && existing.sessionFile === sessionFile;
+    && existing.sessionFile === sessionFile
+    && (existing.workspaceId === local.workspaceId || await hasNativeBinding(local)
+      || !await hasLocalInbox(local));
 }
 
 export async function publishSessionOwner({ dataHome, file, sessionId, pid, cwd, wakeDir,

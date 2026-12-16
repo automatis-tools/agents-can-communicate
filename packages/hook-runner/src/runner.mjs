@@ -1004,6 +1004,23 @@ function migrationNotice(adapter, kind) {
 }
 
 /**
+ * The session an adapter-verified launch last held at this address, as the
+ * binding that should name it. The binding is only an index: when it is lost,
+ * the store still knows the exact generation, its claims and its launch.
+ */
+async function ownedSession({ store, workspaceId, adapterId, participantId }) {
+  if (await store.stateRecord(workspaceId, "participant", participantId) === null
+    && await store.ephemeral.get("participant", participantId) === null) return null;
+  const { sessions } = await store.snapshot(workspaceId, { kinds: ["session"] });
+  const owned = [...sessions, ...await store.ephemeral.list("session")].filter(item =>
+    item.harness === adapterId && item.participantId === participantId && item.extensions?.ownerToken !== undefined);
+  const latest = owned.sort((a, b) => Number(b.state === "open") - Number(a.state === "open")
+    || Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
+  return latest === undefined ? null : { accSessionId: latest.sessionId, generation: latest.generation,
+    clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };
+}
+
+/**
  * Register a client session before its first turn (#167).
  *
  * Exactly what SessionStart writes - binding, session, native binding and its
@@ -1053,17 +1070,25 @@ export async function registerNativeSession({ adapterId, adapters, event: target
       assertHookBudget(deadline);
       let binding = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
       if (binding !== null && !shared) return skipped("known");
+      if (binding === null && shared) {
+        binding = await ownedSession({ store, workspaceId: context.descriptor.id, adapterId, participantId });
+        if (binding !== null) {
+          await storeSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey,
+            deadlineAt: deadline, ...binding, ...await runtimeFacts(import.meta.url) });
+        }
+      }
+      const locate = () => context.service.locateSession(binding.accSessionId, context.descriptor.id);
+      let located = binding === null ? null : await locate();
       // A successor stopped between its provisional binding and its session:
       // nothing replaced the finished session yet, so judge this launch by it.
-      if (binding?.prior !== undefined
-        && await context.service.locateSession(binding.accSessionId, context.descriptor.id) === null) {
+      if (located === null && binding?.prior !== undefined) {
         binding = binding.prior;
+        located = await locate();
       }
       let incumbent = false;
       let supersededInstance;
       let prior;
       if (binding !== null) {
-        const located = await context.service.locateSession(binding.accSessionId, context.descriptor.id);
         const record = located?.record;
         const matches = record?.generation === binding.generation && record.harness === adapterId
           && record.participantId === participantId;

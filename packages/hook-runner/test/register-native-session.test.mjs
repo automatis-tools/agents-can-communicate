@@ -250,18 +250,46 @@ test("a successor stopped before its session opens leaves the prior launch its f
     "once the successor has its session the prior launch is done");
 });
 
-test("a verified owner opens its address again after the native binding is cleared", async t => {
+test("a lost native binding is rebuilt to the exact session, its claims and its owner", async t => {
   const h = await setup(t);
   const hosted = h.adapters.hosted;
   hosted.participantForSession = () => "pi_thread-1";
   hosted.authorizeMcpSession = async ({ launch, target }) => ({ participantId: "pi_thread-1",
     instance: launch.instance, event: { sessionId: "thread-1", cwd: target.cwd } });
-  const first = await h.register({ mcpLaunch: { instance: "launch-one" } });
-  await clearSessionBinding({ runtimeDir: path.join(h.dataHome, "acc", "workspaces", first.workspaceId),
-    harnessSessionId: "native:hosted:thread-1" });
-  const again = await h.register({ mcpLaunch: { instance: "launch-two" } });
-  assert.equal(again.registered, true);
-  assert.equal(again.participantId, first.participantId);
+  let previousOwnerActive = true;
+  hosted.isMcpSessionOwnerActive = async () => previousOwnerActive;
+  const register = instance => h.register({ mcpLaunch: { instance } });
+  const first = await register("launch-one");
+  const runtimeDir = path.join(h.dataHome, "acc", "workspaces", first.workspaceId);
+  const clear = () => clearSessionBinding({ runtimeDir, harnessSessionId: "native:hosted:thread-1" });
+  const clock = { now: () => new Date().toISOString() };
+  const ids = createFakeIds();
+  const store = await openFilesystemStore({ root: runtimeDir, workspaceId: first.workspaceId, clock, ids });
+  const service = createCoordinationService({ store, clock, ids });
+  // An ordinary session at the same address, with no verified launch behind it.
+  await service.openSession({ workspaceId: first.workspaceId, participantId: first.participantId,
+    displayName: "squatter", harness: "hosted", heartbeatCadenceMs: 60_000 });
+  const claim = await service.acquireClaim({ ...first, resource: "file:a.md", reason: "edit" });
+
+  await clear();
+  const same = await register("launch-one");
+  assert.equal(same.sessionId, first.sessionId);
+  assert.equal(same.generation, first.generation);
+  await service.releaseClaim({ ...same, claimId: claim.claimId });
+
+  await clear();
+  assert.deepEqual(await register("launch-two"), { registered: false, reason: "owner_still_running" },
+    "losing the binding does not hide a launch that still owns the session");
+  previousOwnerActive = false;
+  await clear();
+  const successor = await register("launch-two");
+  assert.equal(successor.sessionId, first.sessionId);
+
+  const input = { clientMessageId: "client_finish", goal: "finished" };
+  const finished = await service.finishSession({ ...successor, ...input });
+  await clear();
+  const retry = await register("launch-two");
+  assert.equal((await service.finishSession({ ...retry, ...input })).message.messageId, finished.message.messageId);
 });
 
 test("the caller's own participant name never names the chat", async t => {

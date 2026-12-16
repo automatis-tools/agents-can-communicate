@@ -17,9 +17,9 @@ async function fixture(t) {
   const sessionId = "saved-pi-session-123";
   const digest = createHash("sha256").update(sessionId).digest("hex");
   const identity = path.join(dataHome, "acc", "pi-session-identities", `${digest}.json`);
-  const publish = (name, reason = "startup") => publishSessionOwner({ dataHome, sessionId,
+  const publish = (name, reason = "startup", cwd = dataHome) => publishSessionOwner({ dataHome, sessionId,
     pid: process.pid, file: `${process.pid}-${randomBytes(16).toString("hex")}_${sessionId}.json`,
-    cwd: dataHome, wakeDir: path.join(dataHome, "wake"), sessionFile: path.join(dataHome, name),
+    cwd, wakeDir: path.join(dataHome, "wake"), sessionFile: path.join(dataHome, name),
     reason, credential: "c".repeat(64) });
   return { dataHome, identity, publish, sessionId };
 }
@@ -139,6 +139,26 @@ test("a participant at the Pi address holds back only the first enrollment", asy
   await writeFile(participant, "{}");
   await (await publish("saved.jsonl", "resume"))();
   await assert.rejects(publish("copied.jsonl", "resume"), /identity is not owned/);
+});
+
+test("an identity enrolled in one workspace does not open an unbound inbox in another", async t => {
+  const { dataHome, publish, sessionId } = await fixture(t);
+  const elsewhere = path.join(dataHome, "other-project");
+  await mkdir(elsewhere);
+  const { id } = await discoverWorkspace({ cwd: elsewhere, env: process.env, gitProbe: createGitProbe() });
+  const runtimeDir = path.join(dataHome, "acc", "workspaces", id);
+  const participant = path.join(runtimeDir, "state", "participant", `pi-${sessionId}.json`);
+  await (await publish("saved.jsonl"))();
+  await (await publish("saved.jsonl", "resume", elsewhere))();
+
+  await mkdir(path.dirname(participant), { recursive: true });
+  await writeFile(participant, "{}");
+  await assert.rejects(publish("saved.jsonl", "resume", elsewhere), /identity is not owned/);
+  await (await publish("saved.jsonl", "resume"))();
+
+  await storeSessionBinding({ runtimeDir, harnessSessionId: `native:pi:${sessionId}`,
+    accSessionId: "session_saved", generation: "generation_saved" });
+  await (await publish("saved.jsonl", "resume", elsewhere))();
 });
 
 test("an invalid official identity stays reserved for explicit recovery", async t => {

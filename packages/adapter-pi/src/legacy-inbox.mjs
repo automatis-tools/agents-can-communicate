@@ -39,17 +39,20 @@ export async function hasLegacyPiBinding(dataHome, sessionId) {
   return false;
 }
 
+export async function workspaceIdOf(cwd) {
+  return (await discoverWorkspace({ cwd, env: process.env, gitProbe: createGitProbe() })).id;
+}
+
+export const hasNativeBinding = async ({ dataHome, sessionId, workspaceId }) =>
+  await piBinding(path.join(workspacesRoot(dataHome), workspaceId), sessionId) !== null;
+
 // Older Pi versions used a generic MCP address. Its provenance cannot be
-// inferred from disk. Within the current workspace, keep any such inbox
-// separate from the new launch until the operator recovers the original owner.
-export async function hasUnboundLocalInbox({ dataHome, sessionId, cwd }) {
-  const root = workspacesRoot(dataHome);
-  if (!await exists(root)) return false;
-  const { id } = await discoverWorkspace({ cwd, env: process.env, gitProbe: createGitProbe() });
-  const runtimeDir = path.join(root, id);
+// inferred from disk, so keep such an inbox separate from a launch that cannot
+// show its own record of this workspace, until the operator recovers the owner.
+export async function hasLocalInbox({ dataHome, sessionId, workspaceId }) {
+  const runtimeDir = path.join(workspacesRoot(dataHome), workspaceId);
   const participantId = `pi-${sessionId}`;
-  const existing = await exists(path.join(runtimeDir, "state", "participant", `${participantId}.json`))
+  return await exists(path.join(runtimeDir, "state", "participant", `${participantId}.json`))
     || await exists(path.join(runtimeDir, "ephemeral", "participant", `${participantId}.json`))
-    || await loadSessionBinding({ runtimeDir, harnessSessionId: `mcp:${participantId}:${id}` });
-  return Boolean(existing && !await piBinding(runtimeDir, sessionId));
+    || await loadSessionBinding({ runtimeDir, harnessSessionId: `mcp:${participantId}:${workspaceId}` }) !== null;
 }
