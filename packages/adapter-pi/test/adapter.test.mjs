@@ -11,6 +11,11 @@ import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 const adapter = createPiAdapter();
 
+// On Windows every read of a private record starts PowerShell to check who may
+// open it, and a loaded machine needs seconds for that. A timeout reads as "no
+// session", so these tests ask for an answer, not for speed.
+const PATIENT_MS = 30_000;
+
 test("Pi registers as a live participant with wake-only delivery", () => {
   assert.equal(adapter.id, "pi");
   assert.equal(adapter.client.command, "pi");
@@ -52,11 +57,11 @@ test("Pi native binding requires matching session, cwd, pid and authenticated lo
   await writePrivateEndpoint(file, record);
   const bind = event => adapter.bindNativeSession({ event: { sessionId, cwd, ...event },
     clientPid: process.pid, clientVersion: "1.8.0", runtimeDir, env: { HOME: home },
-    context: { home }, timeoutMs: 2_500 });
+    context: { home }, timeoutMs: PATIENT_MS });
   assert.equal((await bind({ sessionId: "another-session" })).supported, false);
   assert.equal((await bind({ cwd: path.join(root, "elsewhere") })).supported, false);
   assert.equal((await adapter.bindNativeSession({ event: { sessionId, cwd }, clientPid: process.pid + 1,
-    clientVersion: "1.8.0", runtimeDir, env: { HOME: home }, context: { home } })).supported, false);
+    clientVersion: "1.8.0", runtimeDir, env: { HOME: home }, context: { home }, timeoutMs: PATIENT_MS })).supported, false);
   await writeFile(file, `${JSON.stringify({ ...record, token: `${token}bad` })}\n`);
   assert.equal((await bind({})).supported, false, "the wake token must authenticate its session");
   await writeFile(file, `${JSON.stringify(record)}\n`);
@@ -65,14 +70,16 @@ test("Pi native binding requires matching session, cwd, pid and authenticated lo
   assert.equal(accepted.supported, true, JSON.stringify(accepted));
   const bound = await readFile(path.join(runtimeDir, "pi-native-endpoints", `${accepted.opaqueEndpointRef}.json`), "utf8");
   assert.equal(bound.includes(token), false, "the runtime reference must never persist the bearer token");
-  assert.equal((await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home } })).length, 1);
+  assert.equal((await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home },
+    timeoutMs: PATIENT_MS })).length, 1);
 
   const offered = await adapter.offerMessage({ binding: accepted,
     message: { messageId: "message_pi_test" }, runtimeDir });
   assert.equal(offered.accepted, true);
   assert.equal((await adapter.offerMessage({ binding: accepted, message: { messageId: "bad id" }, runtimeDir })).accepted, false);
   await adapter.retireNativeSession({ binding: accepted, runtimeDir });
-  assert.equal((await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home } })).length, 1,
+  assert.equal((await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home },
+    timeoutMs: PATIENT_MS })).length, 1,
     "retiring an ACC binding does not shut down the Pi session's endpoint");
 });
 
@@ -87,7 +94,8 @@ test("Pi discovery rejects an endpoint with a non-loopback URL and keeps offline
     url: "http://example.com:1234/wake", token: randomBytes(32).toString("hex") };
   const file = path.join(endpointDir, `${process.pid}-${randomBytes(16).toString("hex")}_${sessionId}.json`);
   await writePrivateEndpoint(file, record);
-  assert.deepEqual(await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home } }), []);
+  assert.deepEqual(await adapter.discoverNativeSessions({ env: { HOME: home }, context: { home },
+    timeoutMs: PATIENT_MS }), []);
   assert.equal((await adapter.offerMessage({ binding: { opaqueEndpointRef: "pi_00000000000000000000000000000000" },
     message: { messageId: "message_offline" }, runtimeDir: path.join(root, "runtime") })).accepted, false);
 });

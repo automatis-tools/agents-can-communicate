@@ -1021,13 +1021,15 @@ export async function ownedSession({ store, workspaceId, adapterId, participantI
   // current whatever the clock says. Time only orders what that leaves equal.
   let latest = null;
   let best = null;
-  for (const item of [...sessions, ...ephemeral]) {
-    if (item.harness !== adapterId || item.participantId !== participantId
-      || item.extensions?.ownerToken === undefined) continue;
-    const rank = [Number(!isRetired(item.extensions.ownerToken)), Number(item.state === "open"),
-      Date.parse(item.startedAt)];
-    const differs = best === null ? 0 : rank.findIndex((value, index) => value !== best[index]);
-    if (best === null || differs !== -1 && rank[differs] > best[differs]) { latest = item; best = rank; }
+  for (const tier of [sessions, ephemeral]) {
+    for (const item of tier) {
+      if (item.harness !== adapterId || item.participantId !== participantId
+        || item.extensions?.ownerToken === undefined) continue;
+      const rank = [Number(!isRetired(item.extensions.ownerToken)), Number(item.state === "open"),
+        Date.parse(item.startedAt)];
+      const differs = best === null ? 0 : rank.findIndex((value, index) => value !== best[index]);
+      if (best === null || differs !== -1 && rank[differs] > best[differs]) { latest = item; best = rank; }
+    }
   }
   return latest === null ? null : { accSessionId: latest.sessionId, generation: latest.generation,
     clientInstance: latest.extensions.ownerToken, clientPid: latest.pid };

@@ -63,7 +63,7 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   const endpoint = JSON.parse(await readFile(file, "utf8"));
   assert.notEqual(launch.credential, endpoint.token);
   const checkOwner = (supplied, overrides = {}) => createPiAdapter().authorizeMcpSession({
-    launch: supplied, target: { cwd: project }, clientPid, dataHome, timeoutMs: 4_000, ...overrides,
+    launch: supplied, target: { cwd: project }, clientPid, dataHome, timeoutMs: 30_000, ...overrides,
   });
   assert.equal((await checkOwner(launch))?.event.sessionId, sessionId);
   assert.equal(await checkOwner({ ...launch, credential: "0".repeat(64) }), null);
@@ -73,11 +73,11 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     const equivalentWakeDir = path.dirname(file).replace(/Users/i, "users");
     const discovered = await createPiAdapter().authorizeMcpSession({ target: {
       sessionId, instance: launch.file, cwd: project, wakeDir: equivalentWakeDir,
-    }, clientPid, dataHome, timeoutMs: 4_000 });
+    }, clientPid, dataHome, timeoutMs: 30_000 });
     assert.equal(discovered?.event.sessionId, sessionId,
       "equivalent Windows directory casing resolves to the verified owner");
   }
-  const discover = () => discoverNativeSessions({ timeoutMs: 5_000 });
+  const discover = () => discoverNativeSessions({ timeoutMs: 30_000 });
   assert.deepEqual(await discover(), [{ sessionId, cwd: project, clientPid,
     instance: launch.file, wakeDir: path.dirname(file) }]);
 
