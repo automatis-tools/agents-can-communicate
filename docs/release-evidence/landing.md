@@ -2,24 +2,21 @@
 
 ## Development candidate
 
-- Source commit `05039fc91d1d3f4ac4ae814a22754aaf3f682233`, built from a clean worktree. This
+- Source commit `0120206d87876aeaa66bbcfb587ba75f16d8d55f`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 732,447 bytes, 426 entries.
-- SHA-256 `92e0e53c3233ee2ef8e51f32477175b90bd747ae3fd88b6d50df862cfba5dc87`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 732,299 bytes, 426 entries.
+- SHA-256 `9bbd381bf3df47cdb03bafeae0bda60de32f3064bbce58d085f64562bc1cf8ab`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
-- The real clients below ran the archive before it: commit `e01324587b61d48ebe179f7199ca1aa17a481655`, SHA-256
-  `8d5ae0f8b8b21d2b38999c3993550bd888afba7e9c3bd80f8a02a9412a79480d`. The two differ in one file, the
-  text of `docs/CLI.md`, which says since then that Codex was observed.
 
 ## Claude Code
 
-That archive ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
+The archive above ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
 sessions, each session in its own worktree of one repository, with `acc landing on` and nothing
 about ACC or the other session in either task. In both pairs the first session to finish was asked
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-The same two pairs ran on three archives before this one, between rounds of review, with the same requests
+The same two pairs ran on four archives before this one, between rounds of review, with the same requests
 and the same result. One more run is not counted: the check after the sessions could not read the new
 form of the state file, so its branches were not judged.
 
@@ -39,8 +36,10 @@ held nor recorded as landed. Landing now follows the client instead of the ACC s
 
 ## Codex
 
-The same archive ran with real Codex CLI 0.178.0 in `codex exec`, in an isolated home and throwaway
-repositories, without Codex's approvals, sandbox and review of hook trust. Four pairs of sessions started
+An earlier archive ran with real Codex CLI 0.178.0: commit `e01324587b61d48ebe179f7199ca1aa17a481655`,
+SHA-256 `8d5ae0f8b8b21d2b38999c3993550bd888afba7e9c3bd80f8a02a9412a79480d`. Since then the hook finds a
+session's commits in another way, and the merge request names a safer `git diff`. How a turn is held did
+not change. The sessions ran in `codex exec`, in an isolated home and throwaway repositories, without Codex's approvals, sandbox and review of hook trust. Four pairs of sessions started
 at the same time in two worktrees, each pair with two small tasks on the same two files. In two pairs the
 other session was Claude Code, in two it was Codex.
 
