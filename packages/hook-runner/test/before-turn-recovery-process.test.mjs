@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
-import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
+import { SLOW_HOOK_CLOCK } from "../../../tests/helpers/slow-clock.mjs";
 
 const execute = promisify(execFile);
 const runner = new URL("../src/runner.mjs", import.meta.url).href;
@@ -29,7 +29,6 @@ const program = `
       cwd: process.env.ACC_TEST_WORKSPACE, targets: [] },
     readProcessTable: async () => new Map(),
     probeClientVersion: async () => "1.0.0",
-    ...${JSON.stringify(UNHURRIED)},
   });
   process.stdout.write(JSON.stringify({ stdout: result.stdout,
     sessions: result.sessions, failed: result.failed,
@@ -37,7 +36,8 @@ const program = `
 `;
 
 async function invoke(env) {
-  const { stdout } = await execute(process.execPath, ["--input-type=module", "-e", program],
+  const { stdout } = await execute(process.execPath,
+    ["--import", SLOW_HOOK_CLOCK, "--input-type=module", "-e", program],
     { env: { ...process.env, ...env } });
   return JSON.parse(stdout);
 }

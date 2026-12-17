@@ -11,11 +11,11 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook, unmodifiedHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * The command you run when something is wrong has to run when something is
@@ -41,11 +41,8 @@ async function broken(t) {
     { env: { ...env, ...await fixtureOwnerEnv(env.ACC_DATA_HOME, "writer") } });
 
   for (const participant of ["writer", "reader"]) {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: participant, cwd: project, source: "startup" }));
-    await child;
+    await sourceHook(["codex"], { hook_event_name: "SessionStart", session_id: participant,
+      cwd: project, source: "startup" }, { env: { ...env, ACC_PARTICIPANT: participant } });
   }
   const status = JSON.parse((await cli("status", "--json")).stdout).data;
   await cli("message", "--session", status.participants.find(item => item.participantId === "writer").sessionId,
@@ -97,12 +94,11 @@ test("a read that cannot parse a record says which record", async t => {
 test("a hook still refuses to be the reason a session stops", async t => {
   const place = await broken(t);
 
-  const child = run(process.execPath, [hook, "codex"],
-    { env: { ...place.env, ACC_PARTICIPANT: "reader" } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse",
+  // The program as a client starts it: out of time, it answers the same.
+  const child = unmodifiedHook(["codex"], { hook_event_name: "PreToolUse",
     session_id: "reader", cwd: place.project, tool_name: "apply_patch",
     tool_input: { command: "*** Begin Patch\n*** Update File: a.mjs\n@@\n-a\n+b\n"
-      + "*** End Patch" } }));
+      + "*** End Patch" } }, { env: { ...place.env, ACC_PARTICIPANT: "reader" } });
 
   // Failing open on a store nobody can read is the right answer and the reason
   // the failure is invisible from inside a session. Doctor is where it shows.

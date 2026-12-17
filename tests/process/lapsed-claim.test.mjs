@@ -4,15 +4,16 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A claim that ran out while its owner was still working.
@@ -31,12 +32,9 @@ async function workspace(t) {
   await mkdir(project, { recursive: true });
   const env = { ...process.env, ACC_DATA_HOME: path.join(base, "data"),
     GIT_DIR: "", GIT_WORK_TREE: "" };
-  const fire = async (participant, payload) => {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ session_id: participant, cwd: project, ...payload }));
-    return (await child).stdout;
-  };
+  const fire = async (participant, payload) => (await sourceHook(["codex"],
+    { session_id: participant, cwd: project, ...payload },
+    { env: { ...env, ACC_PARTICIPANT: participant } })).stdout;
   const attach = participant => fire(participant,
     { hook_event_name: "SessionStart", source: "startup" });
   const turn = participant => fire(participant,
@@ -45,8 +43,17 @@ async function workspace(t) {
     { env: { ...env, ...await fixtureOwnerEnv(env.ACC_DATA_HOME, "holder") } });
   const sessionOf = async participant => JSON.parse((await cli("status")).stdout).data
     .participants.find(item => item.participantId === participant).sessionId;
-  const lapse = () => new Promise(resolve => { setTimeout(resolve, 2100); });
-  return { project, env, attach, turn, cli, sessionOf, lapse };
+  /** The holder's claim on `file`, taken for two seconds and past its recorded end. */
+  const lapsedClaim = async file => {
+    const { stdout } = await cli("claim", "--resource", file, "--reason", "editing",
+      "--lease", "2");
+    const claim = JSON.parse(stdout).data;
+    const ends = Date.parse(claim.expiresAt);
+    assert.equal(ends - Date.now() <= 2_000, true, `not a two-second lease: ${stdout}`);
+    while (Date.now() <= ends) await sleep(ends - Date.now() + 1);
+    return claim;
+  };
+  return { project, env, attach, turn, cli, sessionOf, lapsedClaim };
 }
 
 test("the owner is told when its claim runs out", async t => {
@@ -61,9 +68,7 @@ test("the owner is told when its claim runs out", async t => {
   assert.equal((await place.turn("holder")).includes("claim_expired"), false,
     "reported while the claim was still held");
 
-  await place.cli("claim", "--resource", "file:src/x.mjs", "--reason", "editing",
-    "--lease", "2");
-  await place.lapse();
+  await place.lapsedClaim("file:src/x.mjs");
 
   assert.match(await place.turn("holder"),
     /\[claim_expired\] claim_\S+ file:src\/x\.mjs - your claim has run out/);
@@ -72,9 +77,7 @@ test("the owner is told when its claim runs out", async t => {
 test("taking it again clears the report and leaves one claim", async t => {
   const place = await workspace(t);
   await place.attach("holder");
-  await place.cli("claim", "--resource", "file:src/x.mjs", "--reason", "editing",
-    "--lease", "2");
-  await place.lapse();
+  await place.lapsedClaim("file:src/x.mjs");
 
   await place.cli("claim", "--resource", "file:src/x.mjs", "--reason", "editing");
 
@@ -92,10 +95,7 @@ test("taking it again clears the report and leaves one claim", async t => {
 test("releasing it clears the report too", async t => {
   const place = await workspace(t);
   await place.attach("holder");
-  const { stdout } = await place.cli("claim", "--resource", "file:src/x.mjs",
-    "--reason", "editing", "--lease", "2");
-  const { claimId } = JSON.parse(stdout).data;
-  await place.lapse();
+  const { claimId } = await place.lapsedClaim("file:src/x.mjs");
 
   await place.cli("release", "--claim", claimId);
 
@@ -107,11 +107,8 @@ test("releasing it clears the report too", async t => {
 test("a peer is not told about somebody else's lapsed claim", async t => {
   const place = await workspace(t);
   await place.attach("holder");
-  const holder = await place.sessionOf("holder");
-  await place.cli("claim", "--session", holder, "--resource", "file:src/x.mjs",
-    "--reason", "editing", "--lease", "2");
   await place.attach("peer");
-  await place.lapse();
+  await place.lapsedClaim("file:src/x.mjs");
 
   // It is news to its owner and nobody else's business: for a peer the file is
   // simply free again, which the roster and the guard already say.

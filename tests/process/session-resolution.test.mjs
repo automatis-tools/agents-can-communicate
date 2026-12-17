@@ -10,11 +10,11 @@ import { COMMANDS } from "@agents-can-communicate/cli";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 // Explicit CLI ownership through the real hook runtime. These fixtures do not
 // prove native clients supply credentials: their setup owns each hook payload
@@ -32,17 +32,8 @@ async function stage(t, { participants }) {
     .catch(async () => { await run("mkdir", ["-p", project]); });
 
   for (const { participant, harness, session } of participants) {
-    const started = performance.now();
-    const child = run("node", [hook, harness],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: session, cwd: project, source: "startup" }));
-    const { stderr } = await child;
-    // A setup hook that failed open leaves no binding, and the case then fails
-    // far from the cause. Its time says which cause: near five seconds is the
-    // hook budget, far less is an error.
-    assert.doesNotMatch(stderr, /coordination unavailable/,
-      `setup SessionStart for ${session} failed open after ${Math.round(performance.now() - started)} ms`);
+    await sourceHook([harness], { hook_event_name: "SessionStart", session_id: session,
+      cwd: project, source: "startup" }, { env: { ...env, ACC_PARTICIPANT: participant } });
   }
   const cli = (args, extra = {}) => run("node", [acc, ...args],
     { cwd: project, env: { ...env, ...extra } });
@@ -116,10 +107,8 @@ test("a session that has closed is not mistaken for the caller", async t => {
     { participant: "gone", harness: "codex", session: "old" },
     { participant: "here", harness: "claude_code", session: "new" }] });
 
-  const child = run("node", [hook, "codex"], { env: { ...env, ACC_PARTICIPANT: "gone" } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionEnd",
-    session_id: "old", cwd: project, reason: "exit" }));
-  await child;
+  await sourceHook(["codex"], { hook_event_name: "SessionEnd", session_id: "old",
+    cwd: project, reason: "exit" }, { env: { ...env, ACC_PARTICIPANT: "gone" } });
 
   const stale = await cli(["work", "--summary", "wrong survivor"],
     { CLIENT_NATIVE_SESSION: "old" }).then(() => null, error => error);

@@ -8,11 +8,11 @@ import { promisify } from "node:util";
 
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { codexDecision, sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A guard that reports guarding and allows every write.
@@ -52,30 +52,21 @@ async function repository(t) {
   return { base, main, worktrees, env };
 }
 
-async function attach({ env }, participant, cwd) {
-  const child = run(process.execPath, [hook, "codex"],
-    { env: { ...env, ACC_PARTICIPANT: participant } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-    session_id: participant, cwd, source: "startup" }));
-  await child;
-}
+const attach = ({ env }, participant, cwd) => sourceHook(["codex"],
+  { hook_event_name: "SessionStart", session_id: participant, cwd, source: "startup" },
+  { env: { ...env, ACC_PARTICIPANT: participant } });
 
 /** A Codex `apply_patch`, whose targets are relative to the session. */
 function patch(session, cwd, file) {
-  return JSON.stringify({ hook_event_name: "PreToolUse", session_id: session, cwd,
+  return { hook_event_name: "PreToolUse", session_id: session, cwd,
     tool_name: "apply_patch",
     tool_input: { command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n`
-      + "*** End Patch" } });
+      + "*** End Patch" } };
 }
 
 /** Run the guard with the hook process started in `from`, whatever that is. */
-async function guard({ env }, { session, cwd, file, from }) {
-  const child = run(process.execPath, [hook, "codex"],
-    { env: { ...env, ACC_PARTICIPANT: session }, cwd: from });
-  child.child.stdin.end(patch(session, cwd, file));
-  return child.then(() => ({ decision: "allow", exitCode: 0 }),
-    error => ({ decision: "deny", exitCode: error.code, stderr: error.stderr }));
-}
+const guard = ({ env }, { session, cwd, file, from }) => codexDecision(patch(session, cwd, file),
+  { env: { ...env, ACC_PARTICIPANT: session }, cwd: from });
 
 const claim = async ({ env }, cwd, resource) => run(process.execPath,
   [acc, "claim", "--resource", resource, "--enforcement", "guarded",

@@ -8,7 +8,8 @@ test("installed failed hooks report degraded coordination without reflecting the
   const marker = "private-hook-payload-do-not-echo";
   for (const [adapter, payload] of [["missing_adapter", { prompt: marker }],
     ["claude_code", { hook_event_name: "unsupported", prompt: marker }]]) {
-    const result = await packed.hook(adapter, payload);
+    // With no clock of its own: a hook that runs out of time must say the same.
+    const result = await packed.unmodifiedHook(adapter, payload);
     assert.equal(result.stdout, "");
     assert.match(result.stderr, /coordination.*unavailable/i);
     assert.ok(Buffer.byteLength(result.stderr) <= 512);

@@ -13,8 +13,10 @@ import { clearSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { createPiAdapter, discoverNativeSessions } from "../src/adapter.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { slowAccProcesses } from "../../../tests/helpers/pi-session.mjs";
 
 test("the Pi extension publishes a discoverable endpoint and removes it on shutdown", async t => {
+  slowAccProcesses(t);
   // ESM reports the canonical module path (macOS maps /var to /private/var).
   const profile = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-extension-")));
   const oldProfile = process.env.PI_CODING_AGENT_DIR;
@@ -114,7 +116,7 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     instance: launch.file, wakeDir: path.dirname(file) }]);
 
   const mcpCall = async (name, args = {}, extra = {}) => {
-    const child = promisify(execFile)(mcp.command, mcp.args, { cwd: mcp.cwd, timeout: 12_000,
+    const child = promisify(execFile)(mcp.command, mcp.args, { cwd: mcp.cwd,
       env: { ...process.env, ...mcp.env, ACC_MCP_WORKSPACE: project, ACC_NO_UPDATE_CHECK: "1", ...extra } });
     child.child.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
       name, arguments: args, _meta: {

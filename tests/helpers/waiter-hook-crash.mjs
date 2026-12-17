@@ -3,6 +3,9 @@ import { fork } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { keepFromAging } from "./session-lock.mjs";
+import { SLOW_HOOK_CLOCK } from "./slow-clock.mjs";
+
 // These loader edits only pause installed executables and report store opens.
 // Both hooks still execute real binding writes, locks and journal transactions.
 const bootstrapSource = String.raw`
@@ -60,7 +63,7 @@ process.disconnect();
 `;
 
 function startFixture(bootstrap, packed, payload, participantId, role) {
-  const child = fork(bootstrap, [], { cwd: packed.project,
+  const child = fork(bootstrap, [], { cwd: packed.project, execArgv: ["--import", SLOW_HOOK_CLOCK],
     env: { ...packed.env, ACC_PARTICIPANT: participantId,
       ACC_FIXTURE_HOOK_ROLE: role, ACC_FIXTURE_HOOK_BIN: packed.hookBin },
     stdio: ["pipe", "pipe", "pipe", "ipc"] });
@@ -79,7 +82,7 @@ function startFixture(bootstrap, packed, payload, participantId, role) {
     }
   };
   child.on("message", message => { messages.push(message); dispatch(); });
-  const deadline = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  const deadline = setTimeout(() => child.kill("SIGKILL"), 240_000);
   const finished = new Promise(resolve => child.on("exit", (code, signal) => {
     clearTimeout(deadline);
     exit = { code, signal };
@@ -87,12 +90,12 @@ function startFixture(bootstrap, packed, payload, participantId, role) {
     resolve({ ...exit, stdout, stderr });
   }));
   child.stdin.end(JSON.stringify(payload));
-  return { messages, finished,
+  return { messages, finished, pid: child.pid,
     reached: stage => new Promise((resolve, reject) => {
       const item = { stage, resolve, reject, timer: setTimeout(() => {
         pending.splice(pending.indexOf(item), 1);
         reject(new Error(`${role} did not reach ${stage}: ${stderr}`));
-      }, 10_000) };
+      }, 120_000) };
       pending.push(item);
       dispatch();
     }),
@@ -121,6 +124,7 @@ export async function crashHolderWithWaitingHook(packed, { payload, participantI
     await waiter.reached("waiter-contended");
     holder.release("before-open");
     await holder.reached("after-journal");
+    await keepFromAging(packed.env.ACC_DATA_HOME, holder.pid);
     assert.equal((await holder.stop()).signal, "SIGKILL");
     const waiterExit = await waiter.finished;
     assert.equal(waiterExit.code, 0, waiterExit.stderr);

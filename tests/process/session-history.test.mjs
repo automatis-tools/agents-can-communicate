@@ -9,11 +9,11 @@ import { promisify } from "node:util";
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A closed session is never removed, and that is on purpose.
@@ -38,19 +38,8 @@ async function workspace(t, caller = "keeper") {
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
-  const event = async (participant, payload) => {
-    const started = performance.now();
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ cwd: project, ...payload }));
-    const { stdout, stderr } = await child;
-    // A setup hook that failed open leaves nothing to read, and the case then
-    // fails far from the cause. Its time says which cause: near five seconds is
-    // the hook budget, far less is an error.
-    assert.doesNotMatch(stderr, /coordination unavailable/, `${payload.hook_event_name} for `
-      + `${payload.session_id} failed open after ${Math.round(performance.now() - started)} ms`);
-    return stdout;
-  };
+  const event = async (participant, payload) => (await sourceHook(["codex"],
+    { cwd: project, ...payload }, { env: { ...env, ACC_PARTICIPANT: participant } })).stdout;
   const attach = (participant, session) => event(participant,
     { hook_event_name: "SessionStart", session_id: session, source: "startup" });
   const close = (participant, session) => event(participant,

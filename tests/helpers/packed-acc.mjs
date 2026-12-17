@@ -11,6 +11,7 @@ import { cleanupStack, removeFixture } from "./fixture-cleanup.mjs";
 import { fixtureOwnerEnv } from "./fixture-owner.mjs";
 import { preparePackedConsumer } from "./packed-template.mjs";
 import { runtimeWorkersQuiet } from "./runtime-workers.mjs";
+import { SLOW_HOOK_CLOCK } from "./slow-clock.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -116,9 +117,14 @@ export async function createPackedAcc(t, options = {}) {
   const accError = async (args, extraEnv = {}) => run(process.execPath,
     [accBin, ...args, "--cwd", project, "--json"], { cwd: project,
       env: { ...env, ...extraEnv } }).then(() => null, error => error);
-  const hook = async (adapterId, payload, extraEnv = {}) => runWithInput(process.execPath,
-    [hookBin, adapterId], { cwd: project, env: { ...env, ...extraEnv } },
+  const startHook = (nodeArgs, adapterId, payload, extraEnv = {}) => runWithInput(process.execPath,
+    [...nodeArgs, hookBin, adapterId], { cwd: project, env: { ...env, ...extraEnv } },
     JSON.stringify(payload));
+  // The installed program as a client starts it. Past its five seconds a hook fails
+  // open, so only a test that accepts this on a loaded machine starts it this way.
+  const unmodifiedHook = (...args) => startHook([], ...args);
+  // The same program on a clock a loaded machine cannot run out.
+  const hook = (...args) => startHook(["--import", SLOW_HOOK_CLOCK], ...args);
 
   const setClientVersions = async ({ claude, codex, gemini = "0.0.0",
     grok = "0.0.0", kimi = "0.0.0" }) => {
@@ -189,7 +195,7 @@ export async function createPackedAcc(t, options = {}) {
 
   return { root, defer, repo, pack, consumer, project, dataHome, clientHome, clientBin, workersQuiet,
     tarball, installed, accBin, hookBin, mcpBin, env, acc, accError, commandTrace,
-    hook, start, ownerEnv: nativeId => fixtureOwnerEnv(dataHome, nativeId),
+    hook, unmodifiedHook, start, ownerEnv: nativeId => fixtureOwnerEnv(dataHome, nativeId),
     beforeTurn, receipt, setClientVersions, publishBinding,
     manifest: JSON.parse(await readFile(path.join(installed, "package.json"), "utf8")),
     snapshotClientFiles: () => treeSnapshot(clientHome),

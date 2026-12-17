@@ -3,16 +3,16 @@
 // Production code bounds its work with limits a test cannot pass in: 750 ms for
 // a native handshake, 2.5 s for the store lock, 1.5 s for a diagnostic. A test
 // that is not about such a limit still fails when a loaded machine spends it.
-// Here Date.now, performance.now and the global setTimeout all run `times` slower,
-// so every limit keeps its place relative to the others and real work fits well
-// inside each. A test that IS about a limit moves the clock over it itself with
-// `advance`, instead of waiting for it.
+// Here Date.now, performance.now, the global setTimeout and AbortSignal.timeout all
+// run `times` slower, so every limit keeps its place relative to the others and real
+// work fits well inside each. A test that IS about a limit moves the clock over it
+// itself with `advance`, instead of waiting for it.
 //
-// Not slowed: `new Date()`, setInterval, AbortSignal.timeout, timers imported from
-// node:timers, those node:child_process and node:net keep inside Node, and other
-// processes and worker threads. So this clock falls behind those, by nearly a
-// second in each: where a time of one is compared with the other, start this one
-// `AHEAD_MS` ahead, which is more than a test may take.
+// Not slowed: `new Date()`, setInterval, timers imported from node:timers, those
+// node:child_process and node:net keep inside Node, and other processes and worker
+// threads. So this clock falls behind those, by nearly a second in each: where a time
+// of one is compared with the other, start this one `AHEAD_MS` ahead, which is more
+// than a test may take.
 import { setImmediate as settle } from "node:timers/promises";
 
 // The clock that holds the patches. One that was restored has no more say.
@@ -20,19 +20,31 @@ let active = null;
 
 export const AHEAD_MS = 600_000;
 
+/** `node --import` this to give a process of its own, such as a hook, the clock. */
+export const SLOW_HOOK_CLOCK = new URL("./slow-hook-clock.mjs", import.meta.url).href;
+
+/** For every Node process started with this environment: the command stays as installed. */
+export const onSlowHookClock = env => ({ ...env,
+  NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${SLOW_HOOK_CLOCK}`.trim() });
+
 const atLeast = (least, name, value) => {
   if (typeof value !== "number" || !(value >= least)) throw new RangeError(`${name} is ${value}`);
 };
 
-export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
+export function installSlowClock(options = {}) {
+  const { times = 40, aheadMs = 0 } = options;
+  // A clock that goes on from another one says so: no time to go on from is an error.
+  const startAt = Object.hasOwn(options, "startAt") ? options.startAt : Date.now() + aheadMs;
   atLeast(1, "times", times);
   atLeast(0, "aheadMs", aheadMs);
+  atLeast(0, "startAt", startAt);
   // A second clock would run on the first, and could put it back on restore.
   if (active !== null) throw new Error("this process already has a slow clock");
   const self = active = Symbol("slow clock");
   const real = { now: Date.now, setTimeout: globalThis.setTimeout,
-    clearTimeout: globalThis.clearTimeout, monotonic: performance.now.bind(performance) };
-  const wallStart = real.now() + aheadMs;
+    clearTimeout: globalThis.clearTimeout, monotonic: performance.now.bind(performance),
+    abortAfter: AbortSignal.timeout };
+  const wallStart = startAt;
   const monotonicStart = real.monotonic();
   // The handle a caller holds is a real timer on the slow schedule. An advance
   // brings a timer nearer than that, so it adds an earlier `shortcut` beside it.
@@ -96,8 +108,15 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
     return entry.handle;
   };
   globalThis.clearTimeout = forget;
+  AbortSignal.timeout = ms => {
+    const controller = new AbortController();
+    globalThis.setTimeout(() => controller.abort(
+      new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms).unref();
+    return controller.signal;
+  };
 
   return {
+    times,
     /**
      * Moves the clock, and runs every timer that falls due on the way, in its
      * order and at its time, with those started meanwhile. What one queued runs
@@ -120,6 +139,7 @@ export function installSlowClock({ times = 40, aheadMs = 0 } = {}) {
       delete performance.now;
       globalThis.setTimeout = real.setTimeout;
       globalThis.clearTimeout = real.clearTimeout;
+      AbortSignal.timeout = real.abortAfter;
       // A handle is a real timer, which the real clearTimeout still clears.
       for (const entry of pending.values()) real.clearTimeout(entry.shortcut);
     },

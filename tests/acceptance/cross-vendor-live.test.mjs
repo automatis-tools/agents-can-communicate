@@ -92,8 +92,8 @@ async function exchange(packed, { from, to, subject, body, answer, key }) {
 test("packed release completes scripted cross-vendor fallback with explicit owners", {
   // A bound for a hang, not a speed test: the flow took 19 s on ubuntu-latest,
   // 37 s on macos-latest and 85 s on windows-latest, where each of its many
-  // processes costs more.
-  timeout: process.platform === "win32" ? 300_000 : 120_000,
+  // processes costs more. A loaded Mac took more than two minutes (2026-12-16).
+  timeout: 300_000,
 }, async t => {
   const packed = await createPackedAcc(t);
   const expectedVersion = (await readJson(path.join(packed.repo, "package.json"))).version;

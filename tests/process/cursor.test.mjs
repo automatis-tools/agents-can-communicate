@@ -11,11 +11,11 @@ import { EXIT } from "@agents-can-communicate/protocol";
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A cursor that is not a cursor.
@@ -36,11 +36,8 @@ async function workspace(t) {
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
-  const child = run(process.execPath, [hook, "codex"],
-    { env: { ...env, ACC_PARTICIPANT: "worker" } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-    session_id: "worker", cwd: project, source: "startup" }));
-  await child;
+  await sourceHook(["codex"], { hook_event_name: "SessionStart", session_id: "worker",
+    cwd: project, source: "startup" }, { env: { ...env, ACC_PARTICIPANT: "worker" } });
   const cli = async (...argv) => run(process.execPath, [acc, ...argv, "--cwd", project, "--json"],
     { env: { ...env, ...await fixtureOwnerEnv(env.ACC_DATA_HOME, "worker") } });
   await cli("claim", "--resource", "file:x", "--reason", "editing");
@@ -130,12 +127,9 @@ test("no cursor means from the beginning", async t => {
 
 test("a turn still works, because that is where cursors actually come from", async t => {
   const place = await workspace(t);
-  const child = run(process.execPath, [hook, "codex"],
-    { env: { ...place.env, ACC_PARTICIPANT: "worker" } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit",
-    session_id: "worker", cwd: place.project, prompt: "go" }));
 
-  await child;
+  await sourceHook(["codex"], { hook_event_name: "UserPromptSubmit", session_id: "worker",
+    cwd: place.project, prompt: "go" }, { env: { ...place.env, ACC_PARTICIPANT: "worker" } });
 });
 
 /**
