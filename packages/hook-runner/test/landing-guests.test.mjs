@@ -35,15 +35,33 @@ test("what a guest changed is not asked of the session that works there, also af
 
 test("a guest that was there before the turn began and left during it counts", async t => {
   const { side, hook, turn, write, stop } = await repository(t);
-  for (const leave of [() => hook("beforeTool", "b"), () => turn("b")]) {
+  for (const [text, leave] of [["one\n", () => hook("beforeTool", "b")], ["two\n", () => turn("b")]]) {
     await hook("beforeTool", "b", { cwd: side.a });
     await turn("a");
     // A command of b that started before still runs.
-    await write("a", "shared.txt", `${leave}\n`);
+    await write("a", "shared.txt", text);
     await leave();
     assert.equal(await stop("a"), "");
   }
 });
+
+for (const [what, from, act] of [["stayed", "a", fixture => fixture.hook("beforeTool", "b", { cwd: fixture.side.a })],
+  ["came with a new turn", "b", fixture => fixture.turn("b", { cwd: fixture.side.a })]]) {
+  test(`a guest that ${what} and then ended its session counts`, async t => {
+    const fixture = await repository(t);
+    const { side, hook, turn, write, stop } = fixture;
+    await turn("c", { cwd: side.b });
+    await hook("beforeTool", "b", { cwd: side[from] });
+    await turn("a");
+    await act(fixture);
+    await write("a", "shared.txt", "b's\n");
+    await hook("sessionEnd", "b");
+    assert.equal(await stop("a"), "");
+    await turn("a");
+    await write("a", "shared.txt", "a's\n");
+    assert.match(await stop("a"), /Commit your work/, "c works elsewhere");
+  });
+}
 
 test("a peer whose new place could not be read is not said to work where it was opened", async t => {
   const { base, root, side, hook, turn, write, stop } = await repository(t);
