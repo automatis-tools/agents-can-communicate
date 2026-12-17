@@ -17,7 +17,8 @@ test("the second session to finish is held until it merged the first one's commi
 
   const held = await stop("b");
   // A shortened id could also be the name of a fetched tag.
-  for (const command of ["diff --no-ext-diff --no-textconv --submodule=short HEAD...", "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
+  for (const command of ["--no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none HEAD...",
+    "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file\./);
 

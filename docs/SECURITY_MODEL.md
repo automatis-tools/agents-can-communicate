@@ -182,7 +182,9 @@ from operating merely because its own state is unavailable.
 ## Landing
 
 `acc landing on` asks a session to merge a commit that another session of the same user landed, and to
-run the tests. It is off by default, and turning it on is the decision to accept such commits. Like
+run the tests. It is off by default, and turning it on is the decision to accept such commits. The diff it
+asks the session to read first runs with `--no-lazy-fetch`, so it starts no transport that the repository
+names. Like
 `acc config` and `acc uninstall`, the command is not proof of a human: what an agent may run is the
 client's permission decision. Codex's ACC rule does not cover it. Antigravity's wrapper rule does, so
 that client runs it without a prompt. `acc landing off` ends it for the whole workspace.

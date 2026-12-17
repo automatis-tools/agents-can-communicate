@@ -118,6 +118,25 @@ test("a commit made after a hook failed to move the session is not its own", asy
   assert.equal(landings(await state()).length, 0);
 });
 
+test("a place Git stalls on, left by a hook that ended early, leaves time to note the new one",
+  { skip: process.platform === "win32" && "no named pipes there" }, async t => {
+    const { root, side, state } = await repository(t);
+    const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+    // Git waits on its HEAD for as long as it may.
+    const stalled = path.join(path.dirname(side.a), "stalled"), gitDir = path.join(stalled, "git");
+    await mkdir(path.join(gitDir, "objects"), { recursive: true });
+    execFileSync("mkfifo", [path.join(gitDir, "HEAD")]);
+    await writeFile(path.join(stalled, ".git"), `gitdir: ${gitDir}\n`);
+    const now = await state(), { place, turn: { period } } = now.sessions[sessionId];
+    now.sessions[sessionId].place = { ...place, period: null, checkout: stalled, worktree: null, from: place.worktree };
+    await writeFile(path.join(root, "landing", "state.json"), JSON.stringify(now));
+    await noteToolCall({ root, sessionId, period, cwd: side.b, clock: { now: () => new Date().toISOString() },
+      deadlineAt: Date.now() + 15_000, openSessions: () => [] });
+    const noted = (await state()).sessions[sessionId].place;
+    assert.equal(noted.period, period);
+    assert.notEqual(noted.worktree, place.worktree);
+  });
+
 test("a turn whose start waited for the session's lock in vain is not judged by the turn before", async t => {
   const { root, side, write, stop, state } = await repository(t);
   const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });

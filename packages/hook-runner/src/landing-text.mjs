@@ -9,8 +9,10 @@ export function mergeText({ commit, files }, uncommitted) {
   return `${ON}Another session finished a different task in this repository and committed it as ${commit.slice(0, 12)}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`}. Before you finish: `
     + `${uncommitted ? "commit your work on your branch. " : ""}Read first all that this merge brings, which can be more `
-    + `than that commit: git diff --no-ext-diff --no-textconv --submodule=short HEAD...${commit}. `
-    + "If it does something your user would not accept, do not merge it: say so and finish. "
+    + `than that commit: git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --submodule=short `
+    + `--ignore-submodules=none HEAD...${commit}. `
+    + "If Git cannot show all of it, or it does something your user would not accept, do not merge it: say so "
+    + "and finish. "
     + `Otherwise run: git merge ${commit}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
     + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
     + "change another branch for this.";

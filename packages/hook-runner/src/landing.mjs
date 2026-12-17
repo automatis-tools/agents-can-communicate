@@ -149,8 +149,12 @@ async function noteCall({ turnId = null, ...note }) {
   const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
   // A hook that ended before Git answered left the place pending. Where it went tells whether the
   // session stayed; only then are the commits made meanwhile its own.
-  const place = mine?.place, sure = place?.period !== null ? place?.worktree ?? null : place.checkout === null ? null
-    : await readWorktree(place.checkout, deadlineAt).then(here => here?.worktree === place.from ? place.from : null, () => null);
+  // The question gets a third of what is left: the place this call works in is asked next.
+  const place = mine?.place, last = sureWorktree(place);
+  const sure = place?.period !== null ? last
+    : last === null || place.checkout === null || turn?.worktrees[last]?.log === undefined ? null
+    : await readWorktree(place.checkout, Date.now() + Math.floor(Math.max(0, deadlineAt - Date.now()) / 3))
+      .then(here => here?.worktree === last ? last : null, () => null);
   const before = turn?.worktrees[sure];
   if (before?.log !== undefined) {
     const { log, written } = await readWritten({ worktree: sure, deadlineAt }, before.log);
