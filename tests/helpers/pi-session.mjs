@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
@@ -10,12 +13,45 @@ import { recordInstall } from "@agents-can-communicate/installer";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 
 import { removeFixture } from "./fixture-cleanup.mjs";
+import { onSlowHookClock, slowClock } from "./slow-clock.mjs";
+import { sourceHook } from "./source-hook.mjs";
 
 const bin = name => path.join(import.meta.dirname, "..", "..", "bin", name);
+
+/**
+ * The slow clock for each ACC process that this one starts during the test. The
+ * extension starts ACC's hook itself, as installed, so the clock reaches it through
+ * the environment.
+ */
+export function slowAccProcesses(t) {
+  const { NODE_OPTIONS } = process.env;
+  process.env.NODE_OPTIONS = onSlowHookClock(process.env).NODE_OPTIONS;
+  t.after(() => {
+    if (NODE_OPTIONS === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = NODE_OPTIONS;
+  });
+}
+
+// The same for the extension, which runs in this process: how long it waits for a
+// hook, and what its wake endpoint allows a request, partly through Node's server.
+// Call it before the extension is imported.
+function slowExtension(t) {
+  const { times } = slowClock(t);
+  const { createServer } = http;
+  http.createServer = (options, listener) => createServer({ ...options,
+    headersTimeout: options.headersTimeout * times, requestTimeout: options.requestTimeout * times }, listener);
+  syncBuiltinESMExports();
+  t.after(() => {
+    http.createServer = createServer;
+    syncBuiltinESMExports();
+  });
+}
 
 // Runs the installed extension against a Pi stand-in, with ACC's real hook and
 // MCP processes. Pi's own message queue is the `wakes` list.
 export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVersion = true } = {}) {
+  slowAccProcesses(t);
+  slowExtension(t);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
   const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
     path: process.env.PATH };
@@ -62,7 +98,7 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
   };
   const call = (env, name, args = {}) => new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [bin("acc-mcp.mjs")],
-      { cwd: project, timeout: 30_000, env: { ...process.env, ACC_DATA_HOME: dataHome,
+      { cwd: project, env: { ...process.env, ACC_DATA_HOME: dataHome,
         ACC_MCP_WORKSPACE: project, ACC_PI_LAUNCH: "", ...env } }, (error, stdout) => {
         if (error) { reject(error); return; }
         const { result } = JSON.parse(stdout);
@@ -73,12 +109,8 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
       arguments: args, _meta: { "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
         "io.modelcontextprotocol/clientCapabilities": {} } } })}\n`);
   });
-  const hook = payload => new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [bin("acc-hook.mjs"), "pi"],
-      { cwd: project, timeout: 30_000, env: { ...process.env, ACC_DATA_HOME: dataHome } },
-      (error, stdout) => error ? reject(error) : resolve(stdout));
-    child.stdin.end(JSON.stringify(payload));
-  });
+  const hook = async payload => (await sourceHook(["pi"], payload,
+    { cwd: project, env: { ...process.env, ACC_DATA_HOME: dataHome } })).stdout;
   const peer = (name, args) => call({ ACC_MCP_PARTICIPANT: "peer" }, name, args);
   const ownCall = (session, name, args) => call(session.mcp.env, name, args);
   const status = async participant => (await peer("acc_status")).participants
@@ -97,11 +129,13 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
     load: async (...args) => { const session = await load(...args); opened.push(session); return session; } };
 }
 
+// Counts its reads and not its time: each starts a process, so a loaded machine that
+// is late with the answer is as late with the reads. Only a defect uses them up.
 export const until = async (what, read) => {
-  for (const end = Date.now() + 30_000; Date.now() < end;) {
+  for (let reads = 0; reads < 300; reads += 1) {
     const value = await read();
     if (value) return value;
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await sleep(100);
   }
-  return assert.fail(`timed out: ${what}`);
+  return assert.fail(`never came: ${what}`);
 };
