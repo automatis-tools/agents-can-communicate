@@ -25,13 +25,15 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-// `#!/usr/bin/node`, or the command that env starts after its own options and
-// assignments: `#!/usr/bin/env -S NODE_PATH=/opt/lib node --flag`.
-function interpreter(shebang) {
-  const [program, ...words] = shebang.slice(2).trim().replace(/ -S(?=\S)/, " -S ").split(/\s+/);
-  if (path.basename(program) !== "env") return path.basename(program);
-  while (/^-|=/.test(words[0])) words.splice(0, /^-[uCP]$/.test(words[0]) ? 2 : 1);
-  return path.basename(words[0] ?? "");
+// `#!/usr/bin/node`, or Node among the words env gets: `#!/usr/bin/env -S A=1 node`.
+// Which word env would start depends on the options of each system's env, so this
+// does not ask. A script that only mentions Node gets a link, as a program does.
+function runsNode(shebang) {
+  const [program, ...words] = shebang.slice(2).trim().split(/\s+/);
+  const launcher = path.basename(program);
+  const names = launcher === "env" ? words.filter(word => !word.includes("="))
+    .map(word => path.basename(word.replace(/^-S/, ""))) : [launcher];
+  return names.some(name => name === "node" || name === "nodejs");
 }
 
 function needsItsPath(file) {
@@ -43,7 +45,7 @@ function needsItsPath(file) {
     descriptor = openSync(file, "r");
     const head = Buffer.alloc(256);
     const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
-    return first.startsWith("#!") && !["node", "nodejs"].includes(interpreter(first));
+    return first.startsWith("#!") && !runsNode(first);
   } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
 }
 
