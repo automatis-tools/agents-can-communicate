@@ -11,14 +11,14 @@ import { runHook } from "../src/runner.mjs";
 import { posixTransportTest as test } from "../../../tests/helpers/platform-scope.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
-import { AHEAD_MS, slowClock } from "../../../tests/helpers/slow-clock.mjs";
+import { AHEAD_MS, SLOW_HOOK_CLOCK, slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const exec = promisify(execFile);
-// A hook process ends within its own budget, 5 s, whatever its optional diagnostics do. The
-// 3 s these processes had was tighter than that promise, and a machine at a load average of
-// 40 to 59 ran a hook past it with nothing held open (2026-10-28). Still short of the 9 s
-// diagnostic write below, which a hook held open by it would reach.
-const HOOK_PROCESS_MS = 8_000;
+// A hook process ends by itself, whatever its optional diagnostics do. This ends only
+// one that does not, long after any machine has run a hook on the slow clock.
+const HOOK_PROCESS_MS = 120_000;
+// How long a hook waits for its diagnostic at most.
+const DIAGNOSTIC_MS = 1_500;
 // What a native handshake is given before the hook goes on without it.
 const HANDSHAKE_MS = 750;
 const binary = path.resolve(import.meta.dirname, "../../../bin/acc.mjs");
@@ -191,21 +191,44 @@ test("diagnostic write failure cannot discard an otherwise successful hook", asy
   assert.doesNotMatch(await m.doctor(false), /private-handshake-failure/);
 });
 
-test("a diagnostic write past a quarter second is still recorded", async t => {
-  const m = await machine(t);
-  await recordInstall({ dataHome: m.dataHome, adapterId: "claude_code", version: "2.1.282",
-    artifacts: [], deliveryPolicy: "off" });
-  const preload = path.join(m.home, "paced-diagnostic.mjs");
+// A hook process whose diagnostic write takes `takesMs` of its clock, in the hook and
+// in the worker that writes, or never ends once that has passed. Real time is no part
+// of either.
+async function diagnosticPreload(m, { takesMs, ends = true }) {
+  const preload = path.join(m.home, "diagnostic.mjs");
   await writeFile(preload, `
     import fs from "node:fs/promises";
     import { syncBuiltinESMExports } from "node:module";
+    import { BroadcastChannel, isMainThread } from "node:worker_threads";
+    import { clock } from ${JSON.stringify(SLOW_HOOK_CLOCK)};
+    const channel = new BroadcastChannel("diagnostic");
     const write = fs.writeFile;
-    fs.writeFile = async (file, ...args) => {
-      if (String(file).includes("native-attempts")) await new Promise(r => setTimeout(r, 400));
+    if (isMainThread) {
+      channel.onmessage = async () => {
+        await clock.advance(${takesMs});
+        channel.postMessage("the hook's clock has moved");
+      };
+      channel.unref();
+    } else fs.writeFile = async (file, ...args) => {
+      if (String(file).includes("native-attempts")) {
+        const moved = new Promise(resolve => { channel.onmessage = resolve; });
+        channel.postMessage("writing");
+        await moved;
+        await clock.advance(${takesMs});
+        ${ends ? "channel.close();" : "await new Promise(() => {});"}
+      }
       return write(file, ...args);
     };
     syncBuiltinESMExports();
   `);
+  return preload;
+}
+
+test("a diagnostic write past a quarter second is still recorded", async t => {
+  const m = await machine(t);
+  await recordInstall({ dataHome: m.dataHome, adapterId: "claude_code", version: "2.1.282",
+    artifacts: [], deliveryPolicy: "off" });
+  const preload = await diagnosticPreload(m, { takesMs: 400 });
   const child = exec(process.execPath, ["--import", preload,
     path.resolve(import.meta.dirname, "../../../bin/acc-hook.mjs"), "claude_code"], {
     cwd: path.join(m.home, "project"), timeout: HOOK_PROCESS_MS,
@@ -225,17 +248,7 @@ test("slow diagnostic I/O cannot hold the hook process open or replace its owner
   const m = await machine(t);
   await m.hook("slow", { pid: false });
   const before = await m.bindingFile("slow");
-  const preload = path.join(m.home, "slow-diagnostic.mjs");
-  await writeFile(preload, `
-    import fs from "node:fs/promises";
-    import { syncBuiltinESMExports } from "node:module";
-    const write = fs.writeFile;
-    fs.writeFile = async (file, ...args) => {
-      if (String(file).includes("native-attempts")) await new Promise(r => setTimeout(r, 9000));
-      return write(file, ...args);
-    };
-    syncBuiltinESMExports();
-  `);
+  const preload = await diagnosticPreload(m, { takesMs: DIAGNOSTIC_MS, ends: false });
   const child = exec(process.execPath, ["--import", preload,
     path.resolve(import.meta.dirname, "../../../bin/acc-hook.mjs"), "claude_code"], {
     cwd: path.join(m.home, "project"), timeout: HOOK_PROCESS_MS,

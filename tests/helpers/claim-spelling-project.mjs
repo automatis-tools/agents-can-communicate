@@ -8,16 +8,10 @@ import { resolveExecutable } from "@agents-can-communicate/adapter-sdk";
 import { fixtureOwnerEnv } from "./fixture-owner.mjs";
 import { processFixtureEnv } from "./process-env.mjs";
 import { removeFixture } from "./fixture-cleanup.mjs";
+import { sourceHook } from "./source-hook.mjs";
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
-
-function runWriteHook(input, options) {
-  const child = run(process.execPath, [hook, "codex"], options);
-  child.child.stdin.end(input);
-  return child;
-}
 
 /**
  * A claim is a string, and a file has many spellings.
@@ -30,7 +24,7 @@ function runWriteHook(input, options) {
  * instead of the target side.
  */
 export async function claimSpellingProject(t,
-  { owner = "hook", hookEnv = {}, runWrite = runWriteHook } = {}) {
+  { owner = "hook", hookEnv = {}, runWrite = (payload, options) => sourceHook(["codex"], payload, options) } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-spelling-")));
   t.after(() => removeFixture(base));
   const env = await processFixtureEnv(base);
@@ -61,12 +55,11 @@ export async function claimSpellingProject(t,
   } else {
     assert.equal(owner, "hook");
     for (const participant of ["holder", "writer"]) {
-      const child = run(process.execPath, [hook, "codex"],
-        { env: { ...env, ...hookEnv, ACC_PARTICIPANT: participant } });
-      child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-        session_id: participant, cwd: root, source: "startup" }));
-      const result = await child;
       const prerequisite = `claim fixture: ${participant} SessionStart did not establish usable context`;
+      const result = await sourceHook(["codex"], { hook_event_name: "SessionStart",
+        session_id: participant, cwd: root, source: "startup" },
+      { env: { ...env, ...hookEnv, ACC_PARTICIPANT: participant } })
+        .catch(cause => { throw new Error(`${prerequisite}: ${cause.message}`, { cause }); });
       assert.equal(result.stderr.trim(), "",
         `${prerequisite} (exit 0; stderr: ${result.stderr.trim().slice(0, 300)})`);
       try { owners[participant] = await fixtureOwnerEnv(env.ACC_DATA_HOME, participant); }
@@ -88,10 +81,10 @@ export async function claimSpellingProject(t,
 
   const write = async file => {
     // Only this executor is replaceable: startup and claim controls remain real.
-    const child = runWrite(JSON.stringify({ hook_event_name: "PreToolUse",
+    const child = runWrite({ hook_event_name: "PreToolUse",
       session_id: "writer", cwd: root, tool_name: "apply_patch",
       tool_input: { command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n`
-        + "*** End Patch" } }),
+        + "*** End Patch" } },
     { env: { ...env, ACC_PARTICIPANT: "writer" }, cwd: base });
     return child.then(({ stdout, stderr }) => {
       if (stdout !== "" || stderr !== "") {

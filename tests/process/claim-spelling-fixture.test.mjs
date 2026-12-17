@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { access } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -7,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { claimSpellingProject } from "../helpers/claim-spelling-project.mjs";
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const hookEnv = participant => ({ ACC_TEST_EXPIRE_PARTICIPANT: participant,
@@ -40,14 +42,11 @@ test("claim guard fixture accepts the real Codex deny contract and an unrelated 
   const place = await claimSpellingProject(t);
   await place.claim("file:src/physics.mjs");
   const holder = await fixtureOwnerEnv(place.env.ACC_DATA_HOME, "holder");
-  const child = run(process.execPath,
-    [path.resolve(import.meta.dirname, "../../bin/acc-hook.mjs"), "codex"],
-    { env: { ...place.env, ACC_PARTICIPANT: "writer" }, cwd: place.root });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", session_id: "writer",
+  const failure = await sourceHook(["codex"], { hook_event_name: "PreToolUse", session_id: "writer",
     cwd: place.root, tool_name: "apply_patch", tool_input: {
       command: "*** Begin Patch\n*** Update File: src/physics.mjs\n@@\n-a\n+b\n*** End Patch",
-    } }));
-  const failure = await child.then(() => null, error => error);
+    } }, { env: { ...place.env, ACC_PARTICIPANT: "writer" }, cwd: place.root })
+    .then(() => null, error => error);
   assert.equal(failure?.code, 2, failure?.message);
   assert.equal(failure.stdout, "");
   assert.equal(failure.stderr.trim(),
@@ -67,9 +66,15 @@ const writeFaults = [
     assert.equal(error.stdout, "module control started\n");
     assert.match(error.stderr, /ERR_MODULE_NOT_FOUND/);
   }],
-  ["process timeout", (_input, options) => run(process.execPath, ["-e",
-    "console.log('timeout control started'); console.error('still running'); setInterval(() => {}, 1000)"],
-  { ...options, timeout: 1000 }), error => {
+  // What execFile's own timeout does to a program, done once this one has spoken.
+  ["process timeout", (_input, options) => {
+    const started = run(process.execPath, ["-e",
+      "console.log('timeout control started'); console.error('still running'); setInterval(() => {}, 1000)"],
+    options);
+    const { child } = started;
+    Promise.all([once(child.stdout, "data"), once(child.stderr, "data")]).then(() => child.kill(), () => {});
+    return started;
+  }, error => {
     assert.equal(error.killed, true);
     assert.equal(error.stdout, "timeout control started\n");
     assert.equal(error.stderr, "still running\n");

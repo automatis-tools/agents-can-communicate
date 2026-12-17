@@ -7,6 +7,8 @@ import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { promisify } from "node:util";
 
+import { installSlowClock } from "./slow-clock.mjs";
+
 function output() {
   const chunks = [];
   const stream = new Writable({ write(chunk, encoding, done) { chunks.push(Buffer.from(chunk)); done(); } });
@@ -156,7 +158,14 @@ export async function createDocsExecutor(t, repo) {
     hook(adapter, payload, options = {}) {
       stats.hooks += 1;
       const entryArgs = [path.join(repo, "bin", "acc-hook.mjs"), adapter];
-      return serialized(() => invoke(target(process.execPath, entryArgs), entryArgs, options, JSON.stringify(payload)));
+      return serialized(async () => {
+        // A fixture's hook, not a test of its five seconds: a loaded machine could
+        // otherwise leave the document without its owner.
+        const clock = installSlowClock();
+        try {
+          return await invoke(target(process.execPath, entryArgs), entryArgs, options, JSON.stringify(payload));
+        } finally { clock.restore(); }
+      });
     },
   };
 }

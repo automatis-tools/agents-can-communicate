@@ -30,7 +30,7 @@ registerHooks({ load(url, context, next) { loaded.push(url); return next(url, co
 process.on("exit", () => writeFileSync(${JSON.stringify(list)}, JSON.stringify(loaded)));
 `);
   const pending = run(process.execPath, ["--import", pathToFileURL(hooks).href, ...args],
-    { cwd, env: { ...process.env, ACC_DATA_HOME: path.join(home, "data") }, timeout: 60_000 });
+    { cwd, env: { ...process.env, ACC_DATA_HOME: path.join(home, "data") } });
   pending.child.stdin.end(stdin);
   await pending.catch(error => error);
   const loaded = JSON.parse(await readFile(list, "utf8")).map(url => url.replaceAll("\\", "/"));

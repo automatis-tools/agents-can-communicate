@@ -6,11 +6,11 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * Which checkout each agent is working in.
@@ -46,11 +46,9 @@ async function repository(t) {
 }
 
 async function attach({ env }, participant, cwd) {
-  const child = run(process.execPath, [hook, "codex", "sessionStart"],
-    { env: { ...env, ACC_PARTICIPANT: participant } });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-    session_id: participant, cwd, source: "startup" }));
-  await child;
+  await sourceHook(["codex", "sessionStart"], { hook_event_name: "SessionStart",
+    session_id: participant, cwd, source: "startup" },
+  { env: { ...env, ACC_PARTICIPANT: participant } });
 }
 
 const roster = async ({ env }, cwd) => JSON.parse((await run(process.execPath,
@@ -119,11 +117,9 @@ test("peer presence triggers the skill without repeating identity and branch eve
     await attach(place, "alpha", place.worktrees["feature-a"]);
     await attach(place, "cleaner", place.main);
 
-    const child = run(process.execPath, [hook, "codex", "userPromptSubmit"],
+    const { stdout } = await sourceHook(["codex", "userPromptSubmit"],
+      { hook_event_name: "UserPromptSubmit", session_id: "cleaner", cwd: place.main, prompt: "go on" },
       { env: { ...place.env, ACC_PARTICIPANT: "cleaner" } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit",
-      session_id: "cleaner", cwd: place.main, prompt: "go on" }));
-    const { stdout } = await child;
 
     assert.match(stdout, /1 peer participant/);
     assert.match(stdout, /acc skill/i);

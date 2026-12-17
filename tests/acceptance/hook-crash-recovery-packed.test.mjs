@@ -33,8 +33,10 @@ test("installed hook crash recovery preserves one exact owner", async t => {
         const before = (await cli(["status"])).participants.filter(p => p.participantId === id);
         assert.equal(before.length, 1);
         assert.equal(before[0].sessionId, sessionId);
-        await packed.hook("claude_code", startPayload(id), {
+        const retry = await packed.hook("claude_code", startPayload(id), {
           ACC_PARTICIPANT: id, ACC_DATA_HOME: casePacked.env.ACC_DATA_HOME });
+        // A retry that failed open leaves the same one session behind.
+        assert.ok(retry.stdout.includes(details.generation), `the retry named no owner: ${retry.stderr}`);
         const rows = (await cli(["status"])).participants.filter(p => p.participantId === id);
         assert.deepEqual(rows.map(p => p.sessionId), [sessionId]);
         await cli(["heartbeat", "--session", sessionId, "--generation", details.generation]);

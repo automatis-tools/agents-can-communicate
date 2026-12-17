@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
+import { nobodyQueued, queuedForSession } from "../helpers/session-lock.mjs";
 import { AHEAD_MS, slowClock } from "../helpers/slow-clock.mjs";
 
-// Installed runner and real filesystem locks; controlled probes expose ordering.
-async function fixture(t) {
+// Installed runner and real filesystem locks; controlled probes expose ordering. The
+// wait for a lock ends after 2.5 s of a clock that a loaded machine cannot run out.
+async function fixture(t, clockOptions) {
+  const clock = slowClock(t, clockOptions); // First, so that it is also put back first.
   const packed = await createPackedAcc(t);
   const load = (name, file = "index.mjs") => import(pathToFileURL(path.join(packed.installed,
     "node_modules", "@agents-can-communicate", name, "src", file)).href);
@@ -33,7 +35,7 @@ async function fixture(t) {
     return { start, owner };
   };
   const snapshot = async () => (await packed.acc(["sync", "--scope", "full"])).snapshot;
-  return { packed, adapter, invoke, prepare, snapshot, storeSessionBinding };
+  return { packed, clock, adapter, invoke, prepare, snapshot, storeSessionBinding };
 }
 
 function pauseProbe() {
@@ -55,7 +57,8 @@ test("concurrent replacement turns retain one fresh owner and native end closes 
   const second = f.invoke("beforeTurn", "conversation", {
     probeClientVersion: async () => { secondProbes += 1; return "1.0.0"; } });
   // An unlocked second turn would open another owner while the first is paused.
-  try { await Promise.race([second, delay(100)]); } finally { probe.release(); }
+  try { await queuedForSession(f.packed.dataHome, "conversation", { passed: second }); }
+  finally { probe.release(); }
   const turns = await Promise.all([first, second]);
   for (const result of turns) assert.equal(result.failed, undefined, result.reason);
   assert.equal(secondProbes, 0);
@@ -78,7 +81,8 @@ test("a native end waits for the replacement turn to publish its owner", async t
   const turn = f.invoke("beforeTurn", "ending", { probeClientVersion: probe.probeClientVersion });
   await probe.reached;
   const end = f.invoke("sessionEnd", "ending");
-  try { await Promise.race([end, delay(100)]); } finally { probe.release(); }
+  try { await queuedForSession(f.packed.dataHome, "ending", { passed: end }); }
+  finally { probe.release(); }
   for (const result of await Promise.all([turn, end])) {
     assert.equal(result.failed, undefined, result.reason);
   }
@@ -152,10 +156,8 @@ test("missing owners recover while stale generations and heartbeats cannot alloc
 });
 
 test("a replacement turn retains its client PID and performs one native handshake", async t => {
-  const f = await fixture(t);
-  // How many handshakes run, not how long one may take (750 ms). The lease below
-  // is judged on the real clock.
-  slowClock(t, { aheadMs: AHEAD_MS });
+  // The lease below is judged on the real clock.
+  const f = await fixture(t, { aheadMs: AHEAD_MS });
   const platform = `${process.platform}-${process.arch}`;
   const calls = [];
   Object.assign(f.adapter, {
@@ -218,12 +220,18 @@ test("a turn whose lifecycle wait expires cannot register later", async t => {
   await probe.reached;
   let probes = 0, expired;
   try {
-    expired = await f.invoke("beforeTurn", "deadline", { budgetMs: 30,
+    // Shorter than the 2.5 s the lock itself is waited for.
+    const waiting = f.invoke("beforeTurn", "deadline", { budgetMs: 1_000,
       probeClientVersion: async () => { probes += 1; return "1.0.0"; } });
+    await queuedForSession(f.packed.dataHome, "deadline", { passed: waiting });
+    await f.clock.advance(1_000);
+    expired = await waiting;
   } finally { probe.release(); }
   assert.equal(expired.exitCode, 0);
-  assert.equal(expired.failed === true || expired.timedOut === true, true);
+  assert.equal(expired.timedOut, true);
+  assert.equal(expired.phase, "waiting for the session lock");
   assert.equal((await first).failed, undefined);
+  await nobodyQueued(f.packed.dataHome, "deadline");
   await f.invoke("beforeTurn", "deadline");
   assert.equal(probes, 0);
   assert.equal((await f.snapshot()).sessions.length, 2);

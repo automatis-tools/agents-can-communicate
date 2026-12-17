@@ -8,11 +8,11 @@ import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 async function hookOutput(child, phase) {
   const { stdout, stderr } = await child;
@@ -48,12 +48,9 @@ async function workspace(t, { throughSymlink }) {
   const env = { ...process.env, ACC_DATA_HOME: path.join(base, "data"),
     GIT_DIR: "", GIT_WORK_TREE: "" };
 
-  const start = (adapter, clientSessionId) => {
-    const child = run(process.execPath, [hook, adapter, "sessionStart"], { env });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: clientSessionId, cwd: project, source: "startup" }));
-    return hookOutput(child, `${adapter} SessionStart at ${project}`);
-  };
+  const start = (adapter, clientSessionId) => hookOutput(sourceHook([adapter, "sessionStart"],
+    { hook_event_name: "SessionStart", session_id: clientSessionId, cwd: project, source: "startup" },
+    { env }), `${adapter} SessionStart at ${project}`);
   await start("codex", "owner-1");
   await start("claude_code", "writer-1");
 
@@ -73,10 +70,9 @@ async function workspace(t, { throughSymlink }) {
 
 /** What the writer's client is told when it tries to write the target. */
 async function attemptWrite({ project, env }, relativePath = "src/store/index.mjs") {
-  const child = run(process.execPath, [hook, "claude_code", "preToolUse"], { env });
-  child.child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse",
+  const child = sourceHook(["claude_code", "preToolUse"], { hook_event_name: "PreToolUse",
     session_id: "writer-1", cwd: project, tool_name: "Write",
-    tool_input: { file_path: path.join(project, relativePath) } }));
+    tool_input: { file_path: path.join(project, relativePath) } }, { env });
   return hookOutput(child, `claude_code PreToolUse at ${path.join(project, relativePath)}`);
 }
 

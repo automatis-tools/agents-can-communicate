@@ -34,10 +34,11 @@ test("the actual hook does not load the explicit installation network module", a
   for (const key of Object.keys(env)) if (key.startsWith("ACC_")) delete env[key];
   Object.assign(env, { ACC_DATA_HOME: path.join(root, "data"), ACC_NO_UPDATE_CHECK: "1" });
   const result = run(process.execPath, ["--import", pathToFileURL(preload).href,
-    path.join(repo, "bin/acc-hook.mjs"), "codex"], { cwd: project, env, timeout: 15_000 });
+    path.join(repo, "bin/acc-hook.mjs"), "codex"], { cwd: project, env });
   result.child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit",
     session_id: "network-boundary-fixture", cwd: project, prompt: "continue" }));
-  // Hooks fail open, so exit zero alone is not proof that the graph was safe.
+  // Hooks fail open, so exit zero alone is not proof that the graph was safe. The
+  // hook keeps its real five seconds: what it loaded by then is what is checked.
   let childError;
   await result.catch(error => { childError = error; });
   await assert.rejects(readFile(marker), { code: "ENOENT" });
