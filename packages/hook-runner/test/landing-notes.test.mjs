@@ -167,6 +167,39 @@ test("a commit made while the session was away is not its own when two hooks see
   assert.equal(landings(await state()).length, 0);
 });
 
+test("a commit made while a hook looked where the session went is counted where it was", async t => {
+  const fixture = await repository(t);
+  const { side, hook, stop, state } = fixture;
+  await stillLooking(fixture, place => place.worktree === null);
+  commitNow(side.a);
+  await hook("beforeTool", "a", { cwd: side.b });
+  await hook("beforeTool", "a");
+  assert.equal(await stop("a"), "");
+  assert.equal(landings(await state()).length, 1);
+});
+
+test("a hook that starts while another one moves the session waits for it", async t => {
+  const { root, side, hook, stop, state } = await repository(t);
+  await hook("beforeTool", "b");
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const note = { root, sessionId, period: (await state()).sessions[sessionId].turn.period, deadlineAt: Date.now() + 600_000 };
+  let back, commit = () => {
+    commit = () => {};
+    commitNow(side.a);
+  };
+  // It moves the session to b's worktree. Meanwhile a tool call starts back in a's, and a commit
+  // made there by somebody else must not become the session's.
+  await noteToolCall({ ...note, cwd: side.b, clock: { now: () => new Date().toISOString() }, openSessions: async () => {
+    back = noteToolCall({ ...note, cwd: side.a, openSessions: () => [],
+      clock: { now: () => { commit(); return new Date().toISOString(); } } });
+    await Promise.race([back, new Promise(resolve => setTimeout(resolve, 1_000))]);
+    return [];
+  } });
+  await back;
+  assert.equal(await stop("a"), "");
+  assert.equal(landings(await state()).length, 0);
+});
+
 test("a worktree whose files Git could not list is not taken for a clean one", async t => {
   const { git, side, hook, turn, write, stop } = await repository(t);
   await write("a", "shared.txt", "the user's\n");

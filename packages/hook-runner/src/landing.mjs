@@ -6,11 +6,11 @@ import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
   readOwnCommits, readShared, readUncommitted, readWorktree, readWritten } from "./landing-git.mjs";
+import { oneAtATime } from "./landing-lock.mjs";
 
-// Landing: whoever finishes second merges what the first one finished
-// (docs/design/2026-12-16-landing.md). ACC only reads Git here; the agent makes
-// every commit and merge. An error ends the turn, as everywhere in this package.
-// The runner calls in here only where a person turned landing on.
+// Landing: whoever finishes second merges what the first one finished (docs/design/2026-12-16-landing.md).
+// ACC only reads Git here; the agent makes every commit and merge. An error ends the turn, as everywhere
+// in this package. The runner calls in here only where a person turned landing on.
 
 // One request may be repeated once, and all requests of one turn together end here.
 const SAME_REQUEST = 2;
@@ -71,8 +71,8 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
 const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
-// Where a session works and since which `on` ACC knows it. `checkout` is known before Git
-// answers; until it does, the period is null and `from` is the last sure worktree (null outside Git).
+// Where a session works and since which `on` ACC knows it. `checkout` is known before Git answers; until
+// it does, or when the hook ended first, the period is null and `from` is the last sure worktree.
 const placeOf = (here, { period, checkout, from }) => ({ period, checkout,
   worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null, ...(from ? { from } : {}) });
 const sureWorktree = place => (place?.period === null ? place.from : place?.worktree) ?? null;
@@ -129,10 +129,10 @@ async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, 
  * the user, a peer or an earlier turn had left in the worktree. A message that joins
  * the running turn starts none: what this turn did before it stays the session's.
  */
-export async function noteTurnStart({ turnId = null, ...note }) {
+async function startTurn({ turnId = null, ...note }) {
   const { root, clock, sessionId, cwd, period } = note;
   const mine = (await readState(root)).sessions[sessionId];
-  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall({ ...note, turnId });
+  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteCall({ ...note, turnId });
   const turn = { id: turnId, period, at: clock.now(), worktrees: {}, requests: {} };
   await noteArrival({ ...note, turn, begins: true, checkout: await nearestCheckout(cwd).catch(() => undefined) });
 }
@@ -144,19 +144,17 @@ export async function noteTurnStart({ turnId = null, ...note }) {
  * before the session's first call there, or gains while it is away, is somebody else's.
  * Where it works is noted for its peers also when this turn's start is not known.
  */
-export async function noteToolCall({ turnId = null, ...note }) {
+async function noteCall({ turnId = null, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period } = note;
   const mine = (await readState(root)).sessions[sessionId];
   const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
-  const place = mine?.place;
-  // While another hook still looks where the session goes, the next one counts the commits.
-  const before = place?.period === null ? undefined : turn?.worktrees[place?.worktree];
+    const place = mine?.place, sure = sureWorktree(place), before = turn?.worktrees[sure];
   if (before?.log !== undefined) {
-    const { log, written } = await readWritten({ worktree: place.worktree, deadlineAt }, before.log);
+    const { log, written } = await readWritten({ worktree: sure, deadlineAt }, before.log);
     if (log.last !== before.log.last || log.alike !== before.log.alike) {
       await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== turn.at ? known
         : { ...known, wrote: withWritten(known.wrote, written), turn: { ...known.turn, worktrees: { ...known.turn.worktrees,
-          [place.worktree]: { ...known.turn.worktrees[place.worktree], log, ...(written.length > 0 ? { wrote: true } : {}) } } } } });
+          [sure]: { ...known.turn.worktrees[sure], log, ...(written.length > 0 ? { wrote: true } : {}) } } } } });
     }
   }
   const checkout = await nearestCheckout(cwd);
@@ -164,8 +162,10 @@ export async function noteToolCall({ turnId = null, ...note }) {
     const worktree = place.worktree === checkout ? checkout : (await readWorktree(cwd, deadlineAt))?.worktree ?? null;
     if (worktree === place.worktree && (worktree === null || turn === null || turn.worktrees[worktree]?.log !== undefined)) return;
   }
-  await noteArrival({ ...note, turn, checkout, from: sureWorktree(place) });
+  await noteArrival({ ...note, turn, checkout, from: sure });
 }
+
+export const [noteTurnStart, noteToolCall, landTurn] = [startTurn, noteCall, endTurn].map(oneAtATime);
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
 async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open }) {
@@ -240,7 +240,7 @@ const COMMIT_TEXT = `${ON}Before you finish: other sessions work in this reposit
  * each one was opened in. `canHold` is false for a client that cannot continue a
  * turn; its commits still land.
  */
-export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
+async function endTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
   const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
