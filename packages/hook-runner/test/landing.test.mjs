@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { landings, repository } from "./landing-fixture.mjs";
 
 // Who is asked to commit or merge at the end of a turn, and who is left alone.
@@ -230,6 +231,22 @@ test("a message after an interrupted turn starts a new one", async t => {
   await turn("a", { turnId: "fourth" });
   assert.equal(await stop("a", { turnId: "fourth" }), "");
   assert.deepEqual(landings(await state()).map(item => item.commits), [[own]], "noted when the message joined the third turn");
+});
+
+test("a turn that landing did not see begin is not judged by the turn before it", async t => {
+  const { root, hook, side, turn, write, commit, stop, state } = await repository(t);
+  await turn("a", { turnId: "first" });
+  assert.equal(await stop("a", { turnId: "first" }), "");
+  await writeLandingEnabled(root, false);
+  await write("a", "shared.txt", "the user's\n");
+  await hook("beforeTurn", "a", { turnId: "second" });
+  await writeLandingEnabled(root, true);
+  assert.equal(await stop("a", { turnId: "second" }), "", "the file is not this turn's work");
+  await commit("a");
+  await hook("beforeTool", "a", { cwd: side.a, turnId: "second" });
+  assert.equal(await stop("a", { turnId: "second" }), "");
+  assert.ok(Object.values((await state()).sessions).every(item => item.wrote.length === 0), "nor is the commit");
+  assert.deepEqual(landings(await state()), []);
 });
 
 test("plan mode is never held", async t => {

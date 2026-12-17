@@ -518,7 +518,7 @@ async function landAtTurnEnd({ binding, context, adapter, event, deadline }) {
   const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
     .map(item => item.accSessionId));
   const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
-    deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd,
+    deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd, turnId: event.turnId,
     openSessions: present.filter(item => item.sessionId !== binding.accSessionId
       && (!item.closed || bound.has(item.sessionId))),
     canHold: typeof adapter.holdTurnOutcome === "function" });
