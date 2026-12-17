@@ -507,12 +507,14 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
 
 // The other sessions a person can still see at work here, with the directory each was opened in.
 async function openBeside({ context, sessionId }) {
-  const present = await context.service.presentSessions({ workspaceId: context.descriptor.id });
+  const others = (await context.service.presentSessions({ workspaceId: context.descriptor.id }))
+    .filter(item => item.sessionId !== sessionId);
+  if (!others.some(item => item.closed)) return others;
   // `acc finish` closes the ACC session while its client still works on the same
   // turn; the binding stays until the client itself ends the conversation.
   const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
     .map(item => item.accSessionId));
-  return present.filter(item => item.sessionId !== sessionId && (!item.closed || bound.has(item.sessionId)));
+  return others.filter(item => !item.closed || bound.has(item.sessionId));
 }
 
 /**

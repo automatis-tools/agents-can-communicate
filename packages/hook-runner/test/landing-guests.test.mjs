@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -104,6 +104,65 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
   await writeFile(file, JSON.stringify({ landings: 0, sessions }));
   assert.match(await end(time), /Commit your work/);
 });
+
+// c ended here, so ACC asks which sessions are still open: after it read Git, before it keeps the note.
+async function noteWith(t, whileNoting) {
+  const fixture = await repository(t);
+  const { root, side, hook, turn, state } = fixture;
+  await turn("c", { cwd: side.a });
+  await hook("sessionEnd", "c");
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { period } = (await state()).sessions[sessionId].turn;
+  const noted = noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId, period,
+    deadlineAt: Date.now() + 600_000, cwd: side.a, openSessions: () => whileNoting(fixture) });
+  return { ...fixture, noted };
+}
+
+test("a guest that comes and leaves while the turn's start is noted counts", async t => {
+  const { noted, stop, turn, write } = await noteWith(t, async ({ side, hook, write }) => {
+    await hook("beforeTool", "b", { cwd: side.a });
+    await write("a", "shared.txt", "b's\n");
+    await hook("beforeTool", "b");
+    return [];
+  });
+  await noted;
+  assert.equal(await stop("a"), "");
+  await turn("a");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("nothing is asked on a note that could not be finished, and the next tool call takes a new one", async t => {
+  const { noted, hook, write, stop } = await noteWith(t, async () => { throw new Error("the store did not answer"); });
+  await assert.rejects(noted, /did not answer/);
+  await write("a", "shared.txt", "perhaps a guest's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "a");
+  assert.equal(await stop("a"), "");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+for (const [what, come] of [["a tool call", (hook, cwd) => hook("beforeTool", "b", { cwd })],
+  ["a new turn", (hook, cwd) => hook("beforeTurn", "b", { cwd })]]) {
+  test(`a guest that comes with ${what} into a directory that only looks like a checkout counts`, async t => {
+    const { side, hook, turn, write, stop } = await repository(t);
+    const nested = path.join(side.a, "nested");
+    await mkdir(path.join(nested, ".git"), { recursive: true });
+    await turn("a");
+    await come(hook, nested);
+    await write("a", "shared.txt", "b's\n");
+    await hook("beforeTool", "b");
+    assert.equal(await stop("a"), "");
+    // It is there already when the next turn begins, and ends without another hook.
+    await turn("c", { cwd: side.b });
+    await come(hook, nested);
+    await turn("a");
+    await write("a", "shared.txt", "b's again\n");
+    await hook("sessionEnd", "b");
+    assert.equal(await stop("a"), "");
+  });
+}
 
 test("a peer whose new place could not be read is not said to work where it was opened", async t => {
   const { base, root, side, hook, turn, write, stop } = await repository(t);
