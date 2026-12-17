@@ -230,7 +230,7 @@ async function main() {
     const bin = path.join(consumer, "node_modules", ".bin");
     ok((await readdir(bin)).join(", "));
 
-    const env = { ...process.env, ACC_DATA_HOME: dataHome, HOME: runHome,
+    const env = { ...process.env, ACC_DATA_HOME: dataHome, HOME: runHome, USERPROFILE: runHome,
       GIT_DIR: "", GIT_WORK_TREE: "" };
     // What a user runs: the `acc` npm links, which on Windows is `acc.cmd` and
     // starts only through cmd.exe.
@@ -263,7 +263,9 @@ async function main() {
     ok("nothing written into the project");
 
     step("install and uninstall");
-    Object.assign(env, withoutClients({ ...env, HOME: fallbackHome }, { links: path.join(workspace, "links") }));
+    // Windows finds the home in USERPROFILE.
+    Object.assign(env, withoutClients({ ...env, HOME: fallbackHome, USERPROFILE: fallbackHome },
+      { links: path.join(workspace, "links") }));
     const fallbackBefore = await treeSnapshot(fallbackHome);
     const unchangedOutside = async command => {
       const outside = snapshotDifferences(fallbackBefore, await treeSnapshot(fallbackHome));

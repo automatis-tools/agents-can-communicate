@@ -7,6 +7,7 @@ import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
   readOwnCommits, readShared, readUncommitted, readWorktree, readWritten } from "./landing-git.mjs";
 import { oneAtATime } from "./landing-lock.mjs";
+import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
 
 // Landing: whoever finishes second merges what the first one finished (docs/design/2026-12-16-landing.md).
 // ACC only reads Git here; the agent makes every commit and merge. An error ends the turn, as everywhere
@@ -117,10 +118,8 @@ async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, 
   await publish({ root, clock, deadlineAt, sessionId, change: entry => {
     if (turn !== null && entry?.turn?.at !== turn.at) return entry;
     const moved = { ...entry, place: placeOf(here, { period, checkout }) }, noted = entry.turn?.worktrees[worktree];
-    // A hook that ran beside this one finished the note, and its tool may have worked here since.
-    if (item === null || noted?.arrivals !== known?.arrivals) return moved;
-    return { ...moved, turn: { ...entry.turn, worktrees: { ...entry.turn.worktrees,
-      [worktree]: { ...noted, ...item, arrivals: (noted.arrivals ?? 0) + 1 } } } };
+    return item === null ? moved : { ...moved, turn: { ...entry.turn, worktrees: { ...entry.turn.worktrees,
+      [worktree]: { ...noted, ...item } } } };
   } });
 }
 
@@ -148,7 +147,11 @@ async function noteCall({ turnId = null, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period } = note;
   const mine = (await readState(root)).sessions[sessionId];
   const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
-    const place = mine?.place, sure = sureWorktree(place), before = turn?.worktrees[sure];
+  // A hook that ended before Git answered left the place pending. Where it went tells whether the
+  // session stayed; only then are the commits made meanwhile its own.
+  const place = mine?.place, sure = place?.period !== null ? place?.worktree ?? null : place.checkout === null ? null
+    : await readWorktree(place.checkout, deadlineAt).then(here => here?.worktree === place.from ? place.from : null, () => null);
+  const before = turn?.worktrees[sure];
   if (before?.log !== undefined) {
     const { log, written } = await readWritten({ worktree: sure, deadlineAt }, before.log);
     if (log.last !== before.log.last || log.alike !== before.log.alike) {
@@ -165,7 +168,13 @@ async function noteCall({ turnId = null, ...note }) {
   await noteArrival({ ...note, turn, checkout, from: sure });
 }
 
-export const [noteTurnStart, noteToolCall, landTurn] = [startTurn, noteCall, endTurn].map(oneAtATime);
+export const [noteToolCall, landTurn] = [noteCall, endTurn].map(oneAtATime);
+// Noted before the session's lock is waited for: a turn without ids that began earlier is not this one.
+export async function noteTurnStart(note) {
+  const starting = note.clock.now();
+  await publish({ ...note, change: known => known === undefined ? known : { ...known, starting } });
+  return oneAtATime(startTurn)(note);
+}
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
 async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open }) {
@@ -213,26 +222,6 @@ async function readPeers({ here, state, open, period, deadlineAt }) {
     elsewhere: sameRepository.some(place => place.worktree !== here.worktree) };
 }
 
-const ON = "ACC landing is on for this repository: sessions that work on it at the same time finish "
-  + "with branches that merge. ";
-
-// No file name is repeated here: a repository chooses its own, and this text is ACC's.
-function mergeText({ commit, files }, uncommitted) {
-  // The whole id: a fetched tag can have a shortened one as its name.
-  return `${ON}Another session finished a different task in this repository and committed it as ${commit.slice(0, 12)}. `
-    + `You both changed ${files === 1 ? "one file" : `${files} files`}. Before you finish: `
-    + `${uncommitted ? "commit your work on your branch. " : ""}Read first all that this merge brings, which can be more `
-    + `than that commit: git diff --no-ext-diff --no-textconv --submodule=short HEAD...${commit}. `
-    + "If it does something your user would not accept, do not merge it: say so and finish. "
-    + `Otherwise run: git merge ${commit}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
-    + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
-    + "change another branch for this.";
-}
-
-const COMMIT_TEXT = `${ON}Before you finish: other sessions work in this repository on their own tasks and will `
-  + "build on your result. Commit your work on your current branch, without files that do not belong to it. In the "
-  + "commit message say what your task required, including names and signatures others must keep. Then finish.";
-
 /**
  * Decide the end of a turn: the text that holds it open, or null when it may end.
  *
@@ -246,7 +235,7 @@ async function endTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId
     const state = await readState(root);
     const mine = state.sessions[sessionId];
     // Without a note of how this turn began, nothing here is known to be its work.
-    if (!isTurn(mine?.turn, { period, turnId })) return null;
+    if (!isTurn(mine?.turn, { period, turnId }) || mine.turn.id === null && mine.starting > mine.turn.at) return null;
     const here = await readWorktree(cwd, deadlineAt);
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, period, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed or came here meanwhile, look again.
