@@ -4,7 +4,7 @@ import path from "node:path";
 import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
-import { changedSince, countMissing, filesMissingFrom, isSharedBranch, offersWork, readOwnCommits, readShared,
+import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readOwnCommits, readShared,
   readUncommitted, readWorktree } from "./landing-git.mjs";
 
 // Landing: whoever finishes second merges what the first one finished
@@ -47,8 +47,15 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
     });
 }
 
-// What was uncommitted in a worktree when this turn first saw it, whoever left it there.
-const seen = async here => ({ commonDir: here.commonDir, head: here.head, uncommitted: await readUncommitted(here) });
+// A worktree as this turn first saw it: what is uncommitted there was left by somebody
+// else, and the session's commits begin at `start`.
+const seen = async (here, at, unended) => ({ commonDir: here.commonDir, head: here.head,
+  start: unended[here.worktree] ?? { at, head: here.head }, uncommitted: await readUncommitted(here) });
+
+// Where the commits of turns that never ended begin, by worktree. A client that the
+// user interrupts runs no Stop hook, and what that turn committed is still its work.
+const unendedOf = entry => !entry?.turn ? entry?.unended ?? {} : entry.turn.ended ? {}
+  : { ...Object.fromEntries(Object.entries(entry.turn.worktrees).map(([place, item]) => [place, item.start])), ...entry.unended };
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
@@ -57,43 +64,45 @@ const seen = async here => ({ commonDir: here.commonDir, head: here.head, uncomm
 export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd }) {
   const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
+  let unended;
   // The last turn's note goes first: should Git not answer, this turn has none.
-  await publish({ ...note, change: known => ({ at, landed: known?.landed ?? [], starts: known?.starts ?? {}, turn: null }) });
+  await publish({ ...note, change: known => ({ at, since: known?.since ?? at, landed: known?.landed ?? [],
+    wrote: known?.wrote ?? [], unended: unended = unendedOf(known), turn: null }) });
   const here = await readWorktree(cwd, deadlineAt);
   const place = here?.worktree ?? null;
-  const worktrees = here === null ? {} : { [place]: await seen(here) };
-  await publish({ ...note, change: known => ({ ...known,
-    starts: here === null ? known.starts : { [place]: { at, head: here.head }, ...known.starts },
-    turn: { at, place, cwds: { [cwd]: place }, worktrees, requests: {} } }) });
+  const worktrees = here === null ? {} : { [place]: await seen(here, at, unended) };
+  await publish({ ...note, change: known => ({ ...known, turn: { at, place, worktrees, requests: {} } }) });
 }
 
 /**
  * Note a worktree a turn moved to, before the session's first tool call there: its
- * uncommitted files are somebody else's until then, also when the worktree is new.
+ * commits and uncommitted files are somebody else's until then, also when it is new.
  */
 export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) {
-  const turn = (await readState(root)).sessions[sessionId]?.turn;
-  if (!turn || turn.cwds[cwd] !== undefined && (turn.cwds[cwd] ?? turn.place) === turn.place) return;
-  let place = turn.cwds[cwd], found = {};
-  if (place === undefined) {
+  const { turn, unended } = (await readState(root)).sessions[sessionId] ?? {};
+  if (!turn) return;
+  let place = await nearestCheckout(cwd), found = null;
+  if (place === null || place === turn.place) return;
+  if (turn.worktrees[place] === undefined) {
     const here = await readWorktree(cwd, deadlineAt);
-    place = here?.worktree ?? null;
-    if (here !== null && turn.worktrees[place] === undefined) found = { [place]: await seen(here) };
+    if (here === null || here.worktree === turn.place) return;
+    place = here.worktree;
+    found = turn.worktrees[place] ?? await seen(here, clock.now(), unended);
   }
   await publish({ root, clock, sessionId, deadlineAt, change: known => known?.turn?.at !== turn.at ? known
-    : { ...known, turn: { ...known.turn, place: place ?? known.turn.place, cwds: { ...known.turn.cwds, [cwd]: place },
-      worktrees: { ...found, ...known.turn.worktrees } } } });
+    : { ...known, turn: { ...known.turn, place,
+      worktrees: { ...(found === null ? {} : { [place]: found }), ...known.turn.worktrees } } } });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, own, uncommitted, state, sessionId, start, open }) {
+async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open }) {
   const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing })))
     .filter(item => item.commonDir === here.commonDir && item.worktree !== here.worktree
       && item.branch !== here.branch
       // Work that was over before this session began is ordinary Git history.
-      && (open.has(item.id) || Date.parse(item.at) >= Date.parse(start.at)))
+      && (open.has(item.id) || Date.parse(item.at) >= Date.parse(state.sessions[sessionId].since)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const item of landed) {
     // The recorded names answer for most landings without asking Git.
@@ -101,7 +110,7 @@ async function mergeDue({ here, own, uncommitted, state, sessionId, start, open 
     // What one side already merged from the other is no longer between them.
     const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
     const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
-    const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)));
+    const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)), shared);
     if (files > 0) return { commit: item.commit, files };
   }
   return null;
@@ -133,12 +142,12 @@ const ON = "ACC landing is on for this repository: sessions that work on it at t
 
 // No file name is repeated here: a repository chooses its own, and this text is ACC's.
 function mergeText({ commit, files }, uncommitted) {
-  const id = commit.slice(0, 12);
-  return `${ON}Another session finished a different task in this repository and committed it as ${id}. `
+  // The whole id: a fetched tag can have a shortened one as its name.
+  return `${ON}Another session finished a different task in this repository and committed it as ${commit.slice(0, 12)}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`}. Before you finish: `
-    + `${uncommitted ? "commit your work on your branch. " : ""}Read that commit first: git show ${id}. `
+    + `${uncommitted ? "commit your work on your branch. " : ""}Read that commit first: git show ${commit}. `
     + "If it does something your user would not accept, do not merge it: say so and finish. "
-    + `Otherwise run: git merge ${id}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
+    + `Otherwise run: git merge ${commit}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
     + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
     + "change another branch for this.";
 }
@@ -159,50 +168,56 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, openSe
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
-    const here = await readWorktree(cwd, deadlineAt);
     // Without a note of how this turn began, nothing here is known to be its work.
-    // A detached HEAD has no branch to commit on or to offer.
-    if (!mine?.turn || here === null || here.branch === null) return null;
-    const { turn } = mine;
-    // In a worktree this turn never saw before, only the commits it wrote are its work.
-    const before = turn.worktrees[here.worktree];
-    const start = mine.starts[here.worktree] ?? { at: turn.at, head: null };
-    const shared = await readShared(here);
-    const own = await readOwnCommits(here, { since: start.at, from: start.head, shared });
-    const fresh = changedSince(before?.uncommitted, await readUncommitted(here));
-    const worked = fresh.length > 0 || own.commits.length > 0 && here.head !== before?.head;
-
-    let request = null, text = null;
-    if (canHold && worked && !isSharedBranch(here.branch, shared)) {
-      const peers = await readPeers({ here, state, open, deadlineAt });
-      // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
-      const due = peers.inside ? null : await mergeDue({ here, state, sessionId, start, open, own, uncommitted: fresh });
-      // What is still uncommitted after a commit ACC asked for was left out on purpose.
-      const asked = turn.askedAt !== undefined && turn.askedAt !== here.head;
-      if (due !== null) {
-        request = `merge ${due.commit}`;
-        text = mergeText(due, fresh.length > 0);
-      } else if (fresh.length > 0 && !asked && peers.elsewhere && !peers.inside) {
-        request = "commit";
-        text = COMMIT_TEXT;
-      }
-      const total = Object.values(turn.requests).reduce((sum, count) => sum + count, 0);
-      if (request !== null && ((turn.requests[request] ?? 0) >= SAME_REQUEST || total >= REQUESTS_PER_TURN)) {
-        request = null;
-      }
-    }
-
-    const lands = request === null && own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
-    if (request === null && !lands) return null;
-    const change = known => ({ ...known, starts: { ...known.starts, [here.worktree]: start }, ...(lands
-      ? { landed: [...mine.landed.filter(item => item.branch !== here.branch),
-        { commit: here.head, branch: here.branch, at: clock.now(), ...own,
-          worktree: here.worktree, commonDir: here.commonDir }].slice(-BRANCHES_KEPT) }
-      : { turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
-        requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } }) });
+    if (!mine?.turn) return null;
+    const here = await readWorktree(cwd, deadlineAt);
+    const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed meanwhile, look again.
-    if (await publish({ root, clock, deadlineAt, sessionId, change, landing: lands,
-      decidedAt: state.landings })) return lands ? null : text;
+    if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedAt: state.landings,
+      change: known => ({ ...known, ...change }) })) return text;
   }
   return null;
+}
+
+/** What the end of a turn asks for, if anything, and what to remember of it. */
+async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at }) {
+  const { turn } = mine;
+  const ended = { turn: { ...turn, ended: true } };
+  // A detached HEAD has no branch to commit on or to offer. In a worktree ACC did
+  // not see the session in, nothing tells its work from anybody else's.
+  const before = turn.worktrees[here?.worktree];
+  if (!before || here.branch === null) return { text: null, change: ended, lands: false };
+  const isThis = item => item.branch === here.branch && item.commonDir === here.commonDir;
+  const replaced = (list, item) => [...list.filter(other => !isThis(other)),
+    { ...item, branch: here.branch, commonDir: here.commonDir }].slice(-BRANCHES_KEPT);
+  const shared = await readShared(here);
+  const own = await readOwnCommits(here, { since: mine.since, start: before.start, shared,
+    known: mine.wrote.find(isThis)?.commits ?? [] });
+  const wrote = replaced(mine.wrote, { commits: own.commits });
+
+  let request = null, text = null;
+  const holds = canHold && !isSharedBranch(here.branch, shared);
+  const fresh = holds && before.uncommitted !== null ? changedSince(before.uncommitted, await readUncommitted(here)) : [];
+  if (holds && (fresh.length > 0 || own.commits.length > 0 && here.head !== before.head)) {
+    const peers = await readPeers({ here, state, open, deadlineAt });
+    // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
+    const due = peers.inside ? null : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
+    // What is still uncommitted after a commit ACC asked for was left out on purpose.
+    const asked = turn.askedAt !== undefined && turn.askedAt !== here.head;
+    if (due !== null) {
+      request = `merge ${due.commit}`;
+      text = mergeText(due, fresh.length > 0);
+    } else if (fresh.length > 0 && !asked && peers.elsewhere && !peers.inside) {
+      request = "commit";
+      text = COMMIT_TEXT;
+    }
+    const total = Object.values(turn.requests).reduce((sum, count) => sum + count, 0);
+    if (request !== null && (turn.requests[request] ?? 0) < SAME_REQUEST && total < REQUESTS_PER_TURN) {
+      return { text, lands: false, change: { wrote, turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
+        requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } } };
+    }
+  }
+  const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
+  return { text: null, lands, change: { wrote, ...ended,
+    ...(lands ? { landed: replaced(mine.landed, { commit: here.head, at, ...own, worktree: here.worktree }) } : {}) } };
 }

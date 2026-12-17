@@ -41,32 +41,45 @@ async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
   };
 }
 
-const line = value => value === null ? null : value.trim();
+// Only Git's own line end goes: a directory's name can end in a space.
+const line = value => value === null ? null : value.replace(/\n$/, "");
 const names = value => (value ?? "").split("\0").map(name => name.replace(/^\n/, "")).filter(name => name !== "");
+
+/** The directory at or above `cwd` with a `.git` entry, found without starting Git; null when there is none. */
+export async function nearestCheckout(cwd) {
+  for (let at = await realpath(cwd); ; at = path.dirname(at)) {
+    if (await lstat(path.join(at, ".git")).catch(() => null) !== null) return at;
+    if (at === path.dirname(at)) return null;
+  }
+}
 
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
   const git = await gitIn(cwd, deadlineAt);
   const top = line(await git("rev-parse", "--show-toplevel"));
+  if (!top) return null;
   const head = line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
   const common = line(await git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-  if (!top || !head || !common) return null;
+  if (!head || !common) return null;
   return { git, deadlineAt, head, worktree: await realpath(top), commonDir: await realpath(common),
     branch: line(await git("symbolic-ref", "--quiet", "HEAD")) || null };
 }
 
 /**
- * The branches everybody shares: the remote's default one, with its ref, when this
- * clone knows it, or else the usual names that exist here. Null when neither says.
+ * The branches everybody shares: the remote's default one, with its ref, or, where
+ * this clone names none, the usual names that exist here. Null when that is unknown.
  */
 export async function readShared({ git }) {
+  const ref = line(await git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"));
+  if (ref) {
+    // It can name a branch that is gone. What replaced it is not known here.
+    return await git("rev-parse", "--verify", "--quiet", ref) === null ? null
+      : { ref, names: [ref.replace(/^refs\/remotes\/origin\//, "")] };
+  }
   const usual = ["main", "master", "trunk"];
-  const refs = (line(await git("for-each-ref", "--format=%(refname)%00%(symref)", "refs/remotes/origin/HEAD",
-    ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))) ?? "")
-    .split("\n").map(entry => entry.split("\0"));
-  const ref = refs.find(([, target]) => target)?.[1];
-  if (ref) return { ref, names: [ref.replace(/^refs\/remotes\/origin\//, "")] };
-  const names = usual.filter(name => refs.some(([found]) => found.endsWith(`/${name}`)));
+  const refs = (line(await git("for-each-ref", "--format=%(refname)",
+    ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))) ?? "").split("\n");
+  const names = usual.filter(name => refs.some(found => found.endsWith(`/${name}`)));
   return names.length === 0 ? null : { ref: null, names };
 }
 
@@ -89,8 +102,8 @@ async function withoutOwnFilters(git) {
  * already there when a turn began is not that turn's work. Null when there are
  * too many to compare.
  */
-export async function readUncommitted({ git, worktree, deadlineAt }) {
-  const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(git));
+export async function readUncommitted({ worktree, deadlineAt }) {
+  const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(await gitIn(worktree, deadlineAt)));
   const files = names(await status("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
     "--ignore-submodules=dirty")).map(entry => entry.slice(3));
   if (files.length > FILES_COMPARED) return null;
@@ -101,25 +114,27 @@ export async function readUncommitted({ git, worktree, deadlineAt }) {
 }
 
 /** Files uncommitted now that were not in the same state before. */
-export const changedSince = (before, now) => before === null || before === undefined || now === null ? []
+export const changedSince = (before, now) => now === null ? []
   : Object.keys(now).filter(file => before[file] !== now[file]);
 
 /**
- * The commits on this branch that were written in this worktree since `since`,
- * and the files they changed. A merge counts with the files it resolved, never
+ * The session's commits on this branch, and the files they changed: `known` ones that
+ * are still on it, and those written in this worktree after `start`. A merge counts with the files it resolved, never
  * with everything it brought in.
  */
-export async function readOwnCommits({ git, head }, { since, from, shared }) {
+export async function readOwnCommits({ git, head }, { since, start, known, shared }) {
+  const seconds = at => Math.floor(Date.parse(at) / 1_000);
   const log = line(await git("log", "-g", `--max-count=${REFLOG_ENTRIES}`, "--date=unix",
     "--format=%H%x1f%gd%x1f%gs", "HEAD"));
-  const oldest = Math.floor(Date.parse(since) / 1_000);
   const written = new Set((log ?? "").split("\n").map(entry => entry.split("\x1f"))
-    .filter(([, at, what]) => Number(/\{(\d+)\}/.exec(at ?? "")?.[1]) >= oldest && WROTE.test(what ?? ""))
+    .filter(([, at, what]) => Number(/\{(\d+)\}/.exec(at ?? "")?.[1]) >= seconds(start.at) && WROTE.test(what ?? ""))
     .map(([commit]) => commit));
-  if (written.size === 0) return { commits: [], files: [] };
-  const known = [from, shared?.ref].filter(Boolean);
-  const reachable = line(await git("rev-list", `--since=${oldest}`, head, ...(known.length === 0 ? [] : ["--not", ...known])));
-  const commits = (reachable ?? "").split("\n").filter(commit => written.has(commit)).slice(0, COMMITS_KEPT);
+  if (written.size + known.length === 0) return { commits: [], files: [] };
+  const list = async (from, ...left) => (line(await git("rev-list", `--since=${seconds(from)}`, head,
+    "--not", ...left, ...(shared?.ref ? [shared.ref] : []))) ?? "").split("\n");
+  const fresh = written.size === 0 ? [] : (await list(start.at, start.head)).filter(commit => written.has(commit));
+  const kept = known.length === 0 ? [] : (await list(since)).filter(commit => known.includes(commit));
+  const commits = [...new Set([...fresh, ...kept])].slice(0, COMMITS_KEPT);
   return { commits, files: await filesOf(git, commits) };
 }
 
@@ -149,15 +164,19 @@ const changes = patch => (patch ?? "").split(/^(?=diff --git )/m).filter(text =>
     : text.trimEnd());
 
 /**
- * How many of `files` a landed commit changed in a way this branch's history does
- * not hold. A squash or a cherry-pick brings the same change under another commit.
+ * How many of `files` a landed commit changed in a way the default branch did not
+ * take, as far as this branch holds it. A squash brings the same change under another
+ * commit, and then the branch it came from is over. Anything else still has to merge:
+ * a cherry-pick leaves the peer's branch open, and the two can still conflict.
  */
-export async function countMissing({ git, head }, commit, files) {
+export async function countMissing({ git, head }, commit, files, shared) {
   if (files.length === 0 || files.length > FILES_LOOKED_UP) return files.length;
   const fork = line(await git("merge-base", commit, head));
-  if (!fork) return files.length;
-  const patch = ["-p", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv"];
+  const base = shared?.ref ? line(await git("merge-base", shared.ref, head)) : null;
+  if (!fork || !base) return files.length;
+  const patch = ["-p", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
+    "--submodule=short"];
   const theirs = changes(await git("diff", ...patch, fork, commit, "--", ...files));
-  const held = new Set(changes(await git("log", "--format=", "--no-merges", ...patch, `${fork}..${head}`, "--", ...files)));
-  return theirs.filter(change => !held.has(change)).length;
+  const taken = new Set(changes(await git("log", "--format=", "--no-merges", ...patch, `${fork}..${base}`, "--", ...files)));
+  return theirs.filter(change => !taken.has(change)).length;
 }

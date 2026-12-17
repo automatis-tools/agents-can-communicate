@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -53,11 +53,35 @@ test("what a worktree held before the session's first tool call there is somebod
   assert.equal(await stop("y"), "", "a worktree ACC never saw the session in");
   await tool("x");
   assert.equal(await stop("x"), "");
+  await tool("y");
   await git(at("y"), "commit", "-q", "-a", "-m", "y");
   await stop("y");
   assert.equal(await stop("x"), "");
   await writeFile(path.join(at("x"), "shared.txt"), "now the session changed it too\n");
   assert.match(await stop("x"), /git merge/);
+});
+
+test("a commit made in a worktree before the session came there is not its own", async t => {
+  const { git, at, add, tool, write, stop, state } = await room(t);
+  for (const name of ["x", "y"]) {
+    await add(name);
+    await write(name);
+    await git(at(name), "commit", "-q", "-a", "-m", "the user's");
+  }
+  await tool("x");
+  for (const name of ["x", "y"]) assert.equal(await stop(name), "");
+  assert.deepEqual(landings(await state()), []);
+});
+
+test("a directory that becomes a worktree during the turn is seen then", async t => {
+  const { at, add, turn, tool, write, stop } = await room(t);
+  await mkdir(at("x"));
+  await turn("x", { cwd: at("x") });
+  await tool("x");
+  await add("x");
+  await tool("x");
+  await write("x");
+  assert.match(await stop("x"), /Commit your work/);
 });
 
 test("a session that went back is where it was last seen", async t => {
@@ -100,6 +124,54 @@ test("commits of an earlier turn still count after the session moved", async t =
   await hook("beforeTurn", "y", { cwd: at("y") });
   await writeFile(path.join(at("y"), "third.txt"), "y\n");
   assert.match(await stop("y"), /git merge/);
+});
+
+test("a worktree whose name ends in a space is not taken for its neighbour", { skip: process.platform === "win32" }, async t => {
+  const { base, repo, git, turn, stop, hook, side } = await repository(t);
+  const [spaced, plain] = [path.join(base, "w "), path.join(base, "w")];
+  await git(repo, "worktree", "add", "-q", "-b", "spaced", spaced, "main");
+  await git(repo, "worktree", "add", "-q", "-b", "plain", plain, "main");
+  await turn("s", { cwd: spaced });
+  await writeFile(path.join(plain, "shared.txt"), "somebody else's\n");
+  assert.equal(await stop("s", { cwd: spaced }), "");
+  await writeFile(path.join(spaced, "shared.txt"), "ONE\n");
+  assert.match(await stop("s", { cwd: spaced }), /Commit your work/);
+  await hook("sessionEnd", "s", { cwd: side.a });
+});
+
+test("a submodule's own programs are not run either", async t => {
+  const { base, repo, side, git, turn, stop } = await repository(t);
+  const ran = path.join(base, "ran");
+  const sub = path.join(side.b, "sub");
+  await mkdir(sub);
+  await git(sub, "init", "-q", "-b", "main");
+  const ids = [];
+  for (const text of ["1", "2", "3"]) {
+    await writeFile(path.join(sub, "file.txt"), `${text}\n`);
+    await git(sub, "add", "-A");
+    await git(sub, "commit", "-q", "-m", text);
+    ids.push(await git(sub, "rev-parse", "HEAD"));
+  }
+  const point = async (name, id) => {
+    await git(side[name], "update-index", "--add", "--cacheinfo", `160000,${id},sub`);
+    await git(side[name], "commit", "-q", "-m", "submodule");
+  };
+  await point("b", ids[0]);
+  await git(side.a, "merge", "-q", "--ff-only", "side-b");
+  for (const name of ["a", "b"]) await turn(name);
+  await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+  await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  await git(repo, "config", "diff.submodule", "diff");
+  const spy = path.join(base, "spy").replaceAll("\\", "/");
+  await writeFile(spy, `#!/bin/sh\n: > "${ran.replaceAll("\\", "/")}"\n`, { mode: 0o755 });
+  await git(sub, "config", "diff.external", spy);
+  await point("a", ids[1]);
+  await stop("a");
+  await point("b", ids[2]);
+  assert.match(await stop("b"), /git merge/);
+  await assert.rejects(readFile(ran), { code: "ENOENT" });
+  await git(side.b, "diff", "--no-ext-diff", "HEAD~1", "HEAD");
+  await readFile(ran);
 });
 
 test("reading a repository runs none of its programs and writes nothing to it", async t => {

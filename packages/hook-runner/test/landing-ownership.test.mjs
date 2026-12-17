@@ -33,8 +33,9 @@ test("a repository that does not say which branch is shared holds nobody", async
   await stop("a");
   await write("b", "shared.txt", "uno\n");
   assert.equal(await stop("b"), "");
-  // A remote's default branch that is gone says nothing either.
+  // A remote's default branch that is gone says nothing either, whatever else is here.
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone");
+  await git(repo, "branch", "main");
   assert.equal(await stop("b"), "");
   await git(repo, "update-ref", "refs/remotes/origin/develop", "develop");
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
@@ -65,6 +66,29 @@ test("files that were uncommitted before the turn are not the session's work", a
   assert.equal(await stop("a"), "");
   await write("a", "shared.txt", "now the session changed it too\n");
   assert.match(await stop("a"), /git merge/);
+});
+
+test("a commit the user made between two turns is not the session's work", async t => {
+  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  await write("a", "other.txt", "changed\n");
+  const first = await commit("a");
+  await stop("a");
+  await write("a", "shared.txt", "the user's\n");
+  await commit("a");
+  await write("b", "shared.txt", "uno\n");
+  await commit("b");
+  assert.equal(await stop("b"), "");
+  await turn("a");
+  await write("a", "third.txt", "new\n");
+  const last = await commit("a");
+  assert.equal(await stop("a"), "");
+  const [own] = landings(await state()).filter(item => item.branch.endsWith("side-a"));
+  assert.deepEqual(own.commits, [last, first]);
+  // Its own first commit still counts in a later turn.
+  await write("b", "other.txt", "also\n");
+  await commit("b");
+  assert.match(await stop("b"), /git merge/);
+  assert.equal(await git(side.a, "status", "--porcelain"), "");
 });
 
 test("two sessions in one worktree are not asked to commit each other's work", async t => {
@@ -161,6 +185,21 @@ test("work that came by squash is not asked for again, also after the default br
   await write("b", "shared.txt", text({ 2: "ONE and more", 17: "upstream" }));
   await commit("b");
   assert.equal(await stop("b"), "");
+});
+
+test("a cherry-pick of the peer's work does not end the need to merge", async t => {
+  const { repo, side, git, turn, write, commit, stop } = await repository(t);
+  await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+  await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const landed = await commit("a");
+  await stop("a");
+  await turn("b");
+  await git(side.b, "cherry-pick", landed);
+  await git(side.b, "revert", "--no-edit", "HEAD");
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  await commit("b");
+  assert.match(await stop("b"), /git merge/);
 });
 
 test("a second branch in one session does not hide the first", async t => {

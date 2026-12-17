@@ -254,8 +254,8 @@ only reads Git: it never commits, merges or pushes. Branches that changed differ
 apart. A session is asked only about its own work: commits it wrote, and files that changed during
 the turn. Nobody is asked anything on the default branch, with a detached HEAD, in plan mode, or in
 a worktree that another open session shares. ACC takes the default branch from `origin/HEAD`, or else
-from the names `main`, `master` and `trunk`. Where neither exists nobody is held; run
-`git remote set-head origin --auto` to tell Git.
+from the names `main`, `master` and `trunk`. Where neither exists, or `origin/HEAD` names a branch that
+is gone, nobody is held; run `git remote set-head origin --auto` to tell Git.
 
 A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing on
 where you accept the commits of every session you open in that workspace.

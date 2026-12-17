@@ -16,7 +16,8 @@ test("the second session to finish is held until it merged the first one's commi
   assert.equal(await stop("a"), "", "a committed first finisher ends its turn");
 
   const held = await stop("b");
-  assert.match(held, new RegExp(`git merge ${landed.slice(0, 12)}`));
+  // A shortened id could also be the name of a fetched tag.
+  for (const command of ["show", "merge"]) assert.match(held, new RegExp(`git ${command} ${landed}\\.`));
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file\./);
 
