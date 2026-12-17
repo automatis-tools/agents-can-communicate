@@ -36,11 +36,11 @@ test("entries of one second for one commit are not mistaken for each other", asy
   const log = async format => (await git(side.a, "log", "-g", "--date=raw", `--format=${format}`, "HEAD")).split("\n");
   const start = await git(side.a, "rev-parse", "HEAD");
   const back = () => git(side.a, "reset", "-q", "--hard", start);
+  await git(side.a, "commit", "-q", "--allow-empty", "-m", "dropped");
+  await back();
   await write("a", "shared.txt", "the user's\n");
   await git(side.a, "commit", "-q", "-a", "-m", "the user's");
   await git(side.a, "branch", "users");
-  await back();
-  await git(side.a, "commit", "-q", "--allow-empty", "-m", "more");
   await back();
   const [last, , same] = await log("%H %gd %gs");
   assert.equal(last, same, "the fixture needs two entries that are the same");
