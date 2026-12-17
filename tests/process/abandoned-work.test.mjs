@@ -9,11 +9,11 @@ import { promisify } from "node:util";
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /** A direct question remains visible when its recipient leaves. */
 async function workspace(t) {
@@ -29,11 +29,8 @@ const named = (env, participant) => ({ ...env, ACC_PARTICIPANT: participant });
 
 async function hookEvent({ env, project }, adapter, clientSessionId, participant,
   kind, payload) {
-  const child = run(process.execPath, [hook, adapter, kind],
-    { env: named(env, participant) });
-  child.child.stdin.end(JSON.stringify({ session_id: clientSessionId, cwd: project,
-    ...payload }));
-  const { stdout, stderr } = await child;
+  const { stdout, stderr } = await sourceHook([adapter, kind],
+    { session_id: clientSessionId, cwd: project, ...payload }, { env: named(env, participant) });
   assert.equal(stderr, "", `${adapter} ${kind} did not complete cleanly`);
   return stdout;
 }

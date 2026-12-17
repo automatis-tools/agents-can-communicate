@@ -12,11 +12,11 @@ import { withWriterMutex } from "../../packages/storage-filesystem/src/writer-mu
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A lock left behind by a process that was killed.
@@ -95,13 +95,9 @@ async function workspace(t) {
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
-  const attach = async participant => {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: participant, cwd: project, source: "startup" }));
-    await child;
-  };
+  const attach = participant => sourceHook(["codex"], { hook_event_name: "SessionStart",
+    session_id: participant, cwd: project, source: "startup" },
+  { env: { ...env, ACC_PARTICIPANT: participant } });
   const cli = async (...argv) => run(process.execPath, [acc, ...argv, "--cwd", project],
     { env: { ...env, ...await fixtureOwnerEnv(env.ACC_DATA_HOME, "first") } });
   return { base, env, project, attach, cli };

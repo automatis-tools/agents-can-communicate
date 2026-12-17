@@ -10,11 +10,11 @@ import { promisify } from "node:util";
 import { needsRefresh } from "@agents-can-communicate/hook-runner";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * A session that is working, and looks dead to everyone.
@@ -34,12 +34,9 @@ async function workspace(t) {
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
-  const fire = async (participant, payload) => {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ session_id: participant, cwd: project, ...payload }));
-    return (await child).stdout;
-  };
+  const fire = async (participant, payload) => (await sourceHook(["codex"],
+    { session_id: participant, cwd: project, ...payload },
+    { env: { ...env, ACC_PARTICIPANT: participant } })).stdout;
   const attach = participant => fire(participant,
     { hook_event_name: "SessionStart", source: "startup" });
   const turn = participant => fire(participant,
@@ -72,6 +69,9 @@ async function workspace(t) {
       }
     }
   };
+  // Heard from an hour ahead: however long the hooks that follow take to start, the
+  // last sign of life is not old enough to need another.
+  const justHeard = () => goQuiet(-60);
   /** The stored session record, byte for byte. */
   const sessionRecord = async () => {
     const root = path.join(base, "data", "acc", "workspaces");
@@ -79,7 +79,8 @@ async function workspace(t) {
     const dir = path.join(root, workspaceId, "ephemeral", "session");
     return readFile(path.join(dir, (await readdir(dir))[0]), "utf8");
   };
-  return { project, env, attach, turn, write, shell, cli, presence, goQuiet, sessionRecord };
+  return { project, env, attach, turn, write, shell, cli, presence, goQuiet, justHeard,
+    sessionRecord };
 }
 
 test("a turn is a sign of life", async t => {
@@ -126,6 +127,7 @@ test("a shell command is still a read when the session was heard from lately", a
   const place = await workspace(t);
   await place.attach("worker");
   await place.turn("worker");
+  await place.justHeard();
   const before = await place.sessionRecord();
 
   await place.shell("worker");
@@ -139,6 +141,7 @@ test("guarding a write is still a read when the session was heard from lately", 
   const place = await workspace(t);
   await place.attach("worker");
   await place.turn("worker");
+  await place.justHeard();
   const before = await readdir(path.join(place.project, "..", "data", "acc", "workspaces"))
     .then(([id]) => path.join(place.project, "..", "data", "acc", "workspaces", id))
     .then(async root => (await readFile(path.join(root, "ephemeral", "session",

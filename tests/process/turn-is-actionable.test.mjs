@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, writeFile }
   from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { sourceHook } from "../helpers/source-hook.mjs";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { runtimePaths } from "@agents-can-communicate/cli";
@@ -23,9 +22,7 @@ const adapterPackageCount = async () => (await readdir(path.join(repo, "packages
   { withFileTypes: true })).filter(entry => entry.isDirectory()
   && entry.name.startsWith("adapter-") && entry.name !== "adapter-sdk").length;
 
-const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 const WORKSPACE = "workspace_turn_budget";
 
 /**
@@ -63,11 +60,8 @@ async function workspace(t, { budgetBytes }) {
       contextBudgetBytes: budgetBytes ?? 6_000 }, requiredAdapters: [],
   }, null, 2)}\n`);
   for (const [participant, harness] of [["sender", "codex"], ["reader", "claude_code"]]) {
-    const child = run(process.execPath, [hook, harness],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: participant, cwd: root, source: "startup" }));
-    await child;
+    await sourceHook([harness], { hook_event_name: "SessionStart", session_id: participant,
+      cwd: root, source: "startup" }, { env: { ...env, ACC_PARTICIPANT: participant } });
   }
   const paths = runtimePaths({ dataHome: env.ACC_DATA_HOME, workspaceId: WORKSPACE,
     workspaceRoots: [root] });
@@ -88,11 +82,8 @@ async function workspace(t, { budgetBytes }) {
     obligation: replyRequired ? "reply" : "none", subject, body,
   });
   const turn = async () => {
-    const child = run(process.execPath, [hook, "claude_code"],
-      { env: { ...env, ACC_PARTICIPANT: "reader" } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "UserPromptSubmit",
-      session_id: "reader", cwd: root, prompt: "go" }));
-    const { stdout } = await child;
+    const { stdout } = await sourceHook(["claude_code"], { hook_event_name: "UserPromptSubmit",
+      session_id: "reader", cwd: root, prompt: "go" }, { env: { ...env, ACC_PARTICIPANT: "reader" } });
     if (stdout.trim() === "") return "";
     return JSON.parse(stdout).hookSpecificOutput.additionalContext;
   };

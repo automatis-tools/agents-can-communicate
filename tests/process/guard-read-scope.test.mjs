@@ -13,11 +13,11 @@ import { createFakeClock, createFakeIds, createMemoryStore } from "../helpers/me
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { codexDecision, sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
 const acc = path.join(repo, "bin", "acc.mjs");
-const hook = path.join(repo, "bin", "acc-hook.mjs");
 
 /**
  * What guarding one write is allowed to cost.
@@ -102,22 +102,13 @@ async function workspace(t) {
   const project = path.join(base, "project");
   await mkdir(project, { recursive: true });
   const env = await processFixtureEnv(base);
-  const attach = async participant => {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
-      session_id: participant, cwd: project, source: "startup" }));
-    await child;
-  };
-  const write = participant => {
-    const child = run(process.execPath, [hook, "codex"],
-      { env: { ...env, ACC_PARTICIPANT: participant } });
-    child.child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse",
-      session_id: participant, cwd: project, tool_name: "apply_patch",
-      tool_input: { command: "*** Begin Patch\n*** Update File: src/a.mjs\n@@\n-a\n+b\n"
-        + "*** End Patch" } }));
-    return child.then(() => "allow", () => "deny");
-  };
+  const attach = participant => sourceHook(["codex"], { hook_event_name: "SessionStart",
+    session_id: participant, cwd: project, source: "startup" },
+  { env: { ...env, ACC_PARTICIPANT: participant } });
+  const write = async participant => (await codexDecision({ hook_event_name: "PreToolUse",
+    session_id: participant, cwd: project, tool_name: "apply_patch",
+    tool_input: { command: "*** Begin Patch\n*** Update File: src/a.mjs\n@@\n-a\n+b\n"
+      + "*** End Patch" } }, { env: { ...env, ACC_PARTICIPANT: participant } })).decision;
   const cli = async (args, who) => run(process.execPath, [acc, ...args, "--cwd", project],
     { env: { ...env, ...await fixtureOwnerEnv(env.ACC_DATA_HOME, who) } });
   return { project, env, attach, write, cli };
