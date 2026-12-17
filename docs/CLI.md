@@ -263,8 +263,8 @@ where you accept the commits of every session you open in that workspace.
 One request is made at most twice and a turn gets at most four; then the turn ends, as it does on an
 error or a slow Git. A held turn is another model call, so it uses the session's tokens.
 
-Claude Code turns can be held. Codex uses the same hook answer, but ACC has not yet observed a real
-Codex session follow it. Commits from every client land. If a client that cannot be held finishes
+Claude Code and Codex turns can be held. An agent can decline a merge that contradicts its own task; it
+says so, and the branches stay as they are. Commits from every client land. If a client that cannot be held finishes
 second, the branches stay unmerged until a session that can be held finishes work on the same files.
 
 ### Messages and requests

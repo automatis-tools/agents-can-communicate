@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `0c4ddc76fe8654fdc33d7b982ba63e9c602dd974`, built from a clean worktree. This
+- Source commit `e01324587b61d48ebe179f7199ca1aa17a481655`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 732,151 bytes, 426 entries.
-- SHA-256 `7c066d230b9ebd855cf4808973813a9ae8fc8a39478bccc78c6b6c30d4dfec30`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 732,434 bytes, 426 entries.
+- SHA-256 `8d5ae0f8b8b21d2b38999c3993550bd888afba7e9c3bd80f8a02a9412a79480d`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -16,7 +16,7 @@ about ACC or the other session in either task. In both pairs the first session t
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-The same two pairs ran on two archives before this one, between rounds of review, with the same requests
+The same two pairs ran on three archives before this one, between rounds of review, with the same requests
 and the same result. One more run is not counted: the check after the sessions could not read the new
 form of the state file, so its branches were not judged.
 
@@ -34,10 +34,25 @@ session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec
 An earlier build showed a session that ran `acc finish` before its turn ended, and so was neither
 held nor recorded as landed. Landing now follows the client instead of the ACC session.
 
+## Codex
+
+The same archive ran with real Codex CLI 0.178.0 in `codex exec`, in an isolated home and throwaway
+repositories, without Codex's approvals, sandbox and review of hook trust. Four pairs of sessions started
+at the same time in two worktrees, each pair with two small tasks on the same two files. In two pairs the
+other session was Claude Code, in two it was Codex.
+
+- All six Codex sessions were held at their Stop hook at least once and continued the turn. The three asked
+  to commit did.
+- In two pairs both tasks could hold together. The Codex session that finished second read what the merge
+  brings, merged it and resolved the conflict. Both branches merged afterwards with plain `git merge`, and
+  the tests of both tasks passed on the result.
+- In two pairs the tasks contradicted each other by mistake: one changed the greeting that the other had to
+  keep. Codex read the peer's commit, did not merge it and said why. It was asked once more, as designed,
+  and ended the same way. Those branches still conflict.
+
 ## Not observed
 
-- Codex. Its adapter answers a Stop hook with the same `block` decision; no real Codex session has
-  been seen to follow it.
+- An interactive Codex session, and one whose hooks were trusted by a person.
 - Windows and Linux with a real client.
 - An interactive Claude Code session, and one with several user turns. Tests with real Git worktrees
   cover several turns.
