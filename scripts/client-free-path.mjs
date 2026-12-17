@@ -25,17 +25,6 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-// `#!/usr/bin/node`, or Node among the words env gets: `#!/usr/bin/env -S A=1 node`.
-// Which word env would start depends on the options of each system's env, so this
-// does not ask. A script that only mentions Node gets a link, as a program does.
-function runsNode(shebang) {
-  const [program, ...words] = shebang.slice(2).trim().split(/\s+/);
-  const launcher = path.basename(program);
-  const names = launcher === "env" ? words.filter(word => !word.includes("="))
-    .map(word => path.basename(word.replace(/^-S/, ""))) : [launcher];
-  return names.some(name => name === "node" || name === "nodejs");
-}
-
 function needsItsPath(file) {
   let descriptor;
   try {
@@ -43,21 +32,25 @@ function needsItsPath(file) {
     if (!statSync(file).isFile()) return false;
     accessSync(file, constants.X_OK);
     descriptor = openSync(file, "r");
-    const head = Buffer.alloc(256);
-    const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
-    return first.startsWith("#!") && !runsNode(first);
+    const head = Buffer.alloc(2);
+    return head.toString("latin1", 0, readSync(descriptor, head)) === "#!";
   } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
 }
 
 const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
 
 // A script finds its own files from the path it was started by, so it is started
-// by its real one. A program gets a link: it can act on the name it was called. So
-// does a script for Node, which follows the link itself, and which ACC starts as
-// `node <npm on PATH>`.
+// by its real one. A program gets a link: it can act on the name it was called.
+//
+// ACC starts npm as `node <npm on PATH>`, so the script's stand-in is valid for Node
+// as well as for sh. To Node its second line is a string and a comment, and the third
+// starts the real file as the main module. sh never gets to the third.
 function stand(file, replacement) {
   if (needsItsPath(file)) {
-    writeFileSync(replacement, `#!/bin/sh\nexec ${shellWord(file)} "$@"\n`, { mode: 0o755 });
+    writeFileSync(replacement, `#!/bin/sh
+":" //; exec ${shellWord(file)} "$@"
+process.argv[1] = ${JSON.stringify(file)}; require("node:module").runMain();
+`, { mode: 0o755 });
   } else symlinkSync(file, replacement);
 }
 
