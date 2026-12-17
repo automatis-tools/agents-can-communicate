@@ -108,6 +108,9 @@ test("reading a repository runs none of its programs and writes nothing to it", 
   await mkdir(ran);
   const spy = name => `node -e "require('fs').writeFileSync(process.argv[1], '')" "${path.join(ran, name).replaceAll("\\", "/")}"`;
   await writeFile(path.join(repo, ".git", "info", "attributes"), "*.txt filter=own diff=own merge=own\n");
+  // This setting takes a file, not a command line.
+  const gpg = path.join(base, "gpg").replaceAll("\\", "/");
+  await writeFile(gpg, `#!/bin/sh\n${spy("gpg")}\n`, { mode: 0o755 });
   const objects = async () => (await readdir(path.join(repo, ".git", "objects"), { recursive: true })).sort();
   await write("a", "shared.txt", "ONE\ntwo\nthree\n");
   await commit("a");
@@ -121,7 +124,7 @@ test("reading a repository runs none of its programs and writes nothing to it", 
   for (const [key, value] of [["core.fsmonitor", spy("fsmonitor")], ["filter.own.clean", spy("clean")],
     ["filter.own.process", spy("process")], ["filter.own.required", "true"], ["diff.own.textconv", spy("textconv")],
     ["diff.own.command", spy("diff")], ["diff.external", spy("external")], ["merge.own.driver", spy("merge")],
-    ["log.showSignature", "true"], ["gpg.program", spy("gpg")]]) await git(repo, "config", key, value);
+    ["log.showSignature", "true"], ["gpg.program", gpg]]) await git(repo, "config", key, value);
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   const before = await objects();
   await turn("a");
