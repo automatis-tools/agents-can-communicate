@@ -29,6 +29,11 @@ function newDirectory(links) {
   return mkdtempSync(path.join(links, "path-"));
 }
 
+// Where `links` is may not tell `Lib` from `lib`, as their own directory does.
+function link(target, name) {
+  try { symlinkSync(target, name); } catch (error) { if (error.code !== "EEXIST") throw error; }
+}
+
 /**
  * A directory with links to what `entry` holds, without the clients. A command can
  * look for its own files from the path it was started by, as `../../lib`, so the
@@ -41,17 +46,21 @@ function standIn(entry, links, commands) {
   const directory = path.join(top, real);
   mkdirSync(directory, { recursive: true });
   for (const name of readdirSync(entry)) {
-    if (!commands.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
+    if (!commands.includes(name.toLowerCase())) link(entryFile(entry, name), path.join(directory, name));
   }
   for (let below = real; below !== path.dirname(below); below = path.dirname(below)) {
     const above = path.dirname(below);
     let names = [];
     try { names = readdirSync(above); } catch { /* Only what may be listed can be linked. */ }
     for (const name of names) {
-      if (name !== path.basename(below)) symlinkSync(path.join(above, name), path.join(top, above, name));
+      if (name !== path.basename(below)) link(path.join(above, name), path.join(top, above, name));
     }
   }
-  return directory;
+  // A link led to a directory that PATH itself cannot name, so a link leads here too.
+  if (!directory.includes(path.delimiter)) return directory;
+  const named = path.join(newDirectory(links), "entry");
+  symlinkSync(directory, named);
+  return named;
 }
 
 /**
