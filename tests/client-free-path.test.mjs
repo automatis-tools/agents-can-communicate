@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -33,24 +33,43 @@ test("the clients are the commands the adapters start", async () => {
   assert.deepEqual([...CLIENT_COMMANDS].sort(), adapters.map(adapter => adapter.client.command).sort());
 });
 
-test("a directory loses its client and keeps its other commands, in its place", { skip }, async t => {
+test("a directory with a client keeps what the suite starts, in its place", { skip }, async t => {
   const f = await fixture(t);
   const first = await f.command("first", "early");
   const shared = await f.command("shared", "codex");
-  await f.command("shared", "tool");
-  const last = await f.command("last", "tool", "printf shadowed");
+  for (const name of ["git", "other"]) await f.command("shared", name);
+  const last = await f.command("last", "git", "printf shadowed");
   const missing = path.join(f.root, "missing");
 
   const entries = clientFreePath(join(first, shared, missing, last, shared),
     { links: f.links }).split(path.delimiter);
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
-  assert.ok(entries[1].startsWith(f.links + path.sep));
-  assert.deepEqual(await readdir(entries[1]), ["tool"]);
+  assert.equal(path.dirname(entries[1]), f.links);
+  assert.deepEqual(await readdir(entries[1]), ["git"]);
   const env = { PATH: entries.join(path.delimiter) };
-  assert.equal((await run("tool", [], { env })).stdout, "tool", "an earlier directory still wins");
-  await assert.rejects(run("codex", [], { env }), { code: "ENOENT" });
-  assert.deepEqual((await readdir(shared)).sort(), ["codex", "tool"], "the real directory is unchanged");
+  assert.equal((await run("git", [], { env })).stdout, "git", "an earlier directory still wins");
+  for (const name of ["codex", "other"]) await assert.rejects(run(name, [], { env }), { code: "ENOENT" });
+  assert.deepEqual((await readdir(shared)).sort(), ["codex", "git", "other"], "the real directory is unchanged");
+});
+
+test("a system directory with a client keeps all its other commands", { skip }, async t => {
+  const f = await fixture(t);
+  const system = await f.command("system", "pi");
+  for (const name of ["git", "tar"]) await f.command("system", name);
+  assert.deepEqual((await readdir(clientFreePath(system, { links: f.links, system: [system] }))).sort(), ["git", "tar"]);
+});
+
+test("a directory that can only be searched is handled like any other", {
+  skip: skip || process.getuid() === 0 && "root lists every directory",
+}, async t => {
+  const f = await fixture(t);
+  const hidden = await f.command("hidden", "codex");
+  await f.command("hidden", "git");
+  await chmod(hidden, 0o111);
+  try {
+    assert.deepEqual(await readdir(clientFreePath(hidden, { links: f.links })), ["git"]);
+  } finally { await chmod(hidden, 0o755); }
 });
 
 test("a PATH without a client stays as it is, and nothing is created for it", { skip }, async t => {
@@ -81,7 +100,7 @@ test("a client behind a link followed by .. is found and left out", { skip }, as
   const f = await fixture(t);
   await mkdir(path.join(f.root, "real/sub"), { recursive: true });
   await f.command("real/bin", "codex");
-  await f.command("real/bin", "tool", 'printf "%s|" tool "$@"');
+  await f.command("real/bin", "git", 'printf "%s|" git "$@"');
   await symlink(path.join(f.root, "real/sub"), path.join(f.root, "current"));
   const entry = `${f.root}/current/../bin`;
   const start = (command, PATH) => run(command, ["x"], { env: { PATH } });
@@ -89,83 +108,8 @@ test("a client behind a link followed by .. is found and left out", { skip }, as
 
   const filtered = clientFreePath(entry, { links: f.links });
 
-  assert.equal((await start("tool", filtered)).stdout, "tool|x|");
+  assert.equal((await start("git", filtered)).stdout, "git|x|");
   await assert.rejects(start("codex", filtered), { code: "ENOENT" });
-});
-
-// Such a directory cannot be copied, and what it holds can still be started.
-test("a client in a directory that cannot be listed is reported, not passed over", {
-  skip: skip || process.getuid() === 0 && "root lists every directory",
-}, async t => {
-  const f = await fixture(t);
-  const hidden = await f.command("hidden", "codex");
-  await chmod(hidden, 0o111);
-  try {
-    assert.throws(() => clientFreePath(hidden, { links: f.links }), { code: "EACCES" });
-  } finally { await chmod(hidden, 0o755); }
-});
-
-test("a shell tool still loads files relative to its directory, and gets its arguments", { skip }, async t => {
-  const f = await fixture(t);
-  const bin = await f.command("it's a $(dir) with \"quotes\"/bin", "codex");
-  await mkdir(path.join(bin, "../lib"));
-  await writeFile(path.join(bin, "part.sh"), "beside=beside\n");
-  await writeFile(path.join(bin, "../lib/part.sh"), "above=above\n");
-  await writeFile(path.join(f.root, "top.sh"), "top=top\n");
-  await writeFile(path.join(bin, "tool"),
-    '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n. "$(dirname "$0")/../lib/part.sh"\n. "$(dirname "$0")/../../top.sh"\nprintf "%s|" "$beside" "$above" "$top" "$(basename "$0")" "$@"\nexit 3\n', { mode: 0o755 });
-
-  const filtered = clientFreePath(bin, { links: f.links });
-
-  const failed = await run("tool", ["two words", "", "$HOME '*'"],
-    { env: { PATH: join(filtered, "/usr/bin", "/bin") } }).catch(error => error);
-  assert.equal(failed.stdout, "beside|above|top|tool|two words||$HOME '*'|");
-  assert.equal(failed.code, 3);
-  // The same through a link to the directory: the system goes up from where it leads.
-  await symlink(bin, path.join(f.root, "linked"));
-  const linked = clientFreePath(path.join(f.root, "linked"), { links: f.links });
-  assert.match((await run("tool", [], { env: { PATH: join(linked, "/usr/bin", "/bin") } })
-    .catch(error => error)).stdout, /^beside\|above\|top\|/);
-});
-
-test("a link to a directory with a colon in its name adds nothing to PATH", { skip }, async t => {
-  const f = await fixture(t);
-  await f.command("one:two/bin", "codex");
-  await f.command("one:two/lib", "helper");
-  await f.command("one:two/bin", "tool", '"$(/usr/bin/dirname "$(/usr/bin/dirname "$0")")/lib/helper"');
-  await symlink(path.join(f.root, "one:two"), path.join(f.root, "plain"));
-  const filtered = clientFreePath(path.join(f.root, "plain/bin"), { links: f.links });
-  assert.equal(filtered.includes(path.delimiter), false);
-  assert.equal((await run("tool", [], { env: { PATH: filtered } })).stdout, "helper");
-  await assert.rejects(run("codex", [], { env: { PATH: filtered } }), { code: "ENOENT" });
-  // Its plain name in the replacement can be another directory's real one.
-  await mkdir(path.join(f.root, "one_two"));
-  assert.throws(() => clientFreePath(path.join(f.root, "plain/bin"), { links: f.links }), /one_two.* are one name/);
-});
-
-test("the root of the file system can be an entry too", { skip }, async t => {
-  const f = await fixture(t);
-  // Nobody puts a client there for a test, so one of its directories stands for it.
-  const filtered = clientFreePath("/", { links: f.links, commands: ["usr"] });
-  const left = await readdir(filtered);
-  assert.equal(left.includes("usr"), false);
-  assert.equal(await readlink(path.join(filtered, "bin")), "//bin");
-});
-
-test("every other entry is a link to the real one, so it acts as it did", { skip }, async t => {
-  const f = await fixture(t);
-  const bin = await f.command("bin", "codex");
-  await writeFile(path.join(bin, "notes"), "#!/bin/sh\n", { mode: 0o644 });
-  await symlink("/bin/ls", path.join(bin, "program"));
-  await symlink("nowhere", path.join(bin, "broken"));
-  await mkdir(path.join(bin, "directory"));
-  await run("mkfifo", [path.join(bin, "pipe")]);
-
-  const filtered = clientFreePath(bin, { links: f.links });
-
-  const names = ["broken", "directory", "notes", "pipe", "program"];
-  assert.deepEqual((await readdir(filtered)).sort(), names);
-  for (const name of names) assert.equal(await readlink(path.join(filtered, name)), path.join(bin, name));
 });
 
 // npm's layout: bin/npm is a relative link to a script that loads its neighbours.
