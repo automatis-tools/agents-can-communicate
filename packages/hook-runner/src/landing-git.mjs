@@ -16,7 +16,7 @@ const COMMITS_KEPT = 200;
 const FILES_LOOKED_UP = 50;
 // The entries HEAD's log gets when somebody writes a commit here. A checkout, a
 // reset, a pull and a fast-forward move HEAD to commits made elsewhere.
-const WROTE = /^(?:commit\b|cherry-pick\b|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
+const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
 
 // A repository's own configuration can name programs that reading commands start.
 const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"]];
@@ -53,14 +53,21 @@ export async function nearestCheckout(cwd) {
   }
 }
 
+const readHead = async ({ git }) => line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
+
+/** Whether HEAD in this worktree is another commit than `head`: one short command. */
+export const headMoved = async (worktree, head, deadlineAt) =>
+  await readHead({ git: await gitIn(worktree, deadlineAt) }) !== head;
+
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
   const git = await gitIn(cwd, deadlineAt);
   const top = line(await git("rev-parse", "--show-toplevel"));
   if (!top) return null;
-  const head = line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
+  const head = await readHead({ git });
+  if (!head) return null;
   const common = line(await git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-  if (!head || !common) return null;
+  if (!common) return null;
   return { git, deadlineAt, head, worktree: await realpath(top), commonDir: await realpath(common),
     branch: line(await git("symbolic-ref", "--quiet", "HEAD")) || null };
 }
@@ -79,7 +86,8 @@ export async function readShared({ git }) {
   const usual = ["main", "master", "trunk"];
   const refs = (line(await git("for-each-ref", "--format=%(refname)",
     ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))) ?? "").split("\n");
-  const names = usual.filter(name => refs.some(found => found.endsWith(`/${name}`)));
+  // A pattern also matches what is below it, such as `main/topic`.
+  const names = usual.filter(name => refs.includes(`refs/heads/${name}`) || refs.includes(`refs/remotes/origin/${name}`));
   return names.length === 0 ? null : { ref: null, names };
 }
 
@@ -117,23 +125,25 @@ export async function readUncommitted({ worktree, deadlineAt }) {
 export const changedSince = (before, now) => now === null ? []
   : Object.keys(now).filter(file => before[file] !== now[file]);
 
+/** How many entries HEAD's log has in this worktree: those that come later are above this number. */
+export const readLogLength = async ({ git }) => Number(line(await git("rev-list", "-g", "--count", "HEAD")) ?? 0);
+
 /**
  * The session's commits on this branch, and the files they changed: `known` ones that
- * are still on it, and those written in this worktree after `start`. A merge counts with the files it resolved, never
- * with everything it brought in.
+ * are still on it, and those written in this worktree since `before` was noted. A merge
+ * counts with the files it resolved, never with everything it brought in.
  */
-export async function readOwnCommits({ git, head }, { since, start, known, shared }) {
-  const seconds = at => Math.floor(Date.parse(at) / 1_000);
-  const log = line(await git("log", "-g", `--max-count=${REFLOG_ENTRIES}`, "--date=unix",
-    "--format=%H%x1f%gd%x1f%gs", "HEAD"));
+export async function readOwnCommits({ git, head }, { since, before, known, shared }) {
+  // Git drops old entries in time. Then this finds fewer new ones, never an older one.
+  const added = Math.min(await readLogLength({ git }) - before.log, REFLOG_ENTRIES);
+  const log = added > 0 ? line(await git("log", "-g", `--max-count=${added}`, "--format=%H%x1f%gs", "HEAD")) : null;
   const written = new Set((log ?? "").split("\n").map(entry => entry.split("\x1f"))
-    .filter(([, at, what]) => Number(/\{(\d+)\}/.exec(at ?? "")?.[1]) >= seconds(start.at) && WROTE.test(what ?? ""))
-    .map(([commit]) => commit));
-  if (written.size + known.length === 0) return { commits: [], files: [] };
-  const list = async (from, ...left) => (line(await git("rev-list", `--since=${seconds(from)}`, head,
-    "--not", ...left, ...(shared?.ref ? [shared.ref] : []))) ?? "").split("\n");
-  const fresh = written.size === 0 ? [] : (await list(start.at, start.head)).filter(commit => written.has(commit));
-  const kept = known.length === 0 ? [] : (await list(since)).filter(commit => known.includes(commit));
+    .filter(([, what]) => WROTE.test(what ?? "")).map(([commit]) => commit));
+  const list = async (...range) => (line(await git("rev-list", ...range,
+    ...(shared?.ref ? ["--not", shared.ref] : []))) ?? "").split("\n");
+  const fresh = written.size === 0 ? [] : (await list(head, `^${before.head}`)).filter(commit => written.has(commit));
+  const kept = known.length === 0 ? []
+    : (await list(`--since=${Math.floor(Date.parse(since) / 1_000)}`, head)).filter(commit => known.includes(commit));
   const commits = [...new Set([...fresh, ...kept])].slice(0, COMMITS_KEPT);
   return { commits, files: await filesOf(git, commits) };
 }
@@ -170,9 +180,9 @@ const changes = patch => (patch ?? "").split(/^(?=diff --git )/m).filter(text =>
  * a cherry-pick leaves the peer's branch open, and the two can still conflict.
  */
 export async function countMissing({ git, head }, commit, files, shared) {
-  if (files.length === 0 || files.length > FILES_LOOKED_UP) return files.length;
+  if (!shared?.ref || files.length === 0 || files.length > FILES_LOOKED_UP) return files.length;
   const fork = line(await git("merge-base", commit, head));
-  const base = shared?.ref ? line(await git("merge-base", shared.ref, head)) : null;
+  const base = line(await git("merge-base", shared.ref, head));
   if (!fork || !base) return files.length;
   const patch = ["-p", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
     "--submodule=short"];

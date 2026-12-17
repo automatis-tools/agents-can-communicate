@@ -17,7 +17,9 @@ async function room(t) {
   for (const name of ["x", "y"]) await turn(name, { cwd: base });
   const add = name => git(repo, "worktree", "add", "-q", "-b", `added-${name}`, at(name), "main");
   const write = name => writeFile(path.join(at(name), "shared.txt"), `${name}\n`);
-  return { ...fixture, at, add, write, tool: (name, cwd = at(name)) => hook("beforeTool", name, { cwd }),
+  // Opened above the repository, these sessions are in a workspace of their own.
+  const state = async () => JSON.parse(await readFile(path.join(opened.service.store.root, "landing", "state.json"), "utf8"));
+  return { ...fixture, state, at, add, write, tool: (name, cwd = at(name)) => hook("beforeTool", name, { cwd }),
     stop: name => fixture.stop(name, { cwd: at(name) }) };
 }
 
@@ -85,14 +87,21 @@ test("a directory that becomes a worktree during the turn is seen then", async t
 });
 
 test("a session that went back is where it was last seen", async t => {
-  const { side, hook, turn, write, stop } = await repository(t);
+  const { base, side, hook, turn, write, stop } = await repository(t);
   await turn("c", { cwd: side.b });
   await hook("sessionEnd", "b");
   await write("a", "shared.txt", "ONE\n");
   await hook("beforeTool", "c", { cwd: side.a });
   assert.equal(await stop("a"), "", "c works in a's worktree now, so the edit may be its own");
-  await hook("beforeTool", "c", { cwd: side.b });
-  assert.match(await stop("a"), /Commit your work/);
+  // Elsewhere in the repository, or outside Git: not here any more.
+  for (const cwd of [side.b, base]) {
+    await hook("beforeTool", "c", { cwd: side.a });
+    assert.equal(await stop("a"), "");
+    await turn("a");
+    await hook("beforeTool", "c", { cwd });
+    await write("a", "shared.txt", `${cwd}\n`);
+    assert.match(await stop("a"), /Commit your work/);
+  }
 });
 
 test("a turn whose start could not be read is not judged by the one before", async t => {
@@ -124,6 +133,22 @@ test("commits of an earlier turn still count after the session moved", async t =
   await hook("beforeTurn", "y", { cwd: at("y") });
   await writeFile(path.join(at("y"), "third.txt"), "y\n");
   assert.match(await stop("y"), /git merge/);
+});
+
+test("a commit in a worktree the session left lands when it comes back, also after another turn", async t => {
+  const { git, hook, at, add, tool, turn, write, stop, state } = await room(t);
+  await add("x");
+  await add("y");
+  await tool("x");
+  await write("x");
+  await git(at("x"), "commit", "-q", "-a", "-m", "x");
+  await tool("x", at("y"));
+  // The user interrupts. The next turn begins and ends in the other worktree.
+  await turn("x", { cwd: at("y") });
+  assert.equal((await hook("turnEnd", "x", { cwd: at("y") })).stdout, "");
+  await turn("x", { cwd: at("x") });
+  assert.equal(await stop("x"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commit), [await git(at("x"), "rev-parse", "HEAD")]);
 });
 
 test("a worktree whose name ends in a space is not taken for its neighbour", { skip: process.platform === "win32" }, async t => {
@@ -175,7 +200,7 @@ test("a submodule's own programs are not run either", async t => {
 });
 
 test("reading a repository runs none of its programs and writes nothing to it", async t => {
-  const { base, repo, side, git, turn, write, commit, stop, state } = await repository(t);
+  const { base, repo, side, git, hook, turn, write, commit, stop, state } = await repository(t);
   const ran = path.join(base, "ran");
   await mkdir(ran);
   // With a remote's default branch, ACC also compares the text of the changes.
@@ -202,6 +227,7 @@ test("reading a repository runs none of its programs and writes nothing to it", 
     ["log.showSignature", "true"], ["gpg.program", gpg]]) await git(repo, "config", key, value);
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   const before = await objects();
+  await hook("beforeTool", "a", { cwd: side.a });
   await turn("a");
   await stop("a");
   assert.match(await stop("b"), /git merge/);

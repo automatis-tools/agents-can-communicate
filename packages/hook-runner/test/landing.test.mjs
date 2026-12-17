@@ -17,7 +17,7 @@ test("the second session to finish is held until it merged the first one's commi
 
   const held = await stop("b");
   // A shortened id could also be the name of a fetched tag.
-  for (const command of ["show", "merge"]) assert.match(held, new RegExp(`git ${command} ${landed}\\.`));
+  for (const command of ["diff HEAD...", "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file\./);
 
@@ -140,6 +140,15 @@ test("commits pulled from the default branch are not a session's own", async t =
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   assert.equal(await stop("b"), "");
+});
+
+test("a commit made elsewhere that a cherry-pick only moved to is not a session's own", async t => {
+  const { repo, side, git, stop, state } = await repository(t);
+  await writeFile(path.join(repo, "shared.txt"), "elsewhere\n");
+  await git(repo, "commit", "-q", "-a", "-m", "elsewhere");
+  await git(side.a, "cherry-pick", "--ff", "main");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()), []);
 });
 
 test("plan mode is never held", async t => {

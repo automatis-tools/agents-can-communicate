@@ -27,6 +27,8 @@ test("nobody is asked to commit or merge on the shared branch", async t => {
 test("a repository that does not say which branch is shared holds nobody", async t => {
   const { repo, git, write, commit, stop } = await repository(t);
   await git(repo, "branch", "-m", "main", "develop");
+  // Its name starts and ends as a usual one, and it is none.
+  await git(repo, "branch", "main/topic/main");
   await write("a", "shared.txt", "ONE\n");
   assert.equal(await stop("a"), "");
   await commit("a");
@@ -35,7 +37,7 @@ test("a repository that does not say which branch is shared holds nobody", async
   assert.equal(await stop("b"), "");
   // A remote's default branch that is gone says nothing either, whatever else is here.
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone");
-  await git(repo, "branch", "main");
+  await git(repo, "branch", "-m", "main/topic/main", "main");
   assert.equal(await stop("b"), "");
   await git(repo, "update-ref", "refs/remotes/origin/develop", "develop");
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
@@ -89,6 +91,44 @@ test("a commit the user made between two turns is not the session's work", async
   await commit("b");
   assert.match(await stop("b"), /git merge/);
   assert.equal(await git(side.a, "status", "--porcelain"), "");
+});
+
+test("of a turn the user interrupted, what a later tool call saw is the session's", async t => {
+  const { side, hook, turn, write, commit, stop, state } = await repository(t);
+  await write("a", "other.txt", "changed\n");
+  const first = await commit("a");
+  await hook("beforeTool", "a", { cwd: side.a });
+  // The user interrupts here: no hook runs at the end of this turn.
+  await write("a", "shared.txt", "the user's\n");
+  await commit("a");
+  await turn("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[first]]);
+});
+
+test("commits of a held turn are still the session's when the user interrupts it", async t => {
+  const { turn, write, commit, stop, state } = await repository(t);
+  await write("b", "shared.txt", "uno\n");
+  await commit("b");
+  await stop("b");
+  await write("a", "shared.txt", "ONE\n");
+  const own = await commit("a");
+  assert.match(await stop("a"), /git merge/);
+  await turn("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).find(item => item.branch.endsWith("side-a")).commits, [own]);
+});
+
+test("a commit made here just before the turn is not the session's when it switches to it", async t => {
+  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  await git(side.a, "switch", "-q", "-c", "draft");
+  await write("a", "shared.txt", "the user's\n");
+  await commit("a");
+  await git(side.a, "switch", "-q", "side-a");
+  await turn("a");
+  await git(side.a, "switch", "-q", "draft");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()), []);
 });
 
 test("two sessions in one worktree are not asked to commit each other's work", async t => {
@@ -195,7 +235,8 @@ test("a cherry-pick of the peer's work does not end the need to merge", async t 
   const landed = await commit("a");
   await stop("a");
   await turn("b");
-  await git(side.b, "cherry-pick", landed);
+  // With -x it is another commit, also when both are made within one second.
+  await git(side.b, "cherry-pick", "-x", landed);
   await git(side.b, "revert", "--no-edit", "HEAD");
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   await commit("b");
