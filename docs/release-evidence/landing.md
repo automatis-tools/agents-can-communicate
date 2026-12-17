@@ -2,15 +2,18 @@
 
 ## Development candidate
 
-- Source commit `e01324587b61d48ebe179f7199ca1aa17a481655`, built from a clean worktree. This
+- Source commit `05039fc91d1d3f4ac4ae814a22754aaf3f682233`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 732,434 bytes, 426 entries.
-- SHA-256 `8d5ae0f8b8b21d2b38999c3993550bd888afba7e9c3bd80f8a02a9412a79480d`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 732,447 bytes, 426 entries.
+- SHA-256 `92e0e53c3233ee2ef8e51f32477175b90bd747ae3fd88b6d50df862cfba5dc87`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
+- The real clients below ran the archive before it: commit `e01324587b61d48ebe179f7199ca1aa17a481655`, SHA-256
+  `8d5ae0f8b8b21d2b38999c3993550bd888afba7e9c3bd80f8a02a9412a79480d`. The two differ in one file, the
+  text of `docs/CLI.md`, which says since then that Codex was observed.
 
 ## Claude Code
 
-The archive above ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
+That archive ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
 sessions, each session in its own worktree of one repository, with `acc landing on` and nothing
 about ACC or the other session in either task. In both pairs the first session to finish was asked
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
