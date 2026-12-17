@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `a1789837d9ee82670e866a7d8ced3753bbf7e9af`, built from a clean worktree. This
+- Source commit `73608b4f489dfe80041b9f0a9c62e9d3e4d9c981`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 733,002 bytes, 426 entries.
-- SHA-256 `c733d27bba5130fc4f19af6eaedd0b7f6f0d3315eb18f4da7d0c38a51964c659`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 733,092 bytes, 426 entries.
+- SHA-256 `64ef0d7e13942f18a090ff2bafbe65eb7b7ecd86f704f23cc4a8846502cf7120`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -16,7 +16,7 @@ about ACC or the other session in either task. In both pairs the first session t
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-The same two pairs ran on nine archives before this one, between rounds of review, with the same requests
+The same two pairs ran on ten archives before this one, between rounds of review, with the same requests
 and the same result. One more run is not counted: the check after the sessions could not read the new
 form of the state file, so its branches were not judged.
 
@@ -31,12 +31,15 @@ session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec
 - In one pair the sessions changed different files. No merge was asked for.
 - All fifteen pairs of branches merged afterwards with plain `git merge` and no conflict.
 
-A trial with Claude Opus 5.5 on the archive before this one found a defect. A background task of the second
+A trial with Claude Opus 5.5 on an earlier archive found a defect. A background task of the second
 session ended while its turn was running. Claude Code fires `UserPromptSubmit` for that, and ACC took it for
 a new turn: the files changed until then counted as somebody else's, the session was not held, and the
 branches conflicted. Hook payloads recorded from Claude Code 2.1.349 show how to tell them apart. A queued
 message and the end of a background task in a running turn carry that turn's `prompt_id`. A message after an
 interruption, and a background task that ends after the turn, carry a new one. ACC now goes by this id.
+Both pairs then ran with Opus 5.5 on the first archive with the fix, commit
+`a1789837d9ee82670e866a7d8ced3753bbf7e9af`. In one of them the second session got two such notices during its
+turn. It was held, merged the first one's commit, and the tests of both tasks passed. So did the other pair.
 
 An earlier build showed a session that ran `acc finish` before its turn ended, and so was neither
 held nor recorded as landed. Landing now follows the client instead of the ACC session.
