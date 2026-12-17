@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `fbab2f937ffa7429f4babf2de72e2ebe0bf49c0e`, built from a clean worktree. This
+- Source commit `0c4ddc76fe8654fdc33d7b982ba63e9c602dd974`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 731,472 bytes, 426 entries.
-- SHA-256 `d2e972c4e28c663fc9715833bc0b3acf2ed075b1ac7b85c4ca64bdd421e8cd8a`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 732,151 bytes, 426 entries.
+- SHA-256 `7c066d230b9ebd855cf4808973813a9ae8fc8a39478bccc78c6b6c30d4dfec30`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -16,10 +16,9 @@ about ACC or the other session in either task. In both pairs the first session t
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-The same two pairs ran on the archive before this one, with the same requests and the same result. It
-differs only in how the time limit for noting a turn's start is calculated. An earlier run on that
-archive is not counted: the check after the sessions could not read the new form of the state file, so
-its branches were not judged.
+The same two pairs ran on two archives before this one, between rounds of review, with the same requests
+and the same result. One more run is not counted: the check after the sessions could not read the new
+form of the state file, so its branches were not judged.
 
 Fifteen pairs ran the same way on an earlier archive, before the review changed how landing finds a
 session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec8e383d6b3`, SHA-256
