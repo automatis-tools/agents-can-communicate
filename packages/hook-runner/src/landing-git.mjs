@@ -119,11 +119,15 @@ export async function readUncommitted({ worktree, deadlineAt }) {
 export const changedSince = (before, now) => now === null ? []
   : Object.keys(now).filter(file => before[file] !== now[file]);
 
-// HEAD's whole log in this worktree, newest first, read at once: a length and entries that
-// were read one after the other could be of two different moments.
-const readLog = async git => (line(await git("log", "-g", "--encoding=UTF-8", "--date=raw",
-  "--format=%H%x1f%gd%x1f%gs", "HEAD")) ?? "").split("\n").filter(entry => entry !== "");
-const positionOf = entries => ({ length: entries.length, last: entries[0]?.split("\x1f").slice(0, 2).join(" ") ?? null });
+// HEAD's whole log in this worktree, newest first.
+const readLog = async git => (await git("log", "-g", "--encoding=UTF-8", "--date=raw",
+  "--format=%H%x1f%gd%x1f%gs", "HEAD") ?? "").split("\n").filter(entry => entry !== "");
+// An entry's commit and second. Entries can share both, so a position also says how many do.
+const keyOf = entry => entry.split("\x1f", 2).join(" ");
+const positionOf = entries => {
+  const last = entries.length === 0 ? null : keyOf(entries[0]);
+  return { last, alike: entries.filter(entry => keyOf(entry) === last).length };
+};
 
 /** The present end of HEAD's log in this worktree: what comes later is after it. */
 export const readLogEnd = async ({ git }) => positionOf(await readLog(git));
@@ -135,13 +139,11 @@ export const readLogEnd = async ({ git }) => positionOf(await readLog(git));
 export async function readWritten({ worktree, deadlineAt, git }, log) {
   if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
   const entries = await readLog(git ?? await gitIn(worktree, deadlineAt));
-  // Git drops old entries in time, so the one that was last can be further on than the
-  // lengths say. When it is gone itself, nothing tells what came after it.
-  let added = Math.max(0, entries.length - log.length);
-  if (log.last !== null) {
-    while (added < entries.length && positionOf(entries.slice(added, added + 1)).last !== log.last) added += 1;
-    if (added === entries.length) added = 0;
-  }
+  // Git can drop any entry, so the one that was last is found by counting those like it from
+  // the oldest: a dropped one moves the place on, never back to what was there before. With
+  // too few of them left, nothing tells what came after it.
+  const like = entries.flatMap((entry, at) => keyOf(entry) === log.last ? [at] : []);
+  const added = log.last === null ? entries.length : like.at(-log.alike) ?? 0;
   return { log: positionOf(entries), written: entries.slice(0, added).map(entry => entry.split("\x1f"))
     .filter(([commit, , what]) => COMMIT_ID.test(commit) && WROTE.test(what ?? "")).map(([commit]) => commit).reverse() };
 }

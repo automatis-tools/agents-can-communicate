@@ -36,9 +36,10 @@ export async function repository(t, { on = true } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-landing-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-landing-data-")));
   t.after(() => Promise.all([removeFixture(base), removeFixture(dataHome)]));
-  const git = (cwd, ...args) => run("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
-    "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", ...args], { cwd, env: hermeticEnv() })
+  const gitWith = env => (cwd, ...args) => run("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+    "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", ...args], { cwd, env: { ...hermeticEnv(), ...env } })
     .then(result => result.stdout.trim());
+  const git = gitWith({});
   const repo = path.join(base, "repo");
   await mkdir(repo);
   await git(repo, "init", "-q", "-b", "main");
@@ -88,5 +89,5 @@ export async function repository(t, { on = true } = {}) {
       clientMessageId: `finish_${name}`, toParticipantId: undefined, goal: "work", status: "complete", completed: [], remaining: [], blockers: [] });
   };
   const state = async () => JSON.parse(await readFile(path.join(root, "landing", "state.json"), "utf8"));
-  return { base, repo, side, git, hook, turn, write, commit, finish, stop, state, root };
+  return { base, repo, side, git, gitWith, hook, turn, write, commit, finish, stop, state, root };
 }

@@ -89,7 +89,7 @@ export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) 
   const before = turn.worktrees[turn.place];
   if (before !== undefined) {
     const { log, written } = await readWritten({ worktree: turn.place, deadlineAt }, before.log);
-    if (log.length !== before.log.length || log.last !== before.log.last) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
+    if (log.last !== before.log.last || log.alike !== before.log.alike) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
   }
   let place = await nearestCheckout(cwd);
   if (place === turn.place) return;
