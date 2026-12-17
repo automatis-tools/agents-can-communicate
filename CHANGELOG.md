@@ -9,9 +9,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `8f4d40ff96d443fc0814f54180f6bdbd4b38c30d` |
-| Tarball | `agents-can-communicate-0.17.0.tgz`, 732,680 bytes, 426 files |
-| sha256 | `5625f26b49d524b09b1eb646c846258db78daebfc87328f2ce7fbf514c0de4b0` |
+| Built from | `1eaf6b22461cc9d7b036525e762cf9e90031f4b7` |
+| Tarball | `agents-can-communicate-0.17.0.tgz`, 732,713 bytes, 426 files |
+| sha256 | `fffe23abafc8cae7cc7ef56cc78398929c01cca36ed0cac1d8361a4ba21d2269` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing.md) for the
