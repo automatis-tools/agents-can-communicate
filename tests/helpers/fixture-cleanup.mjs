@@ -35,23 +35,24 @@ export function waitForWorkers(t) {
 }
 
 /**
- * Notes every process this one starts during the test, also those a tested module
- * starts and does not wait for. The returned function resolves when all of them have
- * ended: call it before removing the directory they write in.
+ * Notes every process this one starts from here on, also those a tested module starts
+ * and does not wait for. The returned function resolves when all of them have ended, and
+ * notes no more: call it in the cleanup that stops the module and removes the directory.
  */
-export function startedProcesses(t) {
+export function startedProcesses() {
   const running = new Map();
   const note = ({ process: child }) => running.set(child, new Promise(resolve => {
     const ended = () => { running.delete(child); resolve(); };
     child.once("exit", ended).once("error", ended);
   }));
   subscribe("child_process", note);
-  t.after(() => { unsubscribe("child_process", note); });
   return async () => {
-    while (running.size > 0) {
-      for (const child of running.keys()) child.ref();
-      await Promise.all(running.values());
-    }
+    try {
+      while (running.size > 0) {
+        for (const child of running.keys()) child.ref();
+        await Promise.all(running.values());
+      }
+    } finally { unsubscribe("child_process", note); }
   };
 }
 

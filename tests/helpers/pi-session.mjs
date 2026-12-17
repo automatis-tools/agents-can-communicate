@@ -52,7 +52,7 @@ function slowExtension(t) {
 export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVersion = true } = {}) {
   slowAccProcesses(t);
   slowExtension(t);
-  const processesEnded = startedProcesses(t);
+  const processesEnded = startedProcesses();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
   const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
     path: process.env.PATH };
