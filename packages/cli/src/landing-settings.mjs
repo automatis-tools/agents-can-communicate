@@ -15,11 +15,19 @@ export async function writeLandingFile(file, value) {
   await renameReplacing(temporary, file);
 }
 
-/** Off unless a person turned it on: a missing or unreadable choice never holds a turn. */
-export async function readLandingEnabled(root) {
-  try { return JSON.parse(await readFile(settingsFile(root), "utf8")).enabled === true; }
-  catch { return false; }
+/**
+ * The id of the time landing is on, from one `on` to the next `off`; null while it is off.
+ * Off unless a person turned it on: a missing or unreadable choice never holds a turn.
+ */
+export async function readLandingPeriod(root) {
+  try {
+    const { enabled, period } = JSON.parse(await readFile(settingsFile(root), "utf8"));
+    return enabled === true && typeof period === "string" ? period : null;
+  } catch { return null; }
 }
 
-export const writeLandingEnabled = (root, enabled) =>
-  writeLandingFile(settingsFile(root), { enabled });
+/** Turning on what is on already changes nothing: the turns that run stay known. */
+export async function writeLandingEnabled(root, enabled) {
+  const period = enabled ? await readLandingPeriod(root) ?? randomUUID() : undefined;
+  await writeLandingFile(settingsFile(root), { enabled, period });
+}

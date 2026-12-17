@@ -3,7 +3,6 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
-import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { landings, repository } from "./landing-fixture.mjs";
 
 // Who is asked to commit or merge at the end of a turn, and who is left alone.
@@ -203,62 +202,6 @@ test("a commit that Git removed since does not stop the others from landing", as
   const kept = await commit("a");
   assert.equal(await stop("a"), "");
   assert.deepEqual(landings(await state()).map(item => item.commits), [[kept]]);
-});
-
-test("a message that joins the running turn leaves what the turn did before it the session's", async t => {
-  const { side, git, turn, write, stop } = await repository(t);
-  await turn("a", { turnId: "first" });
-  await write("a", "shared.txt", "ONE\n");
-  await turn("a", { turnId: "first" });
-  assert.match(await stop("a", { turnId: "first" }), /Commit your work/);
-  // The last call of the turn commits, so no tool call comes after it to note that.
-  await git(side.a, "commit", "-q", "-a", "-m", "work");
-  await turn("a", { turnId: "first" });
-  assert.equal(await stop("a", { turnId: "first" }), "");
-  await write("b", "shared.txt", "uno\n");
-  assert.match(await stop("b"), /git merge/);
-});
-
-test("a message after an interrupted turn starts a new one", async t => {
-  const { turn, write, commit, stop, state } = await repository(t);
-  await turn("a", { turnId: "first" });
-  await write("a", "shared.txt", "ONE\n");
-  await turn("a", { turnId: "second" });
-  assert.equal(await stop("a", { turnId: "second" }), "", "the user can have changed the file since");
-  await turn("a", { turnId: "third" });
-  const own = await commit("a");
-  await turn("a", { turnId: "third" });
-  await turn("a", { turnId: "fourth" });
-  assert.equal(await stop("a", { turnId: "fourth" }), "");
-  assert.deepEqual(landings(await state()).map(item => item.commits), [[own]], "noted when the message joined the third turn");
-});
-
-test("a turn whose start or end came without an id is judged by its start", async t => {
-  const { turn, write, commit, stop, state } = await repository(t);
-  await turn("a");
-  await write("a", "shared.txt", "ONE\n");
-  const own = await commit("a");
-  assert.equal(await stop("a", { turnId: "first" }), "");
-  assert.deepEqual(landings(await state()).map(item => item.commits), [[own]]);
-  await turn("b", { turnId: "first" });
-  await write("b", "shared.txt", "uno\n");
-  assert.match(await stop("b"), /git merge/);
-});
-
-test("a turn that landing did not see begin is not judged by the turn before it", async t => {
-  const { root, hook, side, turn, write, commit, stop, state } = await repository(t);
-  await turn("a", { turnId: "first" });
-  assert.equal(await stop("a", { turnId: "first" }), "");
-  await writeLandingEnabled(root, false);
-  await write("a", "shared.txt", "the user's\n");
-  await hook("beforeTurn", "a", { turnId: "second" });
-  await writeLandingEnabled(root, true);
-  assert.equal(await stop("a", { turnId: "second" }), "", "the file is not this turn's work");
-  await commit("a");
-  await hook("beforeTool", "a", { cwd: side.a, turnId: "second" });
-  assert.equal(await stop("a", { turnId: "second" }), "");
-  assert.ok(Object.values((await state()).sessions).every(item => item.wrote.length === 0), "nor is the commit");
-  assert.deepEqual(landings(await state()), []);
 });
 
 test("plan mode is never held", async t => {

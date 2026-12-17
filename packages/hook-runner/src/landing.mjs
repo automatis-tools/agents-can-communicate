@@ -54,9 +54,11 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
 const seen = async here => ({ commonDir: here.commonDir, log: await readLogEnd(here),
   uncommitted: await readUncommitted(here), wrote: false });
 
-// A start that was noted for another turn says nothing about this one: landing can be
-// turned off and on again in between. Only two ids can tell; a hook may come without one.
-const isTurn = (turn, turnId) => Boolean(turn) && (turnId === null || turn.id === null || turn.id === turnId);
+// A start that was noted for another turn says nothing about this one. No start is noted
+// while landing is off, so one from before that is of another turn. While it is on, two ids
+// can tell; a hook may come without one.
+const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === period
+  && (turnId === null || turn.id === null || turn.id === turnId);
 
 const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
@@ -66,9 +68,11 @@ const withWritten = (wrote, written) => written.length === 0 ? wrote
  * the user, a peer or an earlier turn had left in the worktree. A message that joins
  * the running turn starts none: what this turn did before it stays the session's.
  */
-export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, turnId = null }) {
+export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null }) {
   const running = turnId === null ? null : (await readState(root)).sessions[sessionId]?.turn;
-  if (running?.id === turnId) return noteToolCall({ root, clock, deadlineAt, sessionId, cwd, turnId, turn: running });
+  if (running?.id === turnId && isTurn(running, { period, turnId })) {
+    return noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId, turn: running });
+  }
   const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
   // The last turn's note goes first: should Git not answer, this turn has none.
@@ -77,7 +81,7 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, t
   const here = await readWorktree(cwd, deadlineAt);
   const place = here?.worktree ?? null;
   const worktrees = here === null ? {} : { [place]: await seen(here) };
-  await publish({ ...note, change: known => ({ ...known, turn: { id: turnId, at, place, worktrees, requests: {} } }) });
+  await publish({ ...note, change: known => ({ ...known, turn: { id: turnId, period, at, place, worktrees, requests: {} } }) });
 }
 
 /**
@@ -86,9 +90,9 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, t
  * here is the session's, and what came later can be the user's. What a worktree holds
  * before the session's first call there, or gains while it is away, is somebody else's.
  */
-export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, turnId = null, turn }) {
+export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, turn }) {
   turn ??= (await readState(root)).sessions[sessionId]?.turn;
-  if (!isTurn(turn, turnId)) return;
+  if (!isTurn(turn, { period, turnId })) return;
   const change = (place, item, { written = [], to = turn.place } = {}) => publish({ root, clock, sessionId, deadlineAt,
     change: known => known?.turn?.at !== turn.at ? known : { ...known, wrote: withWritten(known.wrote, written),
       turn: { ...known.turn, place: to, worktrees: item === null ? known.turn.worktrees
@@ -177,13 +181,13 @@ const COMMIT_TEXT = `${ON}Before you finish: other sessions work in this reposit
  * each one was opened in. `canHold` is false for a client that cannot continue a
  * turn; its commits still land.
  */
-export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, turnId = null, openSessions, canHold }) {
+export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
   const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
     // Without a note of how this turn began, nothing here is known to be its work.
-    if (!isTurn(mine?.turn, turnId)) return null;
+    if (!isTurn(mine?.turn, { period, turnId })) return null;
     const here = await readWorktree(cwd, deadlineAt);
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed meanwhile, look again.

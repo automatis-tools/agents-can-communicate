@@ -4,7 +4,7 @@
 // windows-latest.
 export { resolveHookWorkspace } from "./hook-workspace.mjs";
 export { createGitProbe, hermeticEnv, installedGit } from "./git-probe.mjs";
-export { landingDir, readLandingEnabled, writeLandingFile } from "./landing-settings.mjs";
+export { landingDir, readLandingPeriod, writeLandingFile } from "./landing-settings.mjs";
 export { platformDataHome, runtimePaths } from "./runtime-paths.mjs";
 export { clearPin, hookEntrypointFor, resolvePinnedGeneration, writePin }
   from "./managed-runtime/pins.mjs";
