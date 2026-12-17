@@ -236,15 +236,15 @@ test("entries of one second for one commit are not mistaken for each other", asy
   await git(side.a, "checkout", "-q", "--detach");
   await write("a", "shared.txt", "the user's\n");
   await git(side.a, "commit", "-q", "-a", "-m", "the user's");
-  const users = await git(side.a, "rev-parse", "HEAD");
+  await git(side.a, "branch", "users");
   await git(side.a, "reset", "-q", "--hard", start);
   const [last, ...older] = (await git(side.a, "log", "-g", "--date=raw", "--format=%H %gd", "HEAD")).split("\n");
   assert.ok(older.includes(last), "the fixture needs two entries that look the same");
   await turn("a");
   await git(side.a, "reflog", "delete", "HEAD@{0}");
-  await git(side.a, "checkout", "-q", users);
+  await git(side.a, "checkout", "-q", "users");
   assert.equal(await stop("a"), "");
-  assert.deepEqual(landings(await state()), [], "the session only moved to a commit that was there before");
+  assert.deepEqual(landings(await state()), [], "the session only moved to a branch that was there before");
 });
 
 test("the repository's output encoding does not change what ACC reads", async t => {
