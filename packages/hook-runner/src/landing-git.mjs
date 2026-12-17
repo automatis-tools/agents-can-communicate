@@ -22,13 +22,16 @@ const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pu
 // A repository's own configuration can name programs that reading commands start.
 const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"]];
 
-/** Git in one directory: its output, or null when Git answers with a failure. */
+/**
+ * Git in one directory: its output. A failure is an error, never an empty answer. Where
+ * failing is an answer too, `ask` gives null for it.
+ */
 async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
   const file = await installedGit();
   const env = { ...hermeticEnv(), GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1",
     GIT_CONFIG_COUNT: String(settings.length), ...Object.fromEntries(settings.flatMap(([key, value], index) =>
       [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])) };
-  return async (...args) => {
+  const run = async (args, mayFail) => {
     const left = deadlineAt - Date.now();
     if (left <= 0) throw new Error("landing deadline expired");
     try {
@@ -36,15 +39,16 @@ async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
         timeout: left, killSignal: "SIGKILL", windowsHide: true, maxBuffer: 32 * 1024 * 1024 })).stdout;
     } catch (error) {
       // A number is Git's own exit code. Anything else is a timeout or a failed start.
-      if (Number.isInteger(error.code)) return null;
+      if (mayFail && Number.isInteger(error.code)) return null;
       throw error;
     }
   };
+  return Object.assign((...args) => run(args, false), { ask: (...args) => run(args, true) });
 }
 
 // Only Git's own line end goes: a directory's name can end in a space.
 const line = value => value === null ? null : value.replace(/\n$/, "");
-const names = value => (value ?? "").split("\0").map(name => name.replace(/^\n/, "")).filter(name => name !== "");
+const names = value => value.split("\0").map(name => name.replace(/^\n/, "")).filter(name => name !== "");
 
 /** The directory at or above `cwd` with a `.git` entry, found without starting Git; null when there is none. */
 export async function nearestCheckout(cwd) {
@@ -57,14 +61,13 @@ export async function nearestCheckout(cwd) {
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
   const git = await gitIn(cwd, deadlineAt);
-  const top = line(await git("rev-parse", "--show-toplevel"));
+  const top = line(await git.ask("rev-parse", "--show-toplevel"));
   if (!top) return null;
-  const head = line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
+  const head = line(await git.ask("rev-parse", "--verify", "--quiet", "HEAD"));
   if (!head) return null;
   const common = line(await git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-  if (!common) return null;
   return { git, deadlineAt, head, worktree: await realpath(top), commonDir: await realpath(common),
-    branch: line(await git("symbolic-ref", "--quiet", "HEAD")) || null };
+    branch: line(await git.ask("symbolic-ref", "--quiet", "HEAD")) || null };
 }
 
 /**
@@ -72,15 +75,15 @@ export async function readWorktree(cwd, deadlineAt) {
  * this clone names none, the usual names that exist here. Null when that is unknown.
  */
 export async function readShared({ git }) {
-  const ref = line(await git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"));
+  const ref = line(await git.ask("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"));
   if (ref) {
     // It can name a branch that is gone. What replaced it is not known here.
-    return await git("rev-parse", "--verify", "--quiet", ref) === null ? null
+    return await git.ask("rev-parse", "--verify", "--quiet", ref) === null ? null
       : { ref, names: [ref.replace(/^refs\/remotes\/origin\//, "")] };
   }
   const usual = ["main", "master", "trunk"];
-  const refs = (line(await git("for-each-ref", "--format=%(refname)",
-    ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))) ?? "").split("\n");
+  const refs = line(await git("for-each-ref", "--format=%(refname)",
+    ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))).split("\n");
   // A pattern also matches what is below it, such as `main/topic`.
   const names = usual.filter(name => refs.includes(`refs/heads/${name}`) || refs.includes(`refs/remotes/origin/${name}`));
   return names.length === 0 ? null : { ref: null, names };
@@ -92,7 +95,7 @@ export const isSharedBranch = (branch, shared) => shared === null
 
 /** Settings that stop `git status` from running a filter this repository itself configured. */
 async function withoutOwnFilters(git) {
-  const found = (await git("config", "--null", "--show-scope", "--get-regexp",
+  const found = (await git.ask("config", "--null", "--show-scope", "--get-regexp",
     "^filter\\..*\\.(clean|process)$") ?? "").split("\0");
   const own = found.filter((_, index) => ["local", "worktree"].includes(found[index - 1]))
     .map(entry => entry.split("\n")[0].replace(/\.[^.]*$/, ""));
@@ -121,8 +124,8 @@ export const changedSince = (before, now) => now === null ? []
   : Object.keys(now).filter(file => before[file] !== now[file]);
 
 // HEAD's whole log in this worktree, newest first.
-const readLog = async git => (await git("log", "-g", "--encoding=UTF-8", "--date=raw",
-  "--format=%H%x1f%gd%x1f%gs", "HEAD") ?? "").split("\n").filter(entry => entry !== "");
+const LOG = ["log", "-g", "--encoding=UTF-8", "--date=raw", "--format=%H%x1f%gd%x1f%gs", "HEAD"];
+const entriesOf = text => text.split("\n").filter(entry => entry !== "");
 // Stands for an entry's commit, second and action; what the action says is not kept. Two
 // entries can have all three the same, so a position also tells how many do.
 const keyOf = entry => createHash("sha256").update(entry).digest("hex");
@@ -130,15 +133,18 @@ const positionOf = entries => ({ last: entries.length === 0 ? null : keyOf(entri
   alike: entries.filter(entry => entry === entries[0]).length });
 
 /** The present end of HEAD's log in this worktree: what comes later is after it. */
-export const readLogEnd = async ({ git }) => positionOf(await readLog(git));
+export const readLogEnd = async ({ git }) => positionOf(entriesOf(await git(...LOG)));
 
 /**
  * The commits written in a worktree after HEAD's log ended at `log`, oldest first, on
- * whatever branch. With its present end, to go on from. A removed worktree has none.
+ * whatever branch. With its present end, to go on from. Where the log cannot be read, as in
+ * a removed worktree or on a branch without commits, the next reading goes on from `log`.
  */
 export async function readWritten({ worktree, deadlineAt, git }, log) {
   if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
-  const entries = await readLog(git ?? await gitIn(worktree, deadlineAt));
+  const text = await (git ?? await gitIn(worktree, deadlineAt)).ask(...LOG);
+  if (text === null) return { log, written: [] };
+  const entries = entriesOf(text);
   // Git can drop any entry, so the one that was last is found by counting those like it from
   // the oldest: a dropped one moves the place on, never back to what was there before. With
   // too few of them left, nothing tells what came after it.
@@ -157,7 +163,7 @@ export async function readWritten({ worktree, deadlineAt, git }, log) {
 export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   const wrote = noted.filter(commit => COMMIT_ID.test(commit));
   if (wrote.length === 0) return { commits: [], files: [] };
-  const list = async (...args) => new Set((line(await git("rev-list", "--ignore-missing", ...args, ...wrote)) ?? "").split("\n"));
+  const list = async (...args) => new Set(line(await git("rev-list", "--ignore-missing", ...args, ...wrote)).split("\n"));
   // Git can have removed a commit that no branch holds any more.
   const offered = await (shared?.ref ? list(`^${shared.ref}`) : list("--no-walk"));
   const lacking = await list(`^${head}`);
@@ -173,20 +179,20 @@ async function filesOf(git, commits) {
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {
-  const lacking = new Set((line(await git("rev-list", tip, "--not", other)) ?? "").split("\n"));
+  const lacking = new Set(line(await git("rev-list", tip, "--not", other)).split("\n"));
   return filesOf(git, commits.filter(commit => lacking.has(commit)));
 }
 
 /** Whether the branch a commit landed on still has it, and this one does not. */
 export async function offersWork({ git, head }, { commit, branch }) {
-  const contains = async (wanted, tip) => await git("merge-base", "--is-ancestor", wanted, tip) !== null;
+  const contains = async (wanted, tip) => await git.ask("merge-base", "--is-ancestor", wanted, tip) !== null;
   // A branch rebased, reset or deleted since no longer offers this commit.
   return !await contains(commit, head) && await contains(commit, branch);
 }
 
 // One text per changed file, without the line numbers and object ids that differ
 // when the same change is made on another base. A binary file keeps its ids.
-const changes = patch => (patch ?? "").split(/^(?=diff --git )/m).filter(text => text.startsWith("diff --git "))
+const changes = patch => patch.split(/^(?=diff --git )/m).filter(text => text.startsWith("diff --git "))
   .map(text => text.includes("\n@@ ") ? text.split("\n").filter(row => !/^(?:index |@@ )/.test(row)).join("\n").trimEnd()
     : text.trimEnd());
 
@@ -198,8 +204,8 @@ const changes = patch => (patch ?? "").split(/^(?=diff --git )/m).filter(text =>
  */
 export async function countMissing({ git, head }, commit, files, shared) {
   if (!shared?.ref || files.length === 0 || files.length > FILES_LOOKED_UP) return files.length;
-  const fork = line(await git("merge-base", commit, head));
-  const base = line(await git("merge-base", shared.ref, head));
+  const fork = line(await git.ask("merge-base", commit, head));
+  const base = line(await git.ask("merge-base", shared.ref, head));
   if (!fork || !base) return files.length;
   const patch = ["-p", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
     "--submodule=short"];

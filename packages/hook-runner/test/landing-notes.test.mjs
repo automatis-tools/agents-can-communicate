@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+
+import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+
+import { noteToolCall, noteTurnStart } from "../src/landing.mjs";
+import { repository } from "./landing-fixture.mjs";
+
+// What happens while ACC notes a worktree: other hooks run, and Git can fail.
+
+// c ended where the note is taken, so ACC asks which sessions are still open: after it read Git,
+// before it keeps the note.
+async function noteWith(t, whileNoting, { name = "a", cwd, note = noteTurnStart, before = async () => {} } = {}) {
+  const fixture = await repository(t);
+  const { root, side, hook, turn, state } = fixture;
+  const at = cwd?.(side) ?? side[name];
+  await turn("c", { cwd: at.startsWith(side.a) ? side.a : side.b });
+  await hook("sessionEnd", "c");
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` });
+  const { period } = (await state()).sessions[sessionId].turn;
+  await before(fixture, sessionId);
+  const noted = note({ root, clock: { now: () => new Date().toISOString() }, sessionId, period,
+    deadlineAt: Date.now() + 600_000, cwd: at, openSessions: () => whileNoting(fixture, sessionId) });
+  return { ...fixture, noted };
+}
+
+test("a guest that comes and leaves while the turn's start is noted counts", async t => {
+  const { noted, stop, turn, write } = await noteWith(t, async ({ side, hook, write }) => {
+    await hook("beforeTool", "b", { cwd: side.a });
+    await write("a", "shared.txt", "b's\n");
+    await hook("beforeTool", "b");
+    return [];
+  });
+  await noted;
+  assert.equal(await stop("a"), "");
+  await turn("a");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a peer that begins a turn where it was is still known to work there", async t => {
+  let text;
+  const { noted } = await noteWith(t, async ({ write, stop }) => {
+    await write("a", "shared.txt", "a's\n");
+    text = await stop("a");
+    return [];
+  }, { name: "b" });
+  await noted;
+  assert.match(text, /Commit your work/);
+});
+
+test("a guest that Git places here is seen by a turn that begins before its own note is finished", async t => {
+  const { noted, side, hook, turn, write, stop } = await noteWith(t, async fixture => {
+    await fixture.turn("a");
+    return [];
+  }, { name: "b", note: noteToolCall, cwd: side => path.join(side.a, "nested"),
+    // Only looks like a checkout, so Git goes on to the worktree around it.
+    before: ({ side }) => mkdir(path.join(side.a, "nested", ".git"), { recursive: true }) });
+  await noted;
+  await turn("d", { cwd: side.b });
+  await write("a", "shared.txt", "b's\n");
+  await hook("sessionEnd", "b");
+  assert.equal(await stop("a"), "");
+});
+
+test("of two hooks that note one worktree together, the one that finished first is kept", async t => {
+  let first;
+  const put = async ({ root, state }, sessionId, change) => {
+    const now = await state();
+    now.sessions[sessionId] = change(now.sessions[sessionId]);
+    await writeFile(path.join(root, "landing", "state.json"), JSON.stringify(now));
+  };
+  const { noted, stop } = await noteWith(t, async (fixture, sessionId) => {
+    await put(fixture, sessionId, () => first);
+    return [];
+  }, { note: noteToolCall, before: async (fixture, sessionId) => {
+    // The note is only begun when this hook looks, and the other one's tool works before it reads Git.
+    await put(fixture, sessionId, entry => {
+      // c was a guest of the turn before this one only.
+      for (const item of Object.values(entry.turn.worktrees)) item.visited = false;
+      first = entry;
+      return { ...entry, place: { ...entry.place, period: null, worktree: null }, turn: { ...entry.turn, worktrees: {} } };
+    });
+    await fixture.write("a", "shared.txt", "a's\n");
+  } });
+  await noted;
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a worktree whose files Git could not list is not taken for a clean one", async t => {
+  const { git, side, hook, turn, write, stop } = await repository(t);
+  await write("a", "shared.txt", "the user's\n");
+  const index = path.resolve(side.a, await git(side.a, "rev-parse", "--git-path", "index"));
+  const kept = await readFile(index);
+  await writeFile(index, "no index");
+  await turn("a");
+  await writeFile(index, kept);
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "a");
+  assert.equal(await stop("a"), "");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a session that leaves a branch without commits is noted where it comes", async t => {
+  const { git, side, hook, turn, write, stop } = await repository(t);
+  await turn("c", { cwd: side.b });
+  await git(side.b, "checkout", "-q", "--orphan", "empty");
+  await hook("beforeTool", "b", { cwd: side.a });
+  await write("a", "shared.txt", "b's\n");
+  await hook("sessionEnd", "b");
+  assert.equal(await stop("a"), "");
+});
+
+test("nothing is asked on a note that could not be finished, and the next tool call takes a new one", async t => {
+  const { noted, hook, write, stop } = await noteWith(t, async () => { throw new Error("the store did not answer"); });
+  await assert.rejects(noted, /did not answer/);
+  await write("a", "shared.txt", "perhaps a guest's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "a");
+  assert.equal(await stop("a"), "");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});

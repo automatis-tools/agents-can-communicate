@@ -105,55 +105,6 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
   assert.match(await end(time), /Commit your work/);
 });
 
-// c ended here, so ACC asks which sessions are still open: after it read Git, before it keeps the note.
-async function noteWith(t, whileNoting, name = "a") {
-  const fixture = await repository(t);
-  const { root, side, hook, turn, state } = fixture;
-  await turn("c", { cwd: side[name] });
-  await hook("sessionEnd", "c");
-  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` });
-  const { period } = (await state()).sessions[sessionId].turn;
-  const noted = noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId, period,
-    deadlineAt: Date.now() + 600_000, cwd: side[name], openSessions: () => whileNoting(fixture) });
-  return { ...fixture, noted };
-}
-
-test("a guest that comes and leaves while the turn's start is noted counts", async t => {
-  const { noted, stop, turn, write } = await noteWith(t, async ({ side, hook, write }) => {
-    await hook("beforeTool", "b", { cwd: side.a });
-    await write("a", "shared.txt", "b's\n");
-    await hook("beforeTool", "b");
-    return [];
-  });
-  await noted;
-  assert.equal(await stop("a"), "");
-  await turn("a");
-  await write("a", "shared.txt", "a's\n");
-  assert.match(await stop("a"), /Commit your work/);
-});
-
-test("a peer that begins a turn where it was is still known to work there", async t => {
-  let text;
-  const { noted } = await noteWith(t, async ({ write, stop }) => {
-    await write("a", "shared.txt", "a's\n");
-    text = await stop("a");
-    return [];
-  }, "b");
-  await noted;
-  assert.match(text, /Commit your work/);
-});
-
-test("nothing is asked on a note that could not be finished, and the next tool call takes a new one", async t => {
-  const { noted, hook, write, stop } = await noteWith(t, async () => { throw new Error("the store did not answer"); });
-  await assert.rejects(noted, /did not answer/);
-  await write("a", "shared.txt", "perhaps a guest's\n");
-  assert.equal(await stop("a"), "");
-  await hook("beforeTool", "a");
-  assert.equal(await stop("a"), "");
-  await write("a", "other.txt", "a's\n");
-  assert.match(await stop("a"), /Commit your work/);
-});
-
 for (const [what, come] of [["a tool call", (hook, cwd) => hook("beforeTool", "b", { cwd })],
   ["a new turn", (hook, cwd) => hook("beforeTurn", "b", { cwd })]]) {
   test(`a guest that comes with ${what} into a directory that only looks like a checkout counts`, async t => {

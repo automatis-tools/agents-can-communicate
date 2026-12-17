@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
@@ -62,10 +63,6 @@ async function publish({ root, clock, deadlineAt, sessionId, change, comesTo, la
 // The entry of a session that ACC notes for the first time.
 const NEW = { landed: [], wrote: [], turn: null };
 
-// A worktree as this turn first saw it. What is uncommitted there is somebody else's,
-// and so is every commit in HEAD's log up to its present end.
-const seen = async here => ({ log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false });
-
 // A start that was noted for another turn says nothing about this one. No start is noted
 // while landing is off, so one from before that is of another turn. While it is on, two ids
 // can tell; a hook may come without one.
@@ -97,26 +94,35 @@ async function hasGuest({ sessionId, worktree, sessions, openSessions }) {
  */
 async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, period, turn, begins = false, openSessions }) {
   const at = clock.now();
-  const arrive = worktree => publish({ root, clock, deadlineAt, sessionId, comesTo: worktree, change: known => {
-    const entry = { ...NEW, since: at, at, ...known, ...(begins ? { at, turn } : {}) };
-    const place = known?.place && known.place.checkout === checkout ? known.place : placeOf(null, { period: null, checkout });
+  const arrive = (worktree, here, starts) => publish({ root, clock, deadlineAt, sessionId, comesTo: worktree, change: known => {
+    const entry = { ...NEW, since: at, at, ...known, ...(starts ? { at, turn } : {}) };
+    const place = known?.place && known.place.checkout === checkout && (here === null || known.place.worktree === worktree)
+      ? known.place : placeOf(here, { period: null, checkout });
     return { ...entry, place, ...(turn === null || worktree === null ? {} : { turn: { ...entry.turn,
       worktrees: { [worktree]: { visited: false }, ...entry.turn.worktrees } } }) };
   } });
-  let sessions = await arrive(checkout ?? null);
-  begins = false;
+  let sessions = await arrive(checkout ?? null, null, begins);
   const here = checkout === null ? null : await readWorktree(cwd, deadlineAt);
   const worktree = here?.worktree ?? null;
   // Git can pass over a directory that only looks like a checkout.
-  if (worktree !== null && worktree !== checkout) sessions = await arrive(worktree);
+  if (worktree !== null && worktree !== checkout) sessions = await arrive(worktree, here, false);
   let item = null;
   if (turn !== null && here !== null) {
-    item = turn.worktrees[worktree]?.log !== undefined ? { log: await readLogEnd(here) } : await seen(here);
-    if (item.uncommitted !== undefined && await hasGuest({ sessionId, worktree, sessions, openSessions })) item.visited = true;
+    item = { log: await readLogEnd(here) };
+    // This turn is here for the first time: what is here is somebody else's.
+    if (turn.worktrees[worktree]?.log === undefined) {
+      Object.assign(item, { uncommitted: await readUncommitted(here), wrote: false },
+        await hasGuest({ sessionId, worktree, sessions, openSessions }) && { visited: true });
+    }
   }
-  await publish({ root, clock, deadlineAt, sessionId, change: known => turn !== null && known?.turn?.at !== turn.at ? known
-    : { ...known, place: placeOf(here, { period, checkout }), ...(item === null ? {} : { turn: { ...known.turn,
-      worktrees: { ...known.turn.worktrees, [worktree]: { ...known.turn.worktrees[worktree], ...item } } } }) } });
+  await publish({ root, clock, deadlineAt, sessionId, change: known => {
+    if (turn !== null && known?.turn?.at !== turn.at) return known;
+    const place = placeOf(here, { period, checkout }), noted = known.turn?.worktrees[worktree];
+    if (item === null) return { ...known, place };
+    // A hook that ran beside this one finished the note, and its tool may have worked here since.
+    if (noted?.log !== undefined && isDeepStrictEqual(known.place, place)) return known;
+    return { ...known, place, turn: { ...known.turn, worktrees: { ...known.turn.worktrees, [worktree]: { ...noted, ...item } } } };
+  } });
 }
 
 /**
