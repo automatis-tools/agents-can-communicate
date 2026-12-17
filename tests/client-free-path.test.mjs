@@ -128,6 +128,17 @@ test("a shell tool still loads files relative to its directory, and gets its arg
     .catch(error => error)).stdout, /^beside\|above\|top\|/);
 });
 
+test("a link to a directory with a colon in its name adds nothing to PATH", { skip }, async t => {
+  const f = await fixture(t);
+  const real = await f.command("one:two/bin", "codex");
+  await f.command("one:two/bin", "tool");
+  await symlink(real, path.join(f.root, "plain"));
+  const filtered = clientFreePath(path.join(f.root, "plain"), { links: f.links });
+  assert.equal(filtered.includes(path.delimiter), false);
+  assert.equal((await run("tool", [], { env: { PATH: filtered } })).stdout, "tool");
+  await assert.rejects(run("codex", [], { env: { PATH: filtered } }), { code: "ENOENT" });
+});
+
 test("the root of the file system can be an entry too", { skip }, async t => {
   const f = await fixture(t);
   // Nobody puts a client there for a test, so one of its directories stands for it.
