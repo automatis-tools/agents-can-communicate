@@ -4,9 +4,8 @@
 // fixture's home while the test removed it.
 //
 // A client shares its directory with other commands: an npm install puts it
-// beside node. Such a directory is replaced by one with everything else in it.
-import { accessSync, closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
-  readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+// beside node. Such a directory is replaced by one with links to everything else.
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 /** The command of every adapter's client. A test compares it with the adapters;
@@ -25,38 +24,31 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-function needsItsPath(file) {
-  let descriptor;
-  try {
-    // Opening a pipe would wait for its writer.
-    if (!statSync(file).isFile()) return false;
-    accessSync(file, constants.X_OK);
-    descriptor = openSync(file, "r");
-    const head = Buffer.alloc(2);
-    return head.toString("latin1", 0, readSync(descriptor, head)) === "#!";
-  } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
-}
-
-const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
-
-// A script finds its own files from the path it was started by, so it is started
-// by its real one. A program gets a link: it can act on the name it was called.
-//
-// ACC starts npm as `node <npm on PATH>`, so the script's stand-in is valid for Node
-// as well as for sh. To Node its second line is a string and a comment, and the third
-// starts the real file as the main module. sh never gets to the third.
-function stand(file, replacement) {
-  if (needsItsPath(file)) {
-    writeFileSync(replacement, `#!/bin/sh
-":" //; exec ${shellWord(file)} "$@"
-process.argv[1] = ${JSON.stringify(file)}; require("node:module").runMain();
-`, { mode: 0o755 });
-  } else symlinkSync(file, replacement);
-}
-
 function newDirectory(links) {
   mkdirSync(links, { recursive: true });
   return mkdtempSync(path.join(links, "path-"));
+}
+
+/**
+ * A directory with links to what `entry` holds, without the clients. A command can
+ * look for its own files from the path it was started by, as `../lib`, so what is
+ * beside `entry` is linked beside the replacement too.
+ */
+function standIn(entry, links) {
+  // The system's own: realpathSync takes `link/..` out of the text first.
+  const real = realpathSync.native(entry);
+  const above = newDirectory(links);
+  const directory = path.join(above, path.basename(real));
+  mkdirSync(directory);
+  for (const name of readdirSync(entry)) {
+    if (!CLIENT_COMMANDS.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
+  }
+  let beside = [];
+  try { beside = readdirSync(path.dirname(real)); } catch { /* Only what may be listed can be linked. */ }
+  for (const name of beside) {
+    if (name !== path.basename(real)) symlinkSync(path.join(path.dirname(real), name), path.join(above, name));
+  }
+  return directory;
 }
 
 /**
@@ -70,12 +62,7 @@ export function clientFreePath(searchPath, { links }) {
   const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
   const replaced = new Map();
   for (const entry of new Set(entries)) {
-    if (!holdsClient(entry)) continue;
-    const directory = newDirectory(links);
-    for (const name of readdirSync(entry)) {
-      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) stand(entryFile(entry, name), path.join(directory, name));
-    }
-    replaced.set(entry, directory);
+    if (holdsClient(entry)) replaced.set(entry, standIn(entry, links));
   }
   return entries.map(entry => replaced.get(entry) ?? entry).join(path.delimiter);
 }

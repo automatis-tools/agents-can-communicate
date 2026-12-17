@@ -45,7 +45,7 @@ test("a directory loses its client and keeps its other commands, in its place", 
     { links: f.links }).split(path.delimiter);
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
-  assert.equal(path.dirname(entries[1]), f.links);
+  assert.equal(path.dirname(path.dirname(entries[1])), f.links);
   assert.deepEqual(await readdir(entries[1]), ["tool"]);
   const env = { PATH: entries.join(path.delimiter) };
   assert.equal((await run("tool", [], { env })).stdout, "tool", "an earlier directory still wins");
@@ -120,9 +120,14 @@ test("a shell tool still loads files relative to its directory, and gets its arg
     { env: { PATH: join(filtered, "/usr/bin", "/bin") } }).catch(error => error);
   assert.equal(failed.stdout, "beside|above|tool|two words||$HOME '*'|");
   assert.equal(failed.code, 3);
+  // The same through a link to the directory: the system goes up from where it leads.
+  await symlink(bin, path.join(f.root, "linked"));
+  const linked = clientFreePath(path.join(f.root, "linked"), { links: f.links });
+  assert.match((await run("tool", [], { env: { PATH: join(linked, "/usr/bin", "/bin") } })
+    .catch(error => error)).stdout, /^beside\|above\|/);
 });
 
-test("what is not a script that runs is linked, so it acts as it did", { skip }, async t => {
+test("every other entry is a link to the real one, so it acts as it did", { skip }, async t => {
   const f = await fixture(t);
   const bin = await f.command("bin", "codex");
   await writeFile(path.join(bin, "notes"), "#!/bin/sh\n", { mode: 0o644 });
@@ -141,8 +146,10 @@ test("what is not a script that runs is linked, so it acts as it did", { skip },
 // npm's layout: bin/npm is a relative link to a script that loads its neighbours.
 test("a command that is itself a relative link still finds its own files", { skip }, async t => {
   const f = await fixture(t);
-  const bin = await f.command("bin", "codex");
-  const lib = path.join(f.root, "lib/node_modules/npm/bin");
+  const odd = "a\nline\u2028process.exit(9)//";
+  const bin = await f.command(`${odd}/bin`, "codex");
+  await writeFile(path.join(bin, "package.json"), '{"type":"module"}');
+  const lib = path.join(f.root, odd, "lib/node_modules/npm/bin");
   await mkdir(lib, { recursive: true });
   await writeFile(path.join(lib, "version.cjs"), "module.exports = '1.2.3';");
   // As npm's does, it loads what is beside its real path; some also ask who is main.
