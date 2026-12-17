@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { keepFromAging } from "./session-lock.mjs";
 import { SLOW_HOOK_CLOCK } from "./slow-clock.mjs";
 
 // Instrument only the pause point. The installed executable, record writes,
@@ -59,6 +60,7 @@ export async function crashHook(packed, { boundary, payload, participantId = "cr
         timer = setTimeout(() => reject(new Error("hook did not reach crash checkpoint")), 120_000);
       }),
     ]);
+    await keepFromAging(packed.env.ACC_DATA_HOME, child.pid);
     child.kill("SIGKILL");
     const [, signal] = await exited;
     if (signal !== "SIGKILL") throw new Error(`fixture was not killed: ${signal}`);

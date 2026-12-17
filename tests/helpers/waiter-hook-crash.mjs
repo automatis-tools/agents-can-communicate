@@ -3,6 +3,7 @@ import { fork } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { keepFromAging } from "./session-lock.mjs";
 import { SLOW_HOOK_CLOCK } from "./slow-clock.mjs";
 
 // These loader edits only pause installed executables and report store opens.
@@ -89,7 +90,7 @@ function startFixture(bootstrap, packed, payload, participantId, role) {
     resolve({ ...exit, stdout, stderr });
   }));
   child.stdin.end(JSON.stringify(payload));
-  return { messages, finished,
+  return { messages, finished, pid: child.pid,
     reached: stage => new Promise((resolve, reject) => {
       const item = { stage, resolve, reject, timer: setTimeout(() => {
         pending.splice(pending.indexOf(item), 1);
@@ -123,6 +124,7 @@ export async function crashHolderWithWaitingHook(packed, { payload, participantI
     await waiter.reached("waiter-contended");
     holder.release("before-open");
     await holder.reached("after-journal");
+    await keepFromAging(packed.env.ACC_DATA_HOME, holder.pid);
     assert.equal((await holder.stop()).signal, "SIGKILL");
     const waiterExit = await waiter.finished;
     assert.equal(waiterExit.code, 0, waiterExit.stderr);

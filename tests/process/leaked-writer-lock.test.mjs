@@ -12,6 +12,7 @@ import { withWriterMutex } from "../../packages/storage-filesystem/src/writer-mu
 import { fixtureOwnerEnv } from "../helpers/fixture-owner.mjs";
 import { processFixtureEnv } from "../helpers/process-env.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { AHEAD_MS } from "../helpers/slow-clock.mjs";
 import { sourceHook } from "../helpers/source-hook.mjs";
 
 const run = promisify(execFile);
@@ -123,8 +124,10 @@ test("a session can still attach after a hook was killed holding the lock", asyn
   const [workspaceId] = await readdir(workspaces);
   const directory = path.join(workspaces, workspaceId, "locks", "writer.lock");
   await mkdir(directory, { recursive: true });
+  // Taken later than now: a lock a minute old is taken back for its age, and the hook,
+  // on its slow clock, waits for longer than that. Only its dead owner can free this one.
   await writeFile(path.join(directory, "owner.json"), `${JSON.stringify({
-    pid: await departed(), token: "leaked", acquiredAt: new Date().toISOString(),
+    pid: await departed(), token: "leaked", acquiredAt: new Date(Date.now() + AHEAD_MS).toISOString(),
   })}\n`);
 
   await place.attach("second");
