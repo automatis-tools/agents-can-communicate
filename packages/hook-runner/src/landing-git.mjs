@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
@@ -122,12 +123,11 @@ export const changedSince = (before, now) => now === null ? []
 // HEAD's whole log in this worktree, newest first.
 const readLog = async git => (await git("log", "-g", "--encoding=UTF-8", "--date=raw",
   "--format=%H%x1f%gd%x1f%gs", "HEAD") ?? "").split("\n").filter(entry => entry !== "");
-// An entry's commit and second. Entries can share both, so a position also says how many do.
-const keyOf = entry => entry.split("\x1f", 2).join(" ");
-const positionOf = entries => {
-  const last = entries.length === 0 ? null : keyOf(entries[0]);
-  return { last, alike: entries.filter(entry => keyOf(entry) === last).length };
-};
+// Stands for an entry's commit, second and action; what the action says is not kept. Two
+// entries can have all three the same, so a position also tells how many do.
+const keyOf = entry => createHash("sha256").update(entry).digest("hex");
+const positionOf = entries => ({ last: entries.length === 0 ? null : keyOf(entries[0]),
+  alike: entries.filter(entry => entry === entries[0]).length });
 
 /** The present end of HEAD's log in this worktree: what comes later is after it. */
 export const readLogEnd = async ({ git }) => positionOf(await readLog(git));
@@ -142,8 +142,9 @@ export async function readWritten({ worktree, deadlineAt, git }, log) {
   // Git can drop any entry, so the one that was last is found by counting those like it from
   // the oldest: a dropped one moves the place on, never back to what was there before. With
   // too few of them left, nothing tells what came after it.
-  const like = entries.flatMap((entry, at) => keyOf(entry) === log.last ? [at] : []);
-  const added = log.last === null ? entries.length : like.at(-log.alike) ?? 0;
+  let left = log.alike;
+  const added = log.last === null ? entries.length
+    : Math.max(0, entries.findLastIndex(entry => keyOf(entry) === log.last && --left === 0));
   return { log: positionOf(entries), written: entries.slice(0, added).map(entry => entry.split("\x1f"))
     .filter(([commit, , what]) => COMMIT_ID.test(commit) && WROTE.test(what ?? "")).map(([commit]) => commit).reverse() };
 }
