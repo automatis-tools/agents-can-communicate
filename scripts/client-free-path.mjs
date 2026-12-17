@@ -4,21 +4,16 @@
 // fixture's home while the test removed it.
 //
 // A client shares its directory with other commands: an npm install puts it
-// beside node. Such a directory is replaced by one with links to what the suite
-// itself starts. A copy of all the rest would have to behave like the original for
-// commands nobody here runs.
+// beside node. Such a directory is replaced by one with links to everything else in
+// it, so no command gives way to another one of its name further along the PATH. A
+// launcher that looks for `../lib` from its own path does not find it there; the
+// suite starts none.
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 /** The command of every adapter's client. A test compares it with the adapters;
  * the runner does not load them for seven names. */
 export const CLIENT_COMMANDS = Object.freeze(["agy", "claude", "codex", "gemini", "grok", "kimi", "pi"]);
-
-/** What the tests start by name and the system's own directories need not have. A
- * test that starts another such command names it here, or does not find it. */
-export const SUITE_COMMANDS = Object.freeze(["git", "node", "npm", "npx", "pwsh", "python3"]);
-// A package can put a client there too, and scripts use any of the others.
-const SYSTEM_DIRECTORIES = ["/usr/bin", "/bin"];
 
 /** `name` in a PATH entry, as an exec finds it. path.join would take `link/..` out
  * before the file system has followed the link, and so name another directory. */
@@ -44,14 +39,13 @@ function newDirectory(links) {
  * An empty or relative entry is left out: it names a directory of whichever
  * process searches it, and a test starts processes where a client may be.
  */
-export function clientFreePath(searchPath, { links, system = SYSTEM_DIRECTORIES }) {
+export function clientFreePath(searchPath, { links }) {
   const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
   const replaced = new Map();
   for (const entry of new Set(entries)) {
     if (!holdsClient(entry)) continue;
     const directory = newDirectory(links);
-    const names = system.includes(entry) ? readdirSync(entry) : SUITE_COMMANDS.filter(name => holds(entry, name));
-    for (const name of names) {
+    for (const name of readdirSync(entry)) {
       if (!CLIENT_COMMANDS.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
     }
     replaced.set(entry, directory);
