@@ -53,7 +53,8 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
 const seen = async here => ({ commonDir: here.commonDir, log: await readLogLength(here),
   uncommitted: await readUncommitted(here), wrote: false });
 
-const withWritten = (wrote, written) => [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
+const withWritten = (wrote, written) => written.length === 0 ? wrote
+  : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
@@ -194,7 +195,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   const shared = await readShared(here);
   const { written } = await readWritten(here, before.log);
   const wrote = withWritten(mine.wrote, written);
-  const own = await readOwnCommits(here, { since: mine.since, wrote, shared });
+  const own = await readOwnCommits(here, { wrote, shared });
 
   let request = null, text = null;
   const holds = canHold && !isSharedBranch(here.branch, shared);

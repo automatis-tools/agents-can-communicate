@@ -10,7 +10,6 @@ import { hermeticEnv, installedGit } from "@agents-can-communicate/cli/hook-supp
 // More changed files than this is a tree nobody edited by hand: an unpacked
 // archive, a build. It is not compared file by file.
 const FILES_COMPARED = 2_000;
-const REFLOG_ENTRIES = 500;
 const COMMITS_LANDED = 200;
 // More common files than this are not looked up one by one in the branch's history.
 const FILES_LOOKED_UP = 50;
@@ -119,34 +118,38 @@ export async function readUncommitted({ worktree, deadlineAt }) {
 export const changedSince = (before, now) => now === null ? []
   : Object.keys(now).filter(file => before[file] !== now[file]);
 
+// HEAD's whole log in this worktree, newest first, read at once: a length and entries that
+// were read one after the other could be of two different moments.
+const readLog = async git => (line(await git("log", "-g", "--format=%H%x1f%gs", "HEAD")) ?? "").split("\n")
+  .filter(entry => entry !== "").map(entry => entry.split("\x1f"));
+
 /** How many entries HEAD's log has in this worktree: those that come later are above this number. */
-export const readLogLength = async ({ git }) => Number(line(await git("rev-list", "-g", "--count", "HEAD")) ?? 0);
+export const readLogLength = async ({ git }) => (await readLog(git)).length;
 
 /**
  * The commits written in a worktree since HEAD's log had `log` entries, oldest first, on
  * whatever branch. With its present length, to go on from. A removed worktree has none.
  */
-export async function readWritten({ worktree, deadlineAt }, log) {
+export async function readWritten({ worktree, deadlineAt, git }, log) {
   if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
-  const git = await gitIn(worktree, deadlineAt);
-  const length = await readLogLength({ git });
+  const entries = await readLog(git ?? await gitIn(worktree, deadlineAt));
   // Git drops old entries in time. Then this finds fewer new ones, never an older one.
-  if (length <= log) return { log: length, written: [] };
-  const entries = line(await git("log", "-g", `--max-count=${Math.min(length - log, REFLOG_ENTRIES)}`,
-    "--format=%H%x1f%gs", "HEAD")) ?? "";
-  return { log: length, written: entries.split("\n").map(entry => entry.split("\x1f"))
+  return { log: entries.length, written: entries.slice(0, Math.max(0, entries.length - log))
     .filter(([, what]) => WROTE.test(what ?? "")).map(([commit]) => commit).reverse() };
 }
 
 /**
- * What this branch offers of the session's commits `wrote`, and the files they changed.
- * A merge counts with the files it resolved, never with everything it brought in.
+ * What this branch offers of the session's commits `wrote`, newest first, and the files
+ * they changed. No date is asked: a rebase can keep an old one. A merge counts with the
+ * files it resolved, never with everything it brought in.
  */
-export async function readOwnCommits({ git, head }, { since, wrote, shared }) {
+export async function readOwnCommits({ git, head }, { wrote, shared }) {
   if (wrote.length === 0) return { commits: [], files: [] };
-  const here = (line(await git("rev-list", `--since=${Math.floor(Date.parse(since) / 1_000)}`, head,
-    ...(shared?.ref ? ["--not", shared.ref] : []))) ?? "").split("\n");
-  const commits = here.filter(commit => wrote.includes(commit)).slice(0, COMMITS_LANDED);
+  const list = async (...args) => new Set((line(await git("rev-list", "--ignore-missing", ...args, ...wrote)) ?? "").split("\n"));
+  // Git can have removed a commit that no branch holds any more.
+  const offered = await (shared?.ref ? list(`^${shared.ref}`) : list("--no-walk"));
+  const lacking = await list(`^${head}`);
+  const commits = wrote.filter(commit => offered.has(commit) && !lacking.has(commit)).reverse().slice(0, COMMITS_LANDED);
   return { commits, files: await filesOf(git, commits) };
 }
 

@@ -174,6 +174,24 @@ test("what a session left uncommitted is still its own when it comes back", asyn
   assert.match(await stop("x"), /Commit your work/);
 });
 
+test("a session's commit is its own on another branch it brings it to", async t => {
+  const { git, hook, at, add, tool, write, stop } = await room(t);
+  for (const name of ["x", "y", "z"]) await add(name);
+  await tool("y");
+  await write("y");
+  await git(at("y"), "commit", "-q", "-a", "-m", "y");
+  await stop("y");
+  await tool("x");
+  await write("x");
+  await git(at("x"), "commit", "-q", "-a", "-m", "x");
+  await tool("x", at("z"));
+  await git(at("z"), "merge", "-q", "--ff-only", "added-x");
+  await writeFile(path.join(at("z"), "other.txt"), "changed\n");
+  await git(at("z"), "commit", "-q", "-a", "-m", "z");
+  const { stdout } = await hook("turnEnd", "x", { cwd: at("z") });
+  assert.match(stdout, /git merge/, "this branch and the peer's do conflict");
+});
+
 test("a session goes on after the worktree it left is removed", async t => {
   const { repo, git, at, add, tool, write, stop } = await room(t);
   for (const name of ["x", "y"]) await add(name);

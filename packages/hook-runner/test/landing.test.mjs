@@ -173,6 +173,37 @@ test("a cherry-pick of a commit whose subject starts like a fast-forward is the 
   assert.deepEqual(landings(await state()).map(item => item.commits), [[await git(side.a, "rev-parse", "HEAD")]]);
 });
 
+test("a commit that a rebase gave an old date is still the session's", async t => {
+  const { repo, side, git, write, commit, stop, state } = await repository(t);
+  await writeFile(path.join(repo, "third.txt"), "new\n");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "upstream");
+  await write("a", "shared.txt", "ONE\n");
+  await git(side.a, "commit", "-q", "-a", "-m", "work", "--date=2001-01-01T00:00:00Z");
+  await git(side.a, "rebase", "-q", "--committer-date-is-author-date", "main");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[await git(side.a, "rev-parse", "HEAD")]]);
+  await write("b", "shared.txt", "uno\n");
+  await commit("b");
+  assert.match(await stop("b"), /git merge/);
+});
+
+test("a commit that Git removed since does not stop the others from landing", async t => {
+  const { side, git, hook, write, commit, stop, state } = await repository(t);
+  await write("a", "shared.txt", "dropped\n");
+  const dropped = await commit("a");
+  await hook("beforeTool", "a", { cwd: side.a });
+  await git(side.a, "reset", "-q", "--hard", "HEAD~1");
+  await git(side.a, "reflog", "expire", "--expire=now", "--all");
+  await git(side.a, "gc", "-q", "--prune=now");
+  await assert.rejects(git(side.a, "cat-file", "-e", dropped));
+  await hook("beforeTool", "a", { cwd: side.a });
+  await write("a", "other.txt", "changed\n");
+  const kept = await commit("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[kept]]);
+});
+
 test("plan mode is never held", async t => {
   const { write, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
