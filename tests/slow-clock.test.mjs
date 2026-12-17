@@ -24,6 +24,19 @@ test("a timer still ahead after an advance waits only for the rest of its delay"
   assert.ok(at >= 200 && at < 300, `it fired at ${at} ms`);
 });
 
+test("an abort signal's limit is this clock's, and the real one is back after restore", async t => {
+  const original = AbortSignal.timeout;
+  const clock = slowClock(t);
+  const signal = AbortSignal.timeout(100);
+  await clock.advance(90);
+  assert.equal(signal.aborted, false);
+  await clock.advance(10);
+  assert.equal(signal.aborted, true);
+  assert.equal(signal.reason.name, "TimeoutError");
+  clock.restore();
+  assert.equal(AbortSignal.timeout, original);
+});
+
 test("a cleared timer stays cleared, before and after an advance", async t => {
   const clock = slowClock(t);
   const fired = [];

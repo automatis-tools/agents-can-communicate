@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile }
-  from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -13,6 +12,7 @@ import { resolveExecutable, runExecutable } from "@agents-can-communicate/adapte
 import { runNpm } from "../helpers/npm-run.mjs";
 import { preparePackedArchive } from "../helpers/packed-template.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { onSlowHookClock } from "../helpers/slow-clock.mjs";
 
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "..", "..");
@@ -194,7 +194,7 @@ test("a clean install runs the CLI and attaches a session", async t => {
   assert.notEqual(acc, null, `npm linked no acc command into ${bin}`);
   assert.notEqual(hook, null, `npm linked no acc-hook command into ${bin}`);
 
-  const child = runExecutable(hook, ["kimi", "sessionStart"], { cwd: consumer, env });
+  const child = runExecutable(hook, ["kimi", "sessionStart"], { cwd: consumer, env: onSlowHookClock(env) });
   child.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart",
     session_id: "packaged-probe", cwd: consumer, source: "startup" }));
   await child;

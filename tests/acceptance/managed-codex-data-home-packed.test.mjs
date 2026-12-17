@@ -6,7 +6,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { platformDataHome } from "../../packages/cli/src/index.mjs";
 import { createPackedAcc } from "../helpers/packed-acc.mjs";
-import { SLOW_HOOK_CLOCK } from "../helpers/slow-clock.mjs";
+import { onSlowHookClock } from "../helpers/slow-clock.mjs";
 import { createUpdateRegistry } from "../helpers/update-registry.mjs";
 const run = promisify(execFile);
 const windows = process.platform === "win32";
@@ -67,7 +67,7 @@ test("managed refresh keeps generated Codex hooks and skills in the enrolled dat
     // The shim and what it starts are the installed ones; only the clock of the hook
     // is slow, which past its five seconds would leave no binding.
     const pending = runShim(shim, ["session-start"], { cwd: f.project,
-      env: { ...env, NODE_OPTIONS: `--import=${SLOW_HOOK_CLOCK}` } });
+      env: onSlowHookClock(env) });
     pending.child.stdin.end(JSON.stringify({ hook_event_name: "SessionStart", session_id: nativeId,
       cwd: f.project, source: "startup" }));
     const output = await pending;
