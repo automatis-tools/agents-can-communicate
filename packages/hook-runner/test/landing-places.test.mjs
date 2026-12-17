@@ -113,6 +113,11 @@ test("reading a repository runs none of its programs and writes nothing to it", 
   await commit("a");
   await write("b", "other.txt", "changed\n");
   await commit("b");
+  // Git checks a signature only where a commit has one.
+  const signed = path.join(base, "signed");
+  await writeFile(signed, (await git(side.b, "cat-file", "commit", "HEAD")).replace("\n\n",
+    "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n"));
+  await git(side.b, "reset", "-q", "--hard", await git(side.b, "hash-object", "-t", "commit", "-w", signed));
   for (const [key, value] of [["core.fsmonitor", spy("fsmonitor")], ["filter.own.clean", spy("clean")],
     ["filter.own.process", spy("process")], ["filter.own.required", "true"], ["diff.own.textconv", spy("textconv")],
     ["diff.own.command", spy("diff")], ["diff.external", spy("external")], ["merge.own.driver", spy("merge")],
