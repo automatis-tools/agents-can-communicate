@@ -33,12 +33,13 @@ test("the clients are the commands the adapters start", async () => {
   assert.deepEqual([...CLIENT_COMMANDS].sort(), adapters.map(adapter => adapter.client.command).sort());
 });
 
-test("a directory with a client keeps what the suite starts, in its place", { skip }, async t => {
+test("a directory loses its client and keeps its other commands, in its place", { skip }, async t => {
   const f = await fixture(t);
   const first = await f.command("first", "early");
   const shared = await f.command("shared", "codex");
-  for (const name of ["git", "other"]) await f.command("shared", name);
-  const last = await f.command("last", "git", "printf shadowed");
+  for (const name of ["git", "ps"]) await f.command("shared", name);
+  const last = await f.command("last", "git", "printf unshadowed");
+  await f.command("last", "ps", "printf unshadowed");
   const missing = path.join(f.root, "missing");
 
   const entries = clientFreePath(join(first, shared, missing, last, shared),
@@ -46,29 +47,24 @@ test("a directory with a client keeps what the suite starts, in its place", { sk
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
   assert.equal(path.dirname(entries[1]), f.links);
-  assert.deepEqual(await readdir(entries[1]), ["git"]);
+  assert.deepEqual((await readdir(entries[1])).sort(), ["git", "ps"]);
   const env = { PATH: entries.join(path.delimiter) };
-  assert.equal((await run("git", [], { env })).stdout, "git", "an earlier directory still wins");
-  for (const name of ["codex", "other"]) await assert.rejects(run(name, [], { env }), { code: "ENOENT" });
-  assert.deepEqual((await readdir(shared)).sort(), ["codex", "git", "other"], "the real directory is unchanged");
+  for (const name of ["git", "ps"]) {
+    assert.equal((await run(name, [], { env })).stdout, name, "an earlier directory still wins");
+  }
+  await assert.rejects(run("codex", [], { env }), { code: "ENOENT" });
+  assert.deepEqual((await readdir(shared)).sort(), ["codex", "git", "ps"], "the real directory is unchanged");
 });
 
-test("a system directory with a client keeps all its other commands", { skip }, async t => {
-  const f = await fixture(t);
-  const system = await f.command("system", "pi");
-  for (const name of ["git", "tar"]) await f.command("system", name);
-  assert.deepEqual((await readdir(clientFreePath(system, { links: f.links, system: [system] }))).sort(), ["git", "tar"]);
-});
-
-test("a directory that can only be searched is handled like any other", {
+// Its other commands cannot be kept, and leaving them out would be silent.
+test("a client in a directory that cannot be listed is reported", {
   skip: skip || process.getuid() === 0 && "root lists every directory",
 }, async t => {
   const f = await fixture(t);
   const hidden = await f.command("hidden", "codex");
-  await f.command("hidden", "git");
   await chmod(hidden, 0o111);
   try {
-    assert.deepEqual(await readdir(clientFreePath(hidden, { links: f.links })), ["git"]);
+    assert.throws(() => clientFreePath(hidden, { links: f.links }), { code: "EACCES" });
   } finally { await chmod(hidden, 0o755); }
 });
 
