@@ -4,7 +4,7 @@ import path from "node:path";
 import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
-import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogLength,
+import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
   readOwnCommits, readShared, readUncommitted, readWorktree, readWritten } from "./landing-git.mjs";
 
 // Landing: whoever finishes second merges what the first one finished
@@ -16,6 +16,7 @@ import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCh
 const SAME_REQUEST = 2;
 const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
+// As many as fit in one command line on Windows; a session's oldest ones leave first.
 const COMMITS_KEPT = 500;
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
@@ -49,8 +50,8 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
 }
 
 // A worktree as this turn first saw it. What is uncommitted there is somebody else's,
-// and so is every commit in HEAD's log up to this length.
-const seen = async here => ({ commonDir: here.commonDir, log: await readLogLength(here),
+// and so is every commit in HEAD's log up to its present end.
+const seen = async here => ({ commonDir: here.commonDir, log: await readLogEnd(here),
   uncommitted: await readUncommitted(here), wrote: false });
 
 const withWritten = (wrote, written) => written.length === 0 ? wrote
@@ -88,7 +89,7 @@ export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) 
   const before = turn.worktrees[turn.place];
   if (before !== undefined) {
     const { log, written } = await readWritten({ worktree: turn.place, deadlineAt }, before.log);
-    if (log !== before.log) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
+    if (log.length !== before.log.length || log.last !== before.log.last) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
   }
   let place = await nearestCheckout(cwd);
   if (place === turn.place) return;
@@ -96,7 +97,7 @@ export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) 
   place = here?.worktree ?? null;
   if (place === turn.place) return;
   await change(place, here === null ? null
-    : turn.worktrees[place] === undefined ? await seen(here) : { log: await readLogLength(here) }, { to: place });
+    : turn.worktrees[place] === undefined ? await seen(here) : { log: await readLogEnd(here) }, { to: place });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
