@@ -49,10 +49,12 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
     });
 }
 
+// The entry of a session that ACC notes for the first time.
+const NEW = { landed: [], wrote: [], turn: null };
+
 // A worktree as this turn first saw it. What is uncommitted there is somebody else's,
 // and so is every commit in HEAD's log up to its present end.
-const seen = async here => ({ commonDir: here.commonDir, log: await readLogEnd(here),
-  uncommitted: await readUncommitted(here), wrote: false });
+const seen = async here => ({ log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false });
 
 // A start that was noted for another turn says nothing about this one. No start is noted
 // while landing is off, so one from before that is of another turn. While it is on, two ids
@@ -63,6 +65,9 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
 const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
+// Where a session works and since which `on` ACC knows it; the worktree is null outside Git.
+const placeOf = (here, period) => ({ period, worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null });
+
 /**
  * Note where a turn starts, so its end can tell this session's work from what
  * the user, a peer or an earlier turn had left in the worktree. A message that joins
@@ -70,18 +75,17 @@ const withWritten = (wrote, written) => written.length === 0 ? wrote
  */
 export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null }) {
   const running = turnId === null ? null : (await readState(root)).sessions[sessionId]?.turn;
-  if (running?.id === turnId && isTurn(running, { period, turnId })) {
-    return noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId, turn: running });
+  if (running?.id === turnId && running.period === period) {
+    return noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId });
   }
   const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
   // The last turn's note goes first: should Git not answer, this turn has none.
-  await publish({ ...note, change: known => ({ at, since: known?.since ?? at, landed: known?.landed ?? [],
-    wrote: known?.wrote ?? [], turn: null }) });
+  await publish({ ...note, change: known => ({ ...NEW, since: at, ...known, at, place: undefined, turn: null }) });
   const here = await readWorktree(cwd, deadlineAt);
-  const place = here?.worktree ?? null;
-  const worktrees = here === null ? {} : { [place]: await seen(here) };
-  await publish({ ...note, change: known => ({ ...known, turn: { id: turnId, period, at, place, worktrees, requests: {} } }) });
+  const worktrees = here === null ? {} : { [here.worktree]: await seen(here) };
+  await publish({ ...note, change: known => ({ ...known, place: placeOf(here, period),
+    turn: { id: turnId, period, at, worktrees, requests: {} } }) });
 }
 
 /**
@@ -89,26 +93,34 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, p
  * moved to. A turn that the user interrupts runs no hook at its end: what was noted
  * here is the session's, and what came later can be the user's. What a worktree holds
  * before the session's first call there, or gains while it is away, is somebody else's.
+ * Where it works is noted for its peers also when this turn's start is not known.
  */
-export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, turn }) {
-  turn ??= (await readState(root)).sessions[sessionId]?.turn;
-  if (!isTurn(turn, { period, turnId })) return;
-  const change = (place, item, { written = [], to = turn.place } = {}) => publish({ root, clock, sessionId, deadlineAt,
-    change: known => known?.turn?.at !== turn.at ? known : { ...known, wrote: withWritten(known.wrote, written),
-      turn: { ...known.turn, place: to, worktrees: item === null ? known.turn.worktrees
-        : { ...known.turn.worktrees, [place]: { ...known.turn.worktrees[place], ...item } } } } });
-  const before = turn.worktrees[turn.place];
+export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null }) {
+  const mine = (await readState(root)).sessions[sessionId];
+  const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
+  const at = clock.now();
+  // `worktree` and `item` are what this turn now knows of one worktree.
+  const change = ({ worktree, item, written = [], place = mine?.place }) => publish({ root, clock, sessionId, deadlineAt,
+    change: known => known?.turn?.at !== mine?.turn?.at ? known : { ...NEW, since: at, at, ...known, place,
+      ...(item ? { wrote: withWritten(known.wrote, written), turn: { ...known.turn, worktrees: { ...known.turn.worktrees,
+        [worktree]: { ...known.turn.worktrees[worktree], ...item } } } } : {}) } });
+  const before = turn?.worktrees[mine.place?.worktree];
   if (before !== undefined) {
-    const { log, written } = await readWritten({ worktree: turn.place, deadlineAt }, before.log);
-    if (log.last !== before.log.last || log.alike !== before.log.alike) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
+    const { worktree } = mine.place;
+    const { log, written } = await readWritten({ worktree, deadlineAt }, before.log);
+    if (log.last !== before.log.last || log.alike !== before.log.alike) {
+      await change({ worktree, item: { log, ...(written.length > 0 ? { wrote: true } : {}) }, written });
+    }
   }
-  let place = await nearestCheckout(cwd);
-  if (place === turn.place) return;
-  const here = place === null ? null : await readWorktree(cwd, deadlineAt);
-  place = here?.worktree ?? null;
-  if (place === turn.place) return;
-  await change(place, here === null ? null
-    : turn.worktrees[place] === undefined ? await seen(here) : { log: await readLogEnd(here) }, { to: place });
+  const isThere = worktree => mine?.place?.period === period && mine.place.worktree === worktree;
+  const checkout = await nearestCheckout(cwd);
+  if (isThere(checkout)) return;
+  const here = checkout === null ? null : await readWorktree(cwd, deadlineAt);
+  const worktree = here?.worktree ?? null;
+  if (isThere(worktree)) return;
+  const item = turn === null || here === null ? null
+    : turn.worktrees[worktree] === undefined ? await seen(here) : { log: await readLogEnd(here) };
+  await change({ worktree, item, place: placeOf(here, period) });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
@@ -134,14 +146,17 @@ async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open
 }
 
 /** Where the other open sessions are: in this very worktree, or perhaps in another one of this repository. */
-async function readPeers({ here, state, open, deadlineAt }) {
+async function readPeers({ here, state, open, period, deadlineAt }) {
   // A session opened above its repository works in a place ACC has not seen yet.
   const unknown = { commonDir: here.commonDir, worktree: null };
   const places = await Promise.all([...open].map(async ([id, root]) => {
-    // Where it was last seen; before its first turn, where it was opened.
-    const turn = state.sessions[id]?.turn;
-    if (turn) return turn.place === null ? unknown
-      : { worktree: turn.place, commonDir: turn.worktrees[turn.place].commonDir };
+    // Where it was last seen; before that, where it was opened.
+    const place = state.sessions[id]?.place;
+    if (place !== undefined) {
+      // No move is noted while landing is off: such a session may be here by now.
+      if (place.period !== period) return place.worktree === here.worktree ? place : null;
+      return place.worktree === null ? unknown : place;
+    }
     if (typeof root !== "string") return unknown;
     return readWorktree(root, deadlineAt).then(place => place ?? unknown, error => {
       // A peer's directory can be gone; that says nothing about this one.
@@ -189,7 +204,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     // Without a note of how this turn began, nothing here is known to be its work.
     if (!isTurn(mine?.turn, { period, turnId })) return null;
     const here = await readWorktree(cwd, deadlineAt);
-    const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
+    const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, period, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed meanwhile, look again.
     if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedAt: state.landings,
       change: known => ({ ...known, ...change }) })) return text;
@@ -198,7 +213,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
 }
 
 /** What the end of a turn asks for, if anything, and what to remember of it. */
-async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at }) {
+async function decide({ here, state, mine, sessionId, open, canHold, period, deadlineAt, at }) {
   const { turn } = mine;
   // A detached HEAD has no branch to commit on or to offer. In a worktree ACC did
   // not see the session in, nothing tells its work from anybody else's.
@@ -213,7 +228,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   const holds = canHold && !isSharedBranch(here.branch, shared);
   const fresh = holds && before.uncommitted !== null ? changedSince(before.uncommitted, await readUncommitted(here)) : [];
   if (holds && (fresh.length > 0 || own.commits.length > 0 && (before.wrote || written.length > 0))) {
-    const peers = await readPeers({ here, state, open, deadlineAt });
+    const peers = await readPeers({ here, state, open, period, deadlineAt });
     // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
     const due = peers.inside ? null : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
     // What is still uncommitted after a commit ACC asked for was left out on purpose.

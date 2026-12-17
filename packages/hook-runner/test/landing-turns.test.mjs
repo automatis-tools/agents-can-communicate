@@ -71,6 +71,7 @@ test("a message cannot join a turn from before landing was off", async t => {
   await writeLandingEnabled(root, false);
   await write("a", "shared.txt", "ONE\n");
   await writeLandingEnabled(root, true);
+  await turn("b");
   await turn("a", { turnId: "first" });
   assert.equal(await stop("a", { turnId: "first" }), "", "what happened meanwhile is not known to be the session's");
   await write("a", "other.txt", "changed\n");
@@ -83,6 +84,42 @@ test("a turn whose start no hook noted is not judged by the turn before it", asy
   assert.equal(await stop("a", { turnId: "first" }), "");
   await write("a", "shared.txt", "the user's\n");
   assert.equal(await stop("a", { turnId: "second" }), "");
+});
+
+test("a peer that moved here after landing was turned on again is seen here", async t => {
+  const { root, side, hook, turn, write, stop } = await repository(t);
+  await writeLandingEnabled(root, false);
+  await writeLandingEnabled(root, true);
+  await turn("a");
+  // b's turn began before that, so nothing is known to be its own work; where it is, is known.
+  await hook("beforeTool", "b", { cwd: side.a });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b", { cwd: side.b });
+  assert.match(await stop("a"), /Commit your work/, "b works elsewhere again");
+});
+
+test("where a peer was before landing was off does not say it is elsewhere now", async t => {
+  const { root, turn, write, stop } = await repository(t);
+  await writeLandingEnabled(root, false);
+  await writeLandingEnabled(root, true);
+  await turn("a");
+  await write("a", "shared.txt", "perhaps b's\n");
+  assert.equal(await stop("a"), "");
+  await turn("b");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a peer last seen here before landing was off may still be here", async t => {
+  const { root, side, turn, hook, write, stop } = await repository(t);
+  await hook("beforeTool", "b", { cwd: side.a });
+  await turn("c", { cwd: side.b });
+  await writeLandingEnabled(root, false);
+  await writeLandingEnabled(root, true);
+  await turn("a");
+  await turn("c", { cwd: side.b });
+  await write("a", "shared.txt", "perhaps b's\n");
+  assert.equal(await stop("a"), "");
 });
 
 test("turning on what is on keeps the running turn", async t => {

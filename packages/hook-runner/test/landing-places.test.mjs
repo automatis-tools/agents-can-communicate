@@ -107,7 +107,7 @@ test("a session that went back is where it was last seen", async t => {
 test("a turn whose start could not be read is not judged by the one before", async t => {
   const { base, root, write, stop, state, turn } = await repository(t);
   const session = async () => Object.entries((await state()).sessions)
-    .find(([, item]) => item.turn?.place?.endsWith("a"))[0];
+    .find(([, item]) => item.place?.worktree?.endsWith("a"))[0];
   const sessionId = await session();
   await write("a", "shared.txt", "the user's edit between two turns\n");
   await assert.rejects(noteTurnStart({ root, clock: { now: () => new Date().toISOString(), monotonic: () => performance.now() },

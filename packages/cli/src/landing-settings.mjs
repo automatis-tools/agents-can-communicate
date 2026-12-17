@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { renameReplacing } from "@agents-can-communicate/storage-filesystem";
+import { renameReplacing, withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 export const landingDir = root => path.join(root, "landing");
 const settingsFile = root => path.join(landingDir(root), "settings.json");
@@ -26,8 +26,14 @@ export async function readLandingPeriod(root) {
   } catch { return null; }
 }
 
-/** Turning on what is on already changes nothing: the turns that run stay known. */
+/**
+ * Turning on what is on already changes nothing: the turns that run stay known.
+ * One writer at a time, so an `on` never brings back a time that an `off` ended.
+ */
 export async function writeLandingEnabled(root, enabled) {
-  const period = enabled ? await readLandingPeriod(root) ?? randomUUID() : undefined;
-  await writeLandingFile(settingsFile(root), { enabled, period });
+  await withWriterMutex({ locks: path.join(landingDir(root), "locks") },
+    { root, clock: { now: () => new Date().toISOString() } }, async () => {
+      if (enabled && await readLandingPeriod(root) !== null) return;
+      await writeLandingFile(settingsFile(root), enabled ? { enabled, period: randomUUID() } : { enabled });
+    });
 }

@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+
+import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 import { parseArgs } from "../src/args.mjs";
 import { runLandingCommand } from "../src/landing-command.mjs";
-import { landingDir, readLandingPeriod } from "../src/landing-settings.mjs";
+import { landingDir, readLandingPeriod, writeLandingEnabled, writeLandingFile } from "../src/landing-settings.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function workspace(t) {
@@ -37,6 +40,35 @@ test("each time landing is turned on has its own id, which a second `on` keeps",
   assert.equal(await period("on"), first);
   assert.equal(await period("off"), null);
   assert.notEqual(await period("on"), first);
+});
+
+test("commands that run together agree on one time", async t => {
+  const { paths: { root } } = await workspace(t);
+  const seen = await Promise.all(Array.from({ length: 6 }, async () => {
+    await writeLandingEnabled(root, true);
+    return readLandingPeriod(root);
+  }));
+  assert.equal(new Set(seen).size, 1, "no later `on` replaced the first one's");
+  assert.notEqual(seen[0], null);
+});
+
+test("an `on` that waits for an `off` starts a new time", async t => {
+  const { paths: { root } } = await workspace(t);
+  await writeLandingEnabled(root, true);
+  const first = await readLandingPeriod(root);
+  const locks = path.join(landingDir(root), "locks");
+  let waiting;
+  await withWriterMutex({ locks }, { root, clock: { now: () => new Date().toISOString() } }, async () => {
+    let done = false;
+    waiting = writeLandingEnabled(root, true).finally(() => { done = true; });
+    // It either queues behind this writer or, without the lock, is done already.
+    while (!done && (await readdir(locks)).length < 2) await setImmediate();
+    await writeLandingFile(path.join(landingDir(root), "settings.json"), { enabled: false });
+  });
+  await waiting;
+  const second = await readLandingPeriod(root);
+  assert.equal(typeof second, "string");
+  assert.notEqual(second, first);
 });
 
 test("a damaged choice reads as off", async t => {
