@@ -131,6 +131,25 @@ test("a commit made here just before the turn is not the session's when it switc
   assert.deepEqual(landings(await state()), []);
 });
 
+test("a branch that went back for a while keeps the session's commits", async t => {
+  const { side, git, hook, turn, write, commit, stop } = await repository(t);
+  await write("a", "shared.txt", "ONE\n");
+  const own = await commit("a");
+  await stop("a");
+  await write("b", "shared.txt", "uno\n");
+  await commit("b");
+  // A client that cannot be held lands without a merge.
+  await stop("b", { holds: false });
+  await turn("a");
+  for (const at of ["HEAD~1", own]) {
+    await git(side.a, "reset", "-q", "--hard", at);
+    await hook("beforeTool", "a", { cwd: side.a });
+  }
+  await write("a", "other.txt", "changed\n");
+  await commit("a");
+  assert.match(await stop("a"), /git merge/, "both changed the file of the earlier commit");
+});
+
 test("two sessions in one worktree are not asked to commit each other's work", async t => {
   const { side, turn, write, stop } = await repository(t);
   await turn("c", { cwd: side.a });

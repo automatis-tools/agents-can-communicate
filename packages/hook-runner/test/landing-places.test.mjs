@@ -151,6 +151,29 @@ test("a commit in a worktree the session left lands when it comes back, also aft
   assert.deepEqual(landings(await state()).map(item => item.commit), [await git(at("x"), "rev-parse", "HEAD")]);
 });
 
+test("a commit made in a worktree while the session was away is not its own", async t => {
+  const { git, at, add, tool, turn, write, stop, state } = await room(t);
+  for (const name of ["x", "y"]) await add(name);
+  await tool("x");
+  await tool("x", at("y"));
+  await write("x");
+  await git(at("x"), "commit", "-q", "-a", "-m", "the user's");
+  // It comes back, only reads, and leaves again; the next turn asks a question here.
+  for (const place of ["x", "y"]) await tool("x", at(place));
+  await turn("x", { cwd: at("x") });
+  assert.equal(await stop("x"), "");
+  assert.deepEqual(landings(await state()), []);
+});
+
+test("what a session left uncommitted is still its own when it comes back", async t => {
+  const { at, add, tool, write, stop } = await room(t);
+  for (const name of ["x", "y"]) await add(name);
+  await tool("x");
+  await write("x");
+  for (const place of ["y", "x"]) await tool("x", at(place));
+  assert.match(await stop("x"), /Commit your work/);
+});
+
 test("a session goes on after the worktree it left is removed", async t => {
   const { repo, git, at, add, tool, write, stop } = await room(t);
   for (const name of ["x", "y"]) await add(name);

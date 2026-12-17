@@ -4,8 +4,8 @@ import path from "node:path";
 import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
-import { changedSince, countMissing, filesMissingFrom, headMoved, isSharedBranch, nearestCheckout, offersWork, readLogLength,
-  readOwnCommits, readShared, readUncommitted, readWorktree } from "./landing-git.mjs";
+import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogLength,
+  readOwnCommits, readShared, readUncommitted, readWorktree, readWritten } from "./landing-git.mjs";
 
 // Landing: whoever finishes second merges what the first one finished
 // (docs/design/2026-12-16-landing.md). ACC only reads Git here; the agent makes
@@ -16,6 +16,7 @@ import { changedSince, countMissing, filesMissingFrom, headMoved, isSharedBranch
 const SAME_REQUEST = 2;
 const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
+const COMMITS_KEPT = 500;
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
 
@@ -47,16 +48,12 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
     });
 }
 
-// A worktree as this turn first saw it: what is uncommitted there, and the commits up
-// to here, are somebody else's or already known.
-const seen = async here => ({ commonDir: here.commonDir, head: here.head, log: await readLogLength(here),
-  uncommitted: await readUncommitted(here) });
+// A worktree as this turn first saw it. What is uncommitted there is somebody else's,
+// and so is every commit in HEAD's log up to this length.
+const seen = async here => ({ commonDir: here.commonDir, log: await readLogLength(here),
+  uncommitted: await readUncommitted(here), wrote: false });
 
-const onBranch = here => item => item.branch === here.branch && item.commonDir === here.commonDir;
-const replaced = (list, here, item) => [...list.filter(other => !onBranch(here)(other)),
-  { ...item, branch: here.branch, commonDir: here.commonDir }].slice(-BRANCHES_KEPT);
-const ownCommits = (here, { since, wrote }, before, shared) => readOwnCommits(here, { since, before, shared,
-  known: wrote.find(onBranch(here))?.commits ?? [] });
+const withWritten = (wrote, written) => [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
@@ -70,42 +67,35 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd })
     wrote: known?.wrote ?? [], turn: null }) });
   const here = await readWorktree(cwd, deadlineAt);
   const place = here?.worktree ?? null;
-  const worktrees = here === null ? {} : { [place]: { ...await seen(here), last: here.head } };
+  const worktrees = here === null ? {} : { [place]: await seen(here) };
   await publish({ ...note, change: known => ({ ...known, turn: { at, place, worktrees, requests: {} } }) });
 }
 
 /**
  * Before a tool call, note what the calls before it committed, and the worktree it
  * moved to. A turn that the user interrupts runs no hook at its end: what was noted
- * here is the session's, and what came later can be the user's. What a new worktree
- * holds before the session's first call there is somebody else's.
+ * here is the session's, and what came later can be the user's. What a worktree holds
+ * before the session's first call there, or gains while it is away, is somebody else's.
  */
 export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) {
-  const mine = (await readState(root)).sessions[sessionId];
-  if (!mine?.turn) return;
-  const { turn } = mine;
-  const change = edit => publish({ root, clock, sessionId, deadlineAt,
-    change: known => known?.turn?.at === turn.at ? edit(known) : known });
+  const turn = (await readState(root)).sessions[sessionId]?.turn;
+  if (!turn) return;
+  const change = (place, item, { written = [], to = turn.place } = {}) => publish({ root, clock, sessionId, deadlineAt,
+    change: known => known?.turn?.at !== turn.at ? known : { ...known, wrote: withWritten(known.wrote, written),
+      turn: { ...known.turn, place: to, worktrees: item === null ? known.turn.worktrees
+        : { ...known.turn.worktrees, [place]: { ...known.turn.worktrees[place], ...item } } } } });
   const before = turn.worktrees[turn.place];
-  if (before !== undefined && await headMoved(turn.place, before.last, deadlineAt)) {
-    const here = await readWorktree(turn.place, deadlineAt);
-    // Without a branch, as in the middle of a rebase, the next call looks again.
-    if (here !== null && here.branch !== null) {
-      const { commits } = await ownCommits(here, mine, before, await readShared(here));
-      await change(known => ({ ...known, wrote: replaced(known.wrote, here, { commits }),
-        turn: { ...known.turn, worktrees: { ...known.turn.worktrees, [turn.place]: { ...before, last: here.head } } } }));
-    }
+  if (before !== undefined) {
+    const { log, written } = await readWritten({ worktree: turn.place, deadlineAt }, before.log);
+    if (log !== before.log) await change(turn.place, { log, ...(written.length > 0 ? { wrote: true } : {}) }, { written });
   }
-  let place = await nearestCheckout(cwd), found = null;
+  let place = await nearestCheckout(cwd);
   if (place === turn.place) return;
-  if (place !== null && turn.worktrees[place] === undefined) {
-    const here = await readWorktree(cwd, deadlineAt);
-    place = here?.worktree ?? null;
-    if (place === turn.place) return;
-    if (place !== null) found = { ...await seen(here), last: here.head };
-  }
-  await change(known => ({ ...known, turn: { ...known.turn, place,
-    worktrees: found === null ? known.turn.worktrees : { [place]: found, ...known.turn.worktrees } } }));
+  const here = place === null ? null : await readWorktree(cwd, deadlineAt);
+  place = here?.worktree ?? null;
+  if (place === turn.place) return;
+  await change(place, here === null ? null
+    : turn.worktrees[place] === undefined ? await seen(here) : { log: await readLogLength(here) }, { to: place });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
@@ -160,7 +150,7 @@ function mergeText({ commit, files }, uncommitted) {
   return `${ON}Another session finished a different task in this repository and committed it as ${commit.slice(0, 12)}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`}. Before you finish: `
     + `${uncommitted ? "commit your work on your branch. " : ""}Read first all that this merge brings, which can be more `
-    + `than that commit: git diff HEAD...${commit}. `
+    + `than that commit: git diff --no-ext-diff --no-textconv --submodule=short HEAD...${commit}. `
     + "If it does something your user would not accept, do not merge it: say so and finish. "
     + `Otherwise run: git merge ${commit}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
     + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
@@ -202,13 +192,14 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   const before = turn.worktrees[here?.worktree];
   if (!before || here.branch === null) return { text: null, change: {}, lands: false };
   const shared = await readShared(here);
-  const own = await ownCommits(here, mine, before, shared);
-  const wrote = replaced(mine.wrote, here, { commits: own.commits });
+  const { written } = await readWritten(here, before.log);
+  const wrote = withWritten(mine.wrote, written);
+  const own = await readOwnCommits(here, { since: mine.since, wrote, shared });
 
   let request = null, text = null;
   const holds = canHold && !isSharedBranch(here.branch, shared);
   const fresh = holds && before.uncommitted !== null ? changedSince(before.uncommitted, await readUncommitted(here)) : [];
-  if (holds && (fresh.length > 0 || own.commits.length > 0 && here.head !== before.head)) {
+  if (holds && (fresh.length > 0 || own.commits.length > 0 && (before.wrote || written.length > 0))) {
     const peers = await readPeers({ here, state, open, deadlineAt });
     // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
     const due = peers.inside ? null : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
@@ -229,5 +220,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   }
   const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
   return { text: null, lands, change: { wrote,
-    ...(lands ? { landed: replaced(mine.landed, here, { commit: here.head, at, ...own, worktree: here.worktree }) } : {}) } };
+    ...(lands ? { landed: [...mine.landed.filter(item => item.branch !== here.branch || item.commonDir !== here.commonDir),
+      { commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch, commonDir: here.commonDir }]
+      .slice(-BRANCHES_KEPT) } : {}) } };
 }

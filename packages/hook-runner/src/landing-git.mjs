@@ -11,12 +11,12 @@ import { hermeticEnv, installedGit } from "@agents-can-communicate/cli/hook-supp
 // archive, a build. It is not compared file by file.
 const FILES_COMPARED = 2_000;
 const REFLOG_ENTRIES = 500;
-const COMMITS_KEPT = 200;
+const COMMITS_LANDED = 200;
 // More common files than this are not looked up one by one in the branch's history.
 const FILES_LOOKED_UP = 50;
 // The entries HEAD's log gets when somebody writes a commit here. A checkout, a
 // reset, a pull and a fast-forward move HEAD to commits made elsewhere.
-const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
+const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
 
 // A repository's own configuration can name programs that reading commands start.
 const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"]];
@@ -53,18 +53,12 @@ export async function nearestCheckout(cwd) {
   }
 }
 
-const readHead = async ({ git }) => line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
-
-/** Whether HEAD in this worktree is another commit than `head`: one short command. A removed worktree has no HEAD. */
-export const headMoved = async (worktree, head, deadlineAt) => await lstat(worktree).catch(() => null) !== null
-  && await readHead({ git: await gitIn(worktree, deadlineAt) }) !== head;
-
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
   const git = await gitIn(cwd, deadlineAt);
   const top = line(await git("rev-parse", "--show-toplevel"));
   if (!top) return null;
-  const head = await readHead({ git });
+  const head = line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
   if (!head) return null;
   const common = line(await git("rev-parse", "--path-format=absolute", "--git-common-dir"));
   if (!common) return null;
@@ -129,22 +123,30 @@ export const changedSince = (before, now) => now === null ? []
 export const readLogLength = async ({ git }) => Number(line(await git("rev-list", "-g", "--count", "HEAD")) ?? 0);
 
 /**
- * The session's commits on this branch, and the files they changed: `known` ones that
- * are still on it, and those written in this worktree since `before` was noted. A merge
- * counts with the files it resolved, never with everything it brought in.
+ * The commits written in a worktree since HEAD's log had `log` entries, oldest first, on
+ * whatever branch. With its present length, to go on from. A removed worktree has none.
  */
-export async function readOwnCommits({ git, head }, { since, before, known, shared }) {
+export async function readWritten({ worktree, deadlineAt }, log) {
+  if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
+  const git = await gitIn(worktree, deadlineAt);
+  const length = await readLogLength({ git });
   // Git drops old entries in time. Then this finds fewer new ones, never an older one.
-  const added = Math.min(await readLogLength({ git }) - before.log, REFLOG_ENTRIES);
-  const log = added > 0 ? line(await git("log", "-g", `--max-count=${added}`, "--format=%H%x1f%gs", "HEAD")) : null;
-  const written = new Set((log ?? "").split("\n").map(entry => entry.split("\x1f"))
-    .filter(([, what]) => WROTE.test(what ?? "")).map(([commit]) => commit));
-  const list = async (...range) => (line(await git("rev-list", ...range,
+  if (length <= log) return { log: length, written: [] };
+  const entries = line(await git("log", "-g", `--max-count=${Math.min(length - log, REFLOG_ENTRIES)}`,
+    "--format=%H%x1f%gs", "HEAD")) ?? "";
+  return { log: length, written: entries.split("\n").map(entry => entry.split("\x1f"))
+    .filter(([, what]) => WROTE.test(what ?? "")).map(([commit]) => commit).reverse() };
+}
+
+/**
+ * What this branch offers of the session's commits `wrote`, and the files they changed.
+ * A merge counts with the files it resolved, never with everything it brought in.
+ */
+export async function readOwnCommits({ git, head }, { since, wrote, shared }) {
+  if (wrote.length === 0) return { commits: [], files: [] };
+  const here = (line(await git("rev-list", `--since=${Math.floor(Date.parse(since) / 1_000)}`, head,
     ...(shared?.ref ? ["--not", shared.ref] : []))) ?? "").split("\n");
-  const fresh = written.size === 0 ? [] : (await list(head, `^${before.head}`)).filter(commit => written.has(commit));
-  const kept = known.length === 0 ? []
-    : (await list(`--since=${Math.floor(Date.parse(since) / 1_000)}`, head)).filter(commit => known.includes(commit));
-  const commits = [...new Set([...fresh, ...kept])].slice(0, COMMITS_KEPT);
+  const commits = here.filter(commit => wrote.includes(commit)).slice(0, COMMITS_LANDED);
   return { commits, files: await filesOf(git, commits) };
 }
 

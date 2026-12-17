@@ -17,7 +17,7 @@ test("the second session to finish is held until it merged the first one's commi
 
   const held = await stop("b");
   // A shortened id could also be the name of a fetched tag.
-  for (const command of ["diff HEAD...", "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
+  for (const command of ["diff --no-ext-diff --no-textconv --submodule=short HEAD...", "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file\./);
 
@@ -29,6 +29,17 @@ test("the second session to finish is held until it merged the first one's commi
   // The first branch is contained in the second, so it has nothing to do again.
   assert.equal(await stop("a"), "");
   await git(side.a, "merge", "--ff-only", "side-b");
+});
+
+test("a session that read something after its commit is held as well", async t => {
+  const { side, hook, write, commit, stop } = await repository(t);
+  await write("a", "shared.txt", "ONE\n");
+  await commit("a");
+  await stop("a");
+  await write("b", "shared.txt", "uno\n");
+  await commit("b");
+  await hook("beforeTool", "b", { cwd: side.b });
+  assert.match(await stop("b"), /git merge/);
 });
 
 test("off by default: no turn is held and nothing is written", async t => {
@@ -149,6 +160,17 @@ test("a commit made elsewhere that a cherry-pick only moved to is not a session'
   await git(side.a, "cherry-pick", "--ff", "main");
   assert.equal(await stop("a"), "");
   assert.deepEqual(landings(await state()), []);
+});
+
+test("a cherry-pick of a commit whose subject starts like a fast-forward is the session's own", async t => {
+  const { repo, side, git, turn, stop, state } = await repository(t);
+  await writeFile(path.join(repo, "shared.txt"), "elsewhere\n");
+  await git(repo, "commit", "-q", "-a", "-m", "fast-forward parser state");
+  await git(side.a, "commit", "-q", "--allow-empty", "-m", "before");
+  await turn("a");
+  await git(side.a, "cherry-pick", "main");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[await git(side.a, "rev-parse", "HEAD")]]);
 });
 
 test("plan mode is never held", async t => {
