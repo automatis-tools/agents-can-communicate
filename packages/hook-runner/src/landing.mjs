@@ -59,9 +59,13 @@ const withWritten = (wrote, written) => written.length === 0 ? wrote
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
- * the user, a peer or an earlier turn had left in the worktree.
+ * the user, a peer or an earlier turn had left in the worktree. A message that joins
+ * the running turn starts none: what this turn did before it stays the session's.
  */
-export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd }) {
+export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, turnId = null }) {
+  if (turnId !== null && (await readState(root)).sessions[sessionId]?.turn?.id === turnId) {
+    return noteToolCall({ root, clock, deadlineAt, sessionId, cwd });
+  }
   const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
   // The last turn's note goes first: should Git not answer, this turn has none.
@@ -70,7 +74,7 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd })
   const here = await readWorktree(cwd, deadlineAt);
   const place = here?.worktree ?? null;
   const worktrees = here === null ? {} : { [place]: await seen(here) };
-  await publish({ ...note, change: known => ({ ...known, turn: { at, place, worktrees, requests: {} } }) });
+  await publish({ ...note, change: known => ({ ...known, turn: { id: turnId, at, place, worktrees, requests: {} } }) });
 }
 
 /**

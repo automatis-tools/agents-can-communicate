@@ -56,6 +56,9 @@ export function normalizeClaudeHook(payload) {
     // SessionEnd says why: "clear", "logout", "prompt_input_exit", "other".
     endReason: event === "SessionEnd" && typeof payload.reason === "string" && payload.reason !== ""
       ? payload.reason : null,
+    // Observed on 2.1.349: a queued message and the end of a background task that
+    // reach a running turn fire UserPromptSubmit with that turn's id.
+    turnId: typeof payload.prompt_id === "string" && payload.prompt_id !== "" ? payload.prompt_id : null,
   });
 }
 

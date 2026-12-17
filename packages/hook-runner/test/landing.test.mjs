@@ -204,6 +204,28 @@ test("a commit that Git removed since does not stop the others from landing", as
   assert.deepEqual(landings(await state()).map(item => item.commits), [[kept]]);
 });
 
+test("a message that joins the running turn leaves what the turn did before it the session's", async t => {
+  const { side, git, turn, write, stop } = await repository(t);
+  await turn("a", { turnId: "first" });
+  await write("a", "shared.txt", "ONE\n");
+  await turn("a", { turnId: "first" });
+  assert.match(await stop("a", { turnId: "first" }), /Commit your work/);
+  // The last call of the turn commits, so no tool call comes after it to note that.
+  await git(side.a, "commit", "-q", "-a", "-m", "work");
+  await turn("a", { turnId: "first" });
+  assert.equal(await stop("a", { turnId: "first" }), "");
+  await write("b", "shared.txt", "uno\n");
+  assert.match(await stop("b"), /git merge/);
+});
+
+test("a message after an interrupted turn starts a new one", async t => {
+  const { turn, write, stop } = await repository(t);
+  await turn("a", { turnId: "first" });
+  await write("a", "shared.txt", "ONE\n");
+  await turn("a", { turnId: "second" });
+  assert.equal(await stop("a", { turnId: "second" }), "", "the user can have changed the file since");
+});
+
 test("plan mode is never held", async t => {
   const { write, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");

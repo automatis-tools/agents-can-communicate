@@ -31,6 +31,13 @@ session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec
 - In one pair the sessions changed different files. No merge was asked for.
 - All fifteen pairs of branches merged afterwards with plain `git merge` and no conflict.
 
+A trial with Claude Opus 5.5 on the archive before this one found a defect. A background task of the second
+session ended while its turn was running. Claude Code fires `UserPromptSubmit` for that, and ACC took it for
+a new turn: the files changed until then counted as somebody else's, the session was not held, and the
+branches conflicted. Hook payloads recorded from Claude Code 2.1.349 show how to tell them apart. A queued
+message and the end of a background task in a running turn carry that turn's `prompt_id`. A message after an
+interruption, and a background task that ends after the turn, carry a new one. ACC now goes by this id.
+
 An earlier build showed a session that ran `acc finish` before its turn ended, and so was neither
 held nor recorded as landed. Landing now follows the client instead of the ACC session.
 

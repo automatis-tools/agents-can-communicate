@@ -234,9 +234,10 @@ test("real captured payloads normalise without guesswork", async () => {
     assert.equal(normalised.kind, kinds[event], `${event} normalised wrongly`);
     assert.equal(normalised.sessionId, payload.session_id);
     assert.equal(normalised.cwd, payload.cwd);
+    assert.equal(normalised.turnId, payload.turn_id ?? null);
     // Conversation content is dropped by the whitelist, not carried along.
     assert.deepEqual(Object.keys(normalised).sort(),
-      ["cwd", "endReason", "kind", "model", "parentSessionId", "permissionMode", "sessionId", "targets", "tool"]);
+      ["cwd", "endReason", "kind", "model", "parentSessionId", "permissionMode", "sessionId", "targets", "tool", "turnId"]);
     assert.equal(JSON.stringify(normalised).includes("redacted"), false);
   }
 });
@@ -258,7 +259,8 @@ test("a recognised payload normalises to the shared event shape", () => {
 
   assert.deepEqual({ ...normalised, targets: [...normalised.targets] },
     { kind: "beforeTool", sessionId: "abc-123", cwd: "/tmp/project", model: null,
-      parentSessionId: null, tool: "Write", targets: [], permissionMode: null, endReason: null });
+      parentSessionId: null, tool: "Write", targets: [], permissionMode: null, endReason: null,
+      turnId: null });
 });
 
 test("the write target is read out of the patch body, where this client puts it", async () => {
