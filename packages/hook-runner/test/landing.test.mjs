@@ -219,11 +219,17 @@ test("a message that joins the running turn leaves what the turn did before it t
 });
 
 test("a message after an interrupted turn starts a new one", async t => {
-  const { turn, write, stop } = await repository(t);
+  const { turn, write, commit, stop, state } = await repository(t);
   await turn("a", { turnId: "first" });
   await write("a", "shared.txt", "ONE\n");
   await turn("a", { turnId: "second" });
   assert.equal(await stop("a", { turnId: "second" }), "", "the user can have changed the file since");
+  await turn("a", { turnId: "third" });
+  const own = await commit("a");
+  await turn("a", { turnId: "third" });
+  await turn("a", { turnId: "fourth" });
+  assert.equal(await stop("a", { turnId: "fourth" }), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[own]], "noted when the message joined the third turn");
 });
 
 test("plan mode is never held", async t => {
