@@ -31,22 +31,25 @@ function newDirectory(links) {
 
 /**
  * A directory with links to what `entry` holds, without the clients. A command can
- * look for its own files from the path it was started by, as `../lib`, so what is
- * beside `entry` is linked beside the replacement too.
+ * look for its own files from the path it was started by, as `../../lib`, so the
+ * replacement has the same directories above it, with links to all that is in them.
  */
-function standIn(entry, links) {
+function standIn(entry, links, commands) {
   // The system's own: realpathSync takes `link/..` out of the text first.
   const real = realpathSync.native(entry);
-  const above = newDirectory(links);
-  const directory = path.join(above, path.basename(real));
-  mkdirSync(directory);
+  const top = newDirectory(links);
+  const directory = path.join(top, real);
+  mkdirSync(directory, { recursive: true });
   for (const name of readdirSync(entry)) {
-    if (!CLIENT_COMMANDS.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
+    if (!commands.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
   }
-  let beside = [];
-  try { beside = readdirSync(path.dirname(real)); } catch { /* Only what may be listed can be linked. */ }
-  for (const name of beside) {
-    if (name !== path.basename(real)) symlinkSync(path.join(path.dirname(real), name), path.join(above, name));
+  for (let below = real; below !== path.dirname(below); below = path.dirname(below)) {
+    const above = path.dirname(below);
+    let names = [];
+    try { names = readdirSync(above); } catch { /* Only what may be listed can be linked. */ }
+    for (const name of names) {
+      if (name !== path.basename(below)) symlinkSync(path.join(above, name), path.join(top, above, name));
+    }
   }
   return directory;
 }
@@ -58,11 +61,11 @@ function standIn(entry, links) {
  * An empty or relative entry is left out: it names a directory of whichever
  * process searches it, and a test starts processes where a client may be.
  */
-export function clientFreePath(searchPath, { links }) {
+export function clientFreePath(searchPath, { links, commands = CLIENT_COMMANDS }) {
   const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
   const replaced = new Map();
   for (const entry of new Set(entries)) {
-    if (holdsClient(entry)) replaced.set(entry, standIn(entry, links));
+    if (holdsClient(entry, commands)) replaced.set(entry, standIn(entry, links, commands));
   }
   return entries.map(entry => replaced.get(entry) ?? entry).join(path.delimiter);
 }

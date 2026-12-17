@@ -45,7 +45,7 @@ test("a directory loses its client and keeps its other commands, in its place", 
     { links: f.links }).split(path.delimiter);
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
-  assert.equal(path.dirname(path.dirname(entries[1])), f.links);
+  assert.ok(entries[1].startsWith(f.links + path.sep));
   assert.deepEqual(await readdir(entries[1]), ["tool"]);
   const env = { PATH: entries.join(path.delimiter) };
   assert.equal((await run("tool", [], { env })).stdout, "tool", "an earlier directory still wins");
@@ -111,20 +111,30 @@ test("a shell tool still loads files relative to its directory, and gets its arg
   await mkdir(path.join(bin, "../lib"));
   await writeFile(path.join(bin, "part.sh"), "beside=beside\n");
   await writeFile(path.join(bin, "../lib/part.sh"), "above=above\n");
+  await writeFile(path.join(f.root, "top.sh"), "top=top\n");
   await writeFile(path.join(bin, "tool"),
-    '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n. "$(dirname "$0")/../lib/part.sh"\nprintf "%s|" "$beside" "$above" "$(basename "$0")" "$@"\nexit 3\n', { mode: 0o755 });
+    '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n. "$(dirname "$0")/../lib/part.sh"\n. "$(dirname "$0")/../../top.sh"\nprintf "%s|" "$beside" "$above" "$top" "$(basename "$0")" "$@"\nexit 3\n', { mode: 0o755 });
 
   const filtered = clientFreePath(bin, { links: f.links });
 
   const failed = await run("tool", ["two words", "", "$HOME '*'"],
     { env: { PATH: join(filtered, "/usr/bin", "/bin") } }).catch(error => error);
-  assert.equal(failed.stdout, "beside|above|tool|two words||$HOME '*'|");
+  assert.equal(failed.stdout, "beside|above|top|tool|two words||$HOME '*'|");
   assert.equal(failed.code, 3);
   // The same through a link to the directory: the system goes up from where it leads.
   await symlink(bin, path.join(f.root, "linked"));
   const linked = clientFreePath(path.join(f.root, "linked"), { links: f.links });
   assert.match((await run("tool", [], { env: { PATH: join(linked, "/usr/bin", "/bin") } })
-    .catch(error => error)).stdout, /^beside\|above\|/);
+    .catch(error => error)).stdout, /^beside\|above\|top\|/);
+});
+
+test("the root of the file system can be an entry too", { skip }, async t => {
+  const f = await fixture(t);
+  // Nobody puts a client there for a test, so one of its directories stands for it.
+  const filtered = clientFreePath("/", { links: f.links, commands: ["usr"] });
+  const left = await readdir(filtered);
+  assert.equal(left.includes("usr"), false);
+  assert.equal(await readlink(path.join(filtered, "bin")), "//bin");
 });
 
 test("every other entry is a link to the real one, so it acts as it did", { skip }, async t => {
