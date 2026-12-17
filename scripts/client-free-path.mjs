@@ -25,10 +25,13 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-// `#!/usr/bin/node`, or the command that env finds: `#!/usr/bin/env -S node --flag`.
+// `#!/usr/bin/node`, or the command that env starts after its own options and
+// assignments: `#!/usr/bin/env -S NODE_PATH=/opt/lib node --flag`.
 function interpreter(shebang) {
-  const [program, ...words] = shebang.slice(2).trim().split(/\s+/).map(word => path.basename(word));
-  return program === "env" ? words.find(word => !/^-|=/.test(word)) : program;
+  const [program, ...words] = shebang.slice(2).trim().replace(/ -S(?=\S)/, " -S ").split(/\s+/);
+  if (path.basename(program) !== "env") return path.basename(program);
+  while (/^-|=/.test(words[0])) words.splice(0, /^-[uCP]$/.test(words[0]) ? 2 : 1);
+  return path.basename(words[0] ?? "");
 }
 
 function needsItsPath(file) {

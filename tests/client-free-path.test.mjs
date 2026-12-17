@@ -157,15 +157,22 @@ test("a command that is itself a relative link still finds its own files", { ski
   const env = { PATH: join(searchPath, "/usr/bin", "/bin") };
   assert.equal((await run("npm", [], { env })).stdout, "1.2.3");
   // How ACC and the packaging tests start npm: this Node on the file PATH names.
-  const script = await npmCli(env, { platform: "linux", execPath: path.join(f.root, "node") });
-  assert.equal((await run(process.execPath, [script], { env })).stdout, "1.2.3");
+  const startedByNode = async PATH => {
+    const script = await npmCli({ PATH }, { platform: "linux", execPath: path.join(f.root, "node") });
+    return (await run(process.execPath, [script], { env })).stdout;
+  };
+  assert.equal(await startedByNode(env.PATH), "1.2.3");
+  await cli("/usr/bin/env -S NODE_PATH=/opt/npm/lib node");
+  assert.equal(await startedByNode(clientFreePath(bin, { links: f.links })), "1.2.3");
 
   const isLink = async () => (await lstat(path.join(clientFreePath(bin, { links: f.links }), "npm"))).isSymbolicLink();
-  for (const shebang of ["/usr/bin/node", "/usr/bin/nodejs", "/usr/bin/env nodejs", "/usr/bin/env -S A=1 node --flag"]) {
+  for (const shebang of ["/usr/bin/node", "/usr/bin/nodejs", "/usr/bin/env nodejs", "/usr/bin/env -S A=1 node --flag",
+    "/usr/bin/env -S NODE_PATH=/opt/npm/lib node", "/usr/bin/env -Snode --flag", "/usr/bin/env -S -u HOME /opt/bin/node"]) {
     await cli(shebang);
     assert.equal(await isLink(), true, shebang);
   }
-  for (const shebang of ["/bin/sh", "/opt/node/bin/sh", "/opt/node-tools/bin/python node"]) {
+  for (const shebang of ["/bin/sh", "/opt/node/bin/sh", "/opt/node-tools/bin/python node", "/usr/bin/env",
+    "/usr/bin/env -S A=/opt/node sh", "/usr/bin/env -S -u node sh"]) {
     await cli(shebang);
     assert.equal(await isLink(), false, shebang);
   }

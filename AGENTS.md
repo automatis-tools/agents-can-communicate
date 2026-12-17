@@ -132,9 +132,10 @@ Contributor guidance in this `AGENTS.md` is outside that set and can change with
 the package's recorded source or artifact provenance.
 
 Native CI observations are needed to measure the resulting runtime; scoped success never proves full-suite success.
-`--list` can inspect a shard without packing. Test files have a ten-minute process deadline
-(`ACC_TEST_FILE_TIMEOUT_MS`) in addition to the five-minute default per-test deadline
-(`ACC_TEST_TIMEOUT_MS`), so leaked handles cannot silently hold a gate forever. The runner
+`--list` can inspect a shard without packing. A test file has a process deadline
+(`ACC_TEST_FILE_TIMEOUT_MS`: 30 minutes, 10 in CI) in addition to the per-test deadline
+(`ACC_TEST_TIMEOUT_MS`: 15 minutes, 5 in CI), so leaked handles cannot silently hold a gate
+forever. They end a hang and say nothing about speed. The runner
 prints the slowest files; `ACC_TEST_TIMINGS` saves file timings as JSONL to the specified path.
 Each CI timing artifact also carries an optional `acc-runner-profile.json` with the runner's CPU,
 memory, image, Node and npm. Before you compare two timings, run
