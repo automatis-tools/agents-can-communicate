@@ -34,7 +34,7 @@ const atLeast = (least, name, value) => {
 export function installSlowClock(options = {}) {
   const { times = 40, aheadMs = 0 } = options;
   // A clock that goes on from another one says so: no time to go on from is an error.
-  const { startAt } = { startAt: Date.now() + aheadMs, ...options };
+  const startAt = Object.hasOwn(options, "startAt") ? options.startAt : Date.now() + aheadMs;
   atLeast(1, "times", times);
   atLeast(0, "aheadMs", aheadMs);
   atLeast(0, "startAt", startAt);

@@ -99,7 +99,9 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
   const call = (env, name, args = {}) => new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [bin("acc-mcp.mjs")],
       { cwd: project, env: { ...process.env, ACC_DATA_HOME: dataHome,
-        ACC_MCP_WORKSPACE: project, ACC_PI_LAUNCH: "", ...env } }, (error, stdout) => {
+        ACC_MCP_WORKSPACE: project, ACC_PI_LAUNCH: "", ...env },
+      // For a call that never ends, far from what a loaded machine takes.
+      timeout: 240_000, killSignal: "SIGKILL" }, (error, stdout) => {
         if (error) { reject(error); return; }
         const { result } = JSON.parse(stdout);
         if (result.isError) reject(new Error(JSON.stringify(result.content)));

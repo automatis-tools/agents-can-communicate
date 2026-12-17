@@ -162,7 +162,7 @@ test("installed lifecycle hooks keep one ACC owner per native session", async t 
     const workspaces = path.join(packed.dataHome, "acc", "workspaces");
     const [workspace] = await readdir(workspaces);
     let starts;
-    // Held here until all four wait for it: otherwise each could start after the last.
+    // Held here until all four are at it: otherwise each could start after the last was done.
     await withSessionLifecycle({ root: path.join(workspaces, workspace), sessionId: "native-process",
       clock: { now: () => new Date().toISOString() } }, async () => {
       starts = Array.from({ length: 4 }, () => packed.hook("claude_code", payload,

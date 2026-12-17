@@ -10,8 +10,12 @@ import { AHEAD_MS } from "./slow-clock.mjs";
 
 const missing = error => { if (error.code === "ENOENT") return []; throw error; };
 
+// Only a defect uses them up. Counted and not timed: the test's own clock can be a slow
+// one, and a loaded machine that is late with the hook is as late with the reads.
+const READS = 30_000;
+
 // A writer prepares a candidate directory, and renames it to the lock when it gets
-// the lock. One that stays a candidate belongs to a writer that waits.
+// the lock. While the lock is held, one that stays belongs to a writer that is at it.
 async function candidates(dataHome, sessionId) {
   const workspaces = path.join(dataHome, "acc", "workspaces");
   const key = createHash("sha256").update(sessionId).digest("hex");
@@ -28,7 +32,8 @@ export async function queuedForSession(dataHome, sessionId, { waiters = 1, passe
   let without = null;
   const note = result => { without = { result }; };
   passed.then(note, note);
-  while (await candidates(dataHome, sessionId) < waiters) {
+  for (let reads = 1, found; (found = await candidates(dataHome, sessionId)) < waiters; reads += 1) {
+    if (reads === READS) throw new Error(`${found} of ${waiters} hooks came to the lock of session ${sessionId}`);
     if (without !== null) {
       throw new Error("a hook did not wait for the session lock: "
         + (without.result?.reason ?? without.result?.message ?? "it went on"));
@@ -39,7 +44,10 @@ export async function queuedForSession(dataHome, sessionId, { waiters = 1, passe
 
 /** Resolves when no hook waits for the session's lock any more. */
 export async function nobodyQueued(dataHome, sessionId) {
-  while (await candidates(dataHome, sessionId) > 0) await delay(5);
+  for (let reads = 1, found; (found = await candidates(dataHome, sessionId)) > 0; reads += 1) {
+    if (reads === READS) throw new Error(`${found} hooks are still at the lock of session ${sessionId}`);
+    await delay(5);
+  }
 }
 
 /**
