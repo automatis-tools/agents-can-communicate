@@ -100,13 +100,14 @@ test("a peer that moved here after landing was turned on again is seen here", as
 });
 
 test("where a peer was before landing was off does not say it is elsewhere now", async t => {
-  const { root, turn, write, stop } = await repository(t);
+  const { root, hook, turn, write, stop } = await repository(t);
   await writeLandingEnabled(root, false);
   await writeLandingEnabled(root, true);
   await turn("a");
   await write("a", "shared.txt", "perhaps b's\n");
   assert.equal(await stop("a"), "");
-  await turn("b");
+  // A tool call is enough, in the worktree b was in all the time.
+  await hook("beforeTool", "b");
   assert.match(await stop("a"), /Commit your work/);
 });
 
