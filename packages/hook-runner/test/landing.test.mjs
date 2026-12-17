@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -202,6 +202,34 @@ test("a commit that Git removed since does not stop the others from landing", as
   const kept = await commit("a");
   assert.equal(await stop("a"), "");
   assert.deepEqual(landings(await state()).map(item => item.commits), [[kept]]);
+});
+
+test("a default branch that Git cannot read is not guessed", async t => {
+  const { repo, side, git, write, stop } = await repository(t);
+  await git(side.a, "checkout", "-q", "-b", "develop");
+  await write("a", "shared.txt", "ONE\n");
+  const ref = path.join(repo, ".git", "refs", "remotes", "origin", "HEAD");
+  await mkdir(path.dirname(ref), { recursive: true });
+  await writeFile(ref, "broken\n");
+  assert.equal(await stop("a"), "", "it can be this very branch");
+  await rm(ref);
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a file name is compared with its line breaks", { skip: process.platform === "win32" && "no such names there" }, async t => {
+  const { turn, write, commit, stop } = await repository(t);
+  // Not the first name in the commit: Git ends each with a null, and what follows is the next one.
+  await write("a", "\tfirst", "a\n");
+  await write("a", "\nshared.txt", "a\n");
+  await commit("a");
+  await stop("a");
+  await write("b", "shared.txt", "uno\n");
+  assert.match(await stop("b"), /Commit your work/, "another file");
+  await commit("b");
+  assert.equal(await stop("b"), "");
+  await turn("b");
+  await write("b", "\nshared.txt", "b\n");
+  assert.match(await stop("b"), /git merge/);
 });
 
 test("plan mode is never held", async t => {

@@ -23,15 +23,15 @@ const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pu
 const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"]];
 
 /**
- * Git in one directory: its output. A failure is an error, never an empty answer. Where
- * failing is an answer too, `ask` gives null for it.
+ * Git in one directory: its output. A failure is an error, never an empty answer. `ask` gives
+ * null where Git says no, which is exit code 1, and `attempt` gives null for every failure.
  */
 async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
   const file = await installedGit();
   const env = { ...hermeticEnv(), GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1",
     GIT_CONFIG_COUNT: String(settings.length), ...Object.fromEntries(settings.flatMap(([key, value], index) =>
       [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])) };
-  const run = async (args, mayFail) => {
+  const run = async (args, isAnswer) => {
     const left = deadlineAt - Date.now();
     if (left <= 0) throw new Error("landing deadline expired");
     try {
@@ -39,16 +39,17 @@ async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
         timeout: left, killSignal: "SIGKILL", windowsHide: true, maxBuffer: 32 * 1024 * 1024 })).stdout;
     } catch (error) {
       // A number is Git's own exit code. Anything else is a timeout or a failed start.
-      if (mayFail && Number.isInteger(error.code)) return null;
+      if (Number.isInteger(error.code) && isAnswer(error.code)) return null;
       throw error;
     }
   };
-  return Object.assign((...args) => run(args, false), { ask: (...args) => run(args, true) });
+  return Object.assign((...args) => run(args, () => false), { ask: (...args) => run(args, code => code === 1),
+    attempt: (...args) => run(args, () => true) });
 }
 
 // Only Git's own line end goes: a directory's name can end in a space.
 const line = value => value === null ? null : value.replace(/\n$/, "");
-const names = value => value.split("\0").map(name => name.replace(/^\n/, "")).filter(name => name !== "");
+const names = value => value.split("\0").filter(name => name !== "");
 
 /** The directory at or above `cwd` with a `.git` entry, found without starting Git; null when there is none. */
 export async function nearestCheckout(cwd) {
@@ -61,7 +62,7 @@ export async function nearestCheckout(cwd) {
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
   const git = await gitIn(cwd, deadlineAt);
-  const top = line(await git.ask("rev-parse", "--show-toplevel"));
+  const top = line(await git.attempt("rev-parse", "--show-toplevel"));
   if (!top) return null;
   const head = line(await git.ask("rev-parse", "--verify", "--quiet", "HEAD"));
   if (!head) return null;
@@ -75,14 +76,20 @@ export async function readWorktree(cwd, deadlineAt) {
  * this clone names none, the usual names that exist here. Null when that is unknown.
  */
 export async function readShared({ git }) {
-  const ref = line(await git.ask("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"));
+  let ref;
+  try { ref = line(await git.ask("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")); }
+  catch (error) {
+    // Git cannot read it: the default branch can be any, also one with another name than below.
+    if (Number.isInteger(error.code)) return null;
+    throw error;
+  }
   if (ref) {
     // It can name a branch that is gone. What replaced it is not known here.
     return await git.ask("rev-parse", "--verify", "--quiet", ref) === null ? null
       : { ref, names: [ref.replace(/^refs\/remotes\/origin\//, "")] };
   }
   const usual = ["main", "master", "trunk"];
-  const refs = line(await git("for-each-ref", "--format=%(refname)",
+  const refs = (await git("for-each-ref", "--format=%(refname)",
     ...usual.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]))).split("\n");
   // A pattern also matches what is below it, such as `main/topic`.
   const names = usual.filter(name => refs.includes(`refs/heads/${name}`) || refs.includes(`refs/remotes/origin/${name}`));
@@ -142,7 +149,7 @@ export const readLogEnd = async ({ git }) => positionOf(entriesOf(await git(...L
  */
 export async function readWritten({ worktree, deadlineAt, git }, log) {
   if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
-  const text = await (git ?? await gitIn(worktree, deadlineAt)).ask(...LOG);
+  const text = await (git ?? await gitIn(worktree, deadlineAt)).attempt(...LOG);
   if (text === null) return { log, written: [] };
   const entries = entriesOf(text);
   // Git can drop any entry, so the one that was last is found by counting those like it from
@@ -163,7 +170,7 @@ export async function readWritten({ worktree, deadlineAt, git }, log) {
 export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   const wrote = noted.filter(commit => COMMIT_ID.test(commit));
   if (wrote.length === 0) return { commits: [], files: [] };
-  const list = async (...args) => new Set(line(await git("rev-list", "--ignore-missing", ...args, ...wrote)).split("\n"));
+  const list = async (...args) => new Set((await git("rev-list", "--ignore-missing", ...args, ...wrote)).split("\n"));
   // Git can have removed a commit that no branch holds any more.
   const offered = await (shared?.ref ? list(`^${shared.ref}`) : list("--no-walk"));
   const lacking = await list(`^${head}`);
@@ -179,13 +186,13 @@ async function filesOf(git, commits) {
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {
-  const lacking = new Set(line(await git("rev-list", tip, "--not", other)).split("\n"));
+  const lacking = new Set((await git("rev-list", tip, "--not", other)).split("\n"));
   return filesOf(git, commits.filter(commit => lacking.has(commit)));
 }
 
 /** Whether the branch a commit landed on still has it, and this one does not. */
 export async function offersWork({ git, head }, { commit, branch }) {
-  const contains = async (wanted, tip) => await git.ask("merge-base", "--is-ancestor", wanted, tip) !== null;
+  const contains = async (wanted, tip) => await git.attempt("merge-base", "--is-ancestor", wanted, tip) !== null;
   // A branch rebased, reset or deleted since no longer offers this commit.
   return !await contains(commit, head) && await contains(commit, branch);
 }
