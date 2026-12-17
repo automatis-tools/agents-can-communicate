@@ -54,9 +54,11 @@ import {runEntry} from ${JSON.stringify(entry)}; await runEntry(${JSON.stringify
 // Resolves when the entry says so, and fails when it exits without: how long a
 // loaded machine takes to start it is not a result.
 async function ready(c) {
-  const said = new Promise(resolve => c.cp.stdout.on("data", () => {
-    if (c.output().stdout.includes("ready")) resolve(true);
-  }));
+  const said = new Promise(resolve => {
+    const look = () => { if (c.output().stdout.includes("ready")) resolve(true); };
+    c.cp.stdout.on("data", look);
+    look(); // It may have said so before this was called.
+  });
   if (await Promise.race([said, c.done.then(() => false)])) return;
   assert.fail(`entry never ready: ${JSON.stringify(c.output())}`);
 }
