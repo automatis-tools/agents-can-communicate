@@ -51,12 +51,13 @@ import {runEntry} from ${JSON.stringify(entry)}; await runEntry(${JSON.stringify
   const done = once(cp, "exit");
   return { cp, done, output: () => ({ stdout, stderr }) };
 }
+// Resolves when the entry says so, and fails when it exits without: how long a
+// loaded machine takes to start it is not a result.
 async function ready(c) {
-  for (let i = 0; i < 100; i++) {
-    if (c.output().stdout.includes("ready")) return;
-    if (c.cp.exitCode !== null) break;
-    await new Promise(r => setTimeout(r, 20));
-  }
+  const said = new Promise(resolve => c.cp.stdout.on("data", () => {
+    if (c.output().stdout.includes("ready")) resolve(true);
+  }));
+  if (await Promise.race([said, c.done.then(() => false)])) return;
   assert.fail(`entry never ready: ${JSON.stringify(c.output())}`);
 }
 
