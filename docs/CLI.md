@@ -253,7 +253,12 @@ The agent makes every commit and merge, on its own branch and under its client's
 only reads Git: it never commits, merges or pushes. Branches that changed different files stay
 apart. A session is asked only about its own work: commits it wrote, and files that changed during
 the turn. Nobody is asked anything on the default branch, with a detached HEAD, in plan mode, or in
-a worktree that another open session shares.
+a worktree that another open session shares. ACC takes the default branch from `origin/HEAD`, or else
+from the names `main`, `master` and `trunk`. Where neither exists nobody is held; run
+`git remote set-head origin --auto` to tell Git.
+
+A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing on
+where you accept the commits of every session you open in that workspace.
 
 One request is made at most twice and a turn gets at most four; then the turn ends, as it does on an
 error or a slow Git. A held turn is another model call, so it uses the session's tokens.

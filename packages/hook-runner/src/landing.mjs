@@ -1,27 +1,25 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { oneLine } from "@agents-can-communicate/adapter-sdk";
-import { landingDir, readLandingEnabled, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
+import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
-import { changedSince, filesMissingFrom, isNewWorktree, isSharedBranch, offersWork, readOwnCommits, readUncommitted, readUpstream, readWorktree }
-  from "./landing-git.mjs";
+import { changedSince, countMissing, filesMissingFrom, isSharedBranch, offersWork, readOwnCommits, readShared,
+  readUncommitted, readWorktree } from "./landing-git.mjs";
 
 // Landing: whoever finishes second merges what the first one finished
 // (docs/design/2026-12-16-landing.md). ACC only reads Git here; the agent makes
 // every commit and merge. An error ends the turn, as everywhere in this package.
+// The runner calls in here only where a person turned landing on.
 
 // One request may be repeated once, and all requests of one turn together end here.
 const SAME_REQUEST = 2;
 const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
-const FILES_NAMED = 8;
-const NAME_LENGTH = 120;
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
-// A prompt waits for the note at most this long, and the note leaves the rest
-// of the hook's budget to what the prompt came for.
+// A prompt or a tool call waits for a note at most this long, and the note leaves
+// the rest of the hook's budget to what the hook came for.
 const NOTE_MS = 1_500;
 const NOTE_RESERVE_MS = 1_500;
 
@@ -37,43 +35,66 @@ async function readState(root) {
 }
 
 /**
- * Publish one session's entry. `decidedAt` is the number of landings the entry
- * was decided on: if a peer landed since, nothing is written.
+ * Publish one session's entry, made by `change` from the current one. `decidedAt` is
+ * the number of landings it was decided on: if a peer landed since, nothing is written.
  */
-async function publish({ root, clock, deadlineAt, sessionId, entry, landing = false, decidedAt }) {
+async function publish({ root, clock, deadlineAt, sessionId, change, landing = false, decidedAt }) {
   return withWriterMutex({ locks: path.join(landingDir(root), "locks") },
     { root, clock, deadlineAt }, async () => {
       const state = await readState(root);
       if (decidedAt !== undefined && state.landings !== decidedAt) return false;
       const oldest = Date.parse(clock.now()) - KEEP_MS;
-      const kept = Object.entries(state.sessions).filter(([, item]) => Date.parse(item?.turn?.at) >= oldest);
+      const kept = Object.entries(state.sessions).filter(([, item]) => Date.parse(item?.at) >= oldest);
       await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0),
-        sessions: { ...Object.fromEntries(kept), [sessionId]: entry } });
+        sessions: { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId]) } });
       return true;
     });
 }
+
+const noteLimit = deadlineAt => Math.min(Date.now() + NOTE_MS, deadlineAt - NOTE_RESERVE_MS);
+
+// What was uncommitted in a worktree when this turn first saw it, whoever left it there.
+const seen = async here => ({ commonDir: here.commonDir, head: here.head, uncommitted: await readUncommitted(here) });
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
  * the user, a peer or an earlier turn had left in the worktree.
  */
 export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd }) {
-  if (!await readLandingEnabled(root)) return;
-  const until = Math.min(Date.now() + NOTE_MS, deadlineAt - NOTE_RESERVE_MS);
-  const here = await readWorktree(cwd, until);
-  // A session can be opened above its repository and go there during the turn.
-  const known = (await readState(root)).sessions[sessionId];
-  const turn = { at: clock.now(), head: here?.head ?? null,
-    uncommitted: here === null ? null : await readUncommitted(here),
-    worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null, requests: {} };
-  const start = here !== null && known?.start?.worktree === here.worktree ? known.start
-    : { at: turn.at, head: turn.head, uncommitted: turn.uncommitted, worktree: turn.worktree };
-  await publish({ root, clock, deadlineAt: until, sessionId, entry: { landed: known?.landed ?? [], start, turn } });
+  const note = { root, clock, sessionId, deadlineAt: noteLimit(deadlineAt) };
+  const at = clock.now();
+  // The last turn's note goes first: should Git not answer, this turn has none.
+  await publish({ ...note, change: known => ({ at, landed: known?.landed ?? [], starts: known?.starts ?? {}, turn: null }) });
+  const here = await readWorktree(cwd, note.deadlineAt);
+  const place = here?.worktree ?? null;
+  const worktrees = here === null ? {} : { [place]: await seen(here) };
+  await publish({ ...note, change: known => ({ ...known,
+    starts: here === null ? known.starts : { [place]: { at, head: here.head }, ...known.starts },
+    turn: { at, place, cwds: { [cwd]: place }, worktrees, requests: {} } }) });
 }
 
-/** The landed commit to merge first, with the files both sides changed; null when none is due. */
-async function mergeDue({ here, upstream, own, uncommitted, state, sessionId, start, open }) {
-  const overlap = (theirs, ours) => theirs.filter(file => ours.includes(file)).sort();
+/**
+ * Note a worktree a turn moved to, before the session's first tool call there: its
+ * uncommitted files are somebody else's until then, also when the worktree is new.
+ */
+export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) {
+  const turn = (await readState(root)).sessions[sessionId]?.turn;
+  if (!turn || turn.cwds[cwd] !== undefined && (turn.cwds[cwd] ?? turn.place) === turn.place) return;
+  const until = noteLimit(deadlineAt);
+  let place = turn.cwds[cwd], found = {};
+  if (place === undefined) {
+    const here = await readWorktree(cwd, until);
+    place = here?.worktree ?? null;
+    if (here !== null && turn.worktrees[place] === undefined) found = { [place]: await seen(here) };
+  }
+  await publish({ root, clock, sessionId, deadlineAt: until, change: known => known?.turn?.at !== turn.at ? known
+    : { ...known, turn: { ...known.turn, place: place ?? known.turn.place, cwds: { ...known.turn.cwds, [cwd]: place },
+      worktrees: { ...found, ...known.turn.worktrees } } } });
+}
+
+/** The landed commit to merge first, with how many files both sides changed; null when none is due. */
+async function mergeDue({ here, own, uncommitted, state, sessionId, start, open }) {
+  const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing })))
     .filter(item => item.commonDir === here.commonDir && item.worktree !== here.worktree
@@ -83,24 +104,27 @@ async function mergeDue({ here, upstream, own, uncommitted, state, sessionId, st
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const item of landed) {
     // The recorded names answer for most landings without asking Git.
-    if (overlap(item.files, [...own.files, ...uncommitted]).length === 0) continue;
-    if (!await offersWork(here, item, upstream)) continue;
+    if (!item.files.some(file => changed.has(file)) || !await offersWork(here, item)) continue;
     // What one side already merged from the other is no longer between them.
-    const both = overlap(await filesMissingFrom(here, item.commits, item.commit, here.head),
-      [...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
-    if (both.length > 0) return { commit: item.commit, files: both };
+    const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
+    const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
+    const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)));
+    if (files > 0) return { commit: item.commit, files };
   }
   return null;
 }
 
-/** Where the other open sessions are: in this very worktree, or in another one of this repository. */
+/** Where the other open sessions are: in this very worktree, or perhaps in another one of this repository. */
 async function readPeers({ here, state, open, deadlineAt }) {
+  // A session opened above its repository works in a place ACC has not seen yet.
+  const unknown = { commonDir: here.commonDir, worktree: null };
   const places = await Promise.all([...open].map(async ([id, root]) => {
-    // Where its last turn began; before its first one, where it was opened.
+    // Where it was last seen; before its first turn, where it was opened.
     const turn = state.sessions[id]?.turn;
-    if (turn?.worktree) return turn;
-    if (typeof root !== "string") return null;
-    return readWorktree(root, deadlineAt).catch(error => {
+    if (turn) return turn.place === null ? unknown
+      : { worktree: turn.place, commonDir: turn.worktrees[turn.place].commonDir };
+    if (typeof root !== "string") return unknown;
+    return readWorktree(root, deadlineAt).then(place => place ?? unknown, error => {
       // A peer's directory can be gone; that says nothing about this one.
       if (Date.now() >= deadlineAt) throw error;
       return null;
@@ -114,15 +138,14 @@ async function readPeers({ here, state, open, deadlineAt }) {
 const ON = "ACC landing is on for this repository: sessions that work on it at the same time finish "
   + "with branches that merge. ";
 
-const named = file => JSON.stringify(oneLine(file.length > NAME_LENGTH ? `${file.slice(0, NAME_LENGTH)}...` : file));
-
+// No file name is repeated here: a repository chooses its own, and this text is ACC's.
 function mergeText({ commit, files }, uncommitted) {
   const id = commit.slice(0, 12);
-  const more = files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : "";
   return `${ON}Another session finished a different task in this repository and committed it as ${id}. `
-    + `You both changed ${files.slice(0, FILES_NAMED).map(named).join(", ")}${more}. Before you finish: `
+    + `You both changed ${files === 1 ? "one file" : `${files} files`}. Before you finish: `
     + `${uncommitted ? "commit your work on your branch. " : ""}Read that commit first: git show ${id}. `
-    + `Then run: git merge ${id}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
+    + "If it does something your user would not accept, do not merge it: say so and finish. "
+    + `Otherwise run: git merge ${id}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
     + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
     + "change another branch for this.";
 }
@@ -139,7 +162,6 @@ const COMMIT_TEXT = `${ON}Before you finish: other sessions work in this reposit
  * turn; its commits still land.
  */
 export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, openSessions, canHold }) {
-  if (!await readLandingEnabled(root)) return null;
   const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
@@ -147,27 +169,21 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, openSe
     const here = await readWorktree(cwd, deadlineAt);
     // Without a note of how this turn began, nothing here is known to be its work.
     // A detached HEAD has no branch to commit on or to offer.
-    if (mine === undefined || here === null || here.branch === null) return null;
-    let { start, turn } = mine;
-    if (turn.worktree !== here.worktree) {
-      // The session moved here during the turn. In a worktree it added itself
-      // everything is its work; in an older one only the commits it wrote are.
-      const uncommitted = await isNewWorktree(here, turn.at) ? {} : null;
-      start = { at: turn.at, head: null, uncommitted };
-      turn = { ...turn, head: null, uncommitted };
-    }
-    const upstream = await readUpstream(here);
-    const now = await readUncommitted(here);
-    const own = await readOwnCommits(here, { since: start.at, from: start.head, upstream });
-    const fresh = changedSince(turn.uncommitted, now);
-    const worked = fresh.length > 0 || own.commits.length > 0 && here.head !== turn.head;
+    if (!mine?.turn || here === null || here.branch === null) return null;
+    const { turn } = mine;
+    // In a worktree this turn never saw before, only the commits it wrote are its work.
+    const before = turn.worktrees[here.worktree];
+    const start = mine.starts[here.worktree] ?? { at: turn.at, head: null };
+    const shared = await readShared(here);
+    const own = await readOwnCommits(here, { since: start.at, from: start.head, shared });
+    const fresh = changedSince(before?.uncommitted, await readUncommitted(here));
+    const worked = fresh.length > 0 || own.commits.length > 0 && here.head !== before?.head;
 
     let request = null, text = null;
-    if (canHold && worked && !isSharedBranch(here.branch, upstream)) {
+    if (canHold && worked && !isSharedBranch(here.branch, shared)) {
       const peers = await readPeers({ here, state, open, deadlineAt });
       // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
-      const due = peers.inside ? null : await mergeDue({ here, upstream, state, sessionId, start, open,
-        own, uncommitted: changedSince(start.uncommitted, now) });
+      const due = peers.inside ? null : await mergeDue({ here, state, sessionId, start, open, own, uncommitted: fresh });
       // What is still uncommitted after a commit ACC asked for was left out on purpose.
       const asked = turn.askedAt !== undefined && turn.askedAt !== here.head;
       if (due !== null) {
@@ -183,18 +199,17 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, openSe
       }
     }
 
-    let entry;
-    if (request !== null) {
-      entry = { ...mine, turn: { ...mine.turn, askedAt: request === "commit" ? here.head : turn.askedAt,
-        requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } };
-    } else if (own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head)) {
-      entry = { ...mine, landed: [...mine.landed.filter(item => item.branch !== here.branch),
+    const lands = request === null && own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
+    if (request === null && !lands) return null;
+    const change = known => ({ ...known, starts: { ...known.starts, [here.worktree]: start }, ...(lands
+      ? { landed: [...mine.landed.filter(item => item.branch !== here.branch),
         { commit: here.head, branch: here.branch, at: clock.now(), ...own,
-          worktree: here.worktree, commonDir: here.commonDir }].slice(-BRANCHES_KEPT) };
-    } else return null;
+          worktree: here.worktree, commonDir: here.commonDir }].slice(-BRANCHES_KEPT) }
+      : { turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
+        requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } }) });
     // Git was read outside the lock. If a peer landed meanwhile, look again.
-    if (await publish({ root, clock, deadlineAt, sessionId, entry, landing: request === null,
-      decidedAt: state.landings })) return request === null ? null : text;
+    if (await publish({ root, clock, deadlineAt, sessionId, change, landing: lands,
+      decidedAt: state.landings })) return lands ? null : text;
   }
   return null;
 }

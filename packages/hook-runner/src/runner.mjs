@@ -21,7 +21,7 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
   from "./client-version.mjs";
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
-import { landTurn, noteTurnStart } from "./landing.mjs";
+import { landTurn, noteToolCall, noteTurnStart } from "./landing.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
 import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
@@ -987,12 +987,13 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
           prior: binding } : {}),
         binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
-      if (event.kind === "beforeTurn" && await readLandingEnabled(context.paths.root)) {
-        mark("noting where the turn starts");
+      const note = { beforeTurn: noteTurnStart, beforeTool: noteToolCall }[event.kind];
+      if (note !== undefined && await readLandingEnabled(context.paths.root)) {
+        mark("noting where the session works");
         const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
-        // Landing is an aid: it has a short limit of its own, and the prompt goes on without it.
+        // Landing is an aid: it has a short limit of its own, and the client goes on without it.
         if (owner !== null) {
-          await noteTurnStart({ root: context.paths.root, clock: runtime.clock, deadlineAt: deadline,
+          await note({ root: context.paths.root, clock: runtime.clock, deadlineAt: deadline,
             sessionId: owner.accSessionId, cwd: event.cwd }).catch(() => {});
         }
       }

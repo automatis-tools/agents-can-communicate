@@ -179,6 +179,18 @@ File resources are canonicalized and kept inside workspace roots. Misleading glo
 are refused. Hooks fail open on timeout or coordination failure so ACC cannot stop a client
 from operating merely because its own state is unavailable.
 
+## Landing
+
+`acc landing on` asks a session to merge a commit that another session of the same user landed, and to
+run the tests. It is off by default, and turning it on is the decision to accept such commits. Like
+`acc config` and `acc uninstall`, the command is not proof of a human: what an agent may run is the
+client's permission decision. Codex's ACC rule does not cover it. Antigravity's wrapper rule does, so
+that client runs it without a prompt. `acc landing off` ends it for the whole workspace.
+
+ACC only reads Git for this. Its commands run without the programs a repository's own configuration
+can name, write no object and fetch nothing. The text a session receives holds a commit id and a
+number of files, and no name a repository chose.
+
 ## Filesystem and installation
 
 - Runtime state, bindings, sockets, and install ownership records stay outside repositories.
@@ -247,6 +259,7 @@ caller chooses to send. The sender remains responsible for that content.
 | Large body buries a claim conflict | Fixed attention priority and bounded whole-frame projection | Very small budgets omit lower-priority roster detail |
 | Stale session mutates new ownership | Exact generation on mutations; conflict error on mismatch | A same-user attacker with runtime access is out of scope |
 | Symlink or traversal escapes a managed root | Per-segment containment, no-follow reads, closed config schema | Host filesystem compromise is out of scope |
+| Landing brings a peer's code into a session | Off by default; same user and workspace only; the agent reads the commit first; its client's permissions apply | A model can accept a commit its user would not |
 | Claim denial of service | Leases, visible owner, explicit authority release | Deliberate abuse by a trusted local peer is social |
 | Installer removes user configuration | Content-hashed ownership and byte comparison | User must remove modified leftovers manually |
 | Peer message leads an Antigravity agent to run ACC commands unasked | Allow rule scoped to ACC's wrapper; every other command still asks; uninstall removes it | A peer can still prompt ACC actions, such as a reply or a claim, that nobody approves one by one |
