@@ -233,6 +233,15 @@ test("a message after an interrupted turn starts a new one", async t => {
   assert.deepEqual(landings(await state()).map(item => item.commits), [[own]], "noted when the message joined the third turn");
 });
 
+test("a start without a turn id is the start of the turn whose end has one", async t => {
+  const { turn, write, commit, stop, state } = await repository(t);
+  await turn("a");
+  await write("a", "shared.txt", "ONE\n");
+  const own = await commit("a");
+  assert.equal(await stop("a", { turnId: "first" }), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[own]]);
+});
+
 test("a turn that landing did not see begin is not judged by the turn before it", async t => {
   const { root, hook, side, turn, write, commit, stop, state } = await repository(t);
   await turn("a", { turnId: "first" });

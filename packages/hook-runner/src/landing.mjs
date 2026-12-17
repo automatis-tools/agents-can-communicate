@@ -55,8 +55,8 @@ const seen = async here => ({ commonDir: here.commonDir, log: await readLogEnd(h
   uncommitted: await readUncommitted(here), wrote: false });
 
 // A start that was noted for another turn says nothing about this one: landing can be
-// turned off and on again in between.
-const isTurn = (turn, turnId) => Boolean(turn) && (turnId === null || turn.id === turnId);
+// turned off and on again in between. Only two ids can tell; a hook may come without one.
+const isTurn = (turn, turnId) => Boolean(turn) && (turnId === null || turn.id === null || turn.id === turnId);
 
 const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
