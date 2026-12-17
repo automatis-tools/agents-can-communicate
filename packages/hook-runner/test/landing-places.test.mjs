@@ -178,6 +178,9 @@ test("reading a repository runs none of its programs and writes nothing to it", 
   const { base, repo, side, git, turn, write, commit, stop, state } = await repository(t);
   const ran = path.join(base, "ran");
   await mkdir(ran);
+  // With a remote's default branch, ACC also compares the text of the changes.
+  await git(repo, "update-ref", "refs/remotes/origin/main", "main");
+  await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   const spy = name => `node -e "require('fs').writeFileSync(process.argv[1], '')" "${path.join(ran, name).replaceAll("\\", "/")}"`;
   await writeFile(path.join(repo, ".git", "info", "attributes"), "*.txt filter=own diff=own merge=own\n");
   // This setting takes a file, not a command line.
