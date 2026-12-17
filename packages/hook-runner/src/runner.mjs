@@ -505,6 +505,16 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
   return sessionId;
 }
 
+// The other sessions a person can still see at work here, with the directory each was opened in.
+async function openBeside({ context, sessionId }) {
+  const present = await context.service.presentSessions({ workspaceId: context.descriptor.id });
+  // `acc finish` closes the ACC session while its client still works on the same
+  // turn; the binding stays until the client itself ends the conversation.
+  const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
+    .map(item => item.accSessionId));
+  return present.filter(item => item.sessionId !== sessionId && (!item.closed || bound.has(item.sessionId)));
+}
+
 /**
  * The end of a turn in a workspace where a person turned landing on: hold the
  * turn while this session still has to commit or merge (landing.mjs). A client
@@ -512,15 +522,9 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
  */
 async function landAtTurnEnd({ binding, context, adapter, event, deadline }, period) {
   if (event.permissionMode === "plan") return {};
-  const present = await context.service.presentSessions({ workspaceId: context.descriptor.id });
-  // `acc finish` closes the ACC session while its client still works on the same
-  // turn; the binding stays until the client itself ends the conversation.
-  const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
-    .map(item => item.accSessionId));
   const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
     deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd, turnId: event.turnId, period,
-    openSessions: present.filter(item => item.sessionId !== binding.accSessionId
-      && (!item.closed || bound.has(item.sessionId))),
+    openSessions: await openBeside({ context, sessionId: binding.accSessionId }),
     canHold: typeof adapter.holdTurnOutcome === "function" });
   return reason === null ? {} : adapter.holdTurnOutcome({ reason });
 }
@@ -998,7 +1002,8 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         if (owner !== null) {
           await note({ root: context.paths.root, clock: runtime.clock,
             deadlineAt: Math.min(Date.now() + share, deadline - share),
-            sessionId: owner.accSessionId, cwd: event.cwd, turnId: event.turnId, period }).catch(() => {});
+            sessionId: owner.accSessionId, cwd: event.cwd, turnId: event.turnId, period,
+            openSessions: () => openBeside({ context, sessionId: owner.accSessionId }) }).catch(() => {});
         }
       }
       return appendToolOwner(appendStartOwner(result, { event, context, adapter }),

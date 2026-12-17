@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
-import { noteTurnStart } from "../src/landing.mjs";
+import { landTurn, noteTurnStart } from "../src/landing.mjs";
 import { repository } from "./landing-fixture.mjs";
 
 // One session comes into the worktree another one works in: whose a change is, nothing there tells.
@@ -46,6 +47,7 @@ test("a guest that was there before the turn began and left during it counts", a
 });
 
 for (const [what, from, act] of [["stayed", "a", fixture => fixture.hook("beforeTool", "b", { cwd: fixture.side.a })],
+  ["only ran what it had begun before", "a", async () => {}],
   ["came with a new turn", "b", fixture => fixture.turn("b", { cwd: fixture.side.a })]]) {
   test(`a guest that ${what} and then ended its session counts`, async t => {
     const fixture = await repository(t);
@@ -63,6 +65,46 @@ for (const [what, from, act] of [["stayed", "a", fixture => fixture.hook("before
   });
 }
 
+test("a guest counts in a worktree that the session moved to", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("c", { cwd: side.a });
+  await hook("beforeTool", "a", { cwd: side.b });
+  await write("b", "shared.txt", "b's\n");
+  await hook("sessionEnd", "b");
+  assert.equal(await stop("a", { cwd: side.b }), "");
+});
+
+test("a session that ended before the turn began is no guest", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("c", { cwd: side.b });
+  await hook("beforeTool", "b", { cwd: side.a });
+  await hook("sessionEnd", "b");
+  await turn("a");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a guest that comes while the end of a turn is decided counts", async t => {
+  const { root, side, write, state } = await repository(t);
+  const [a, b] = await Promise.all(["a", "b"].map(name => loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` })
+    .then(binding => binding.accSessionId)));
+  await write("a", "shared.txt", "a's\n");
+  const file = path.join(root, "landing", "state.json");
+  const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
+    period: Object.values(sessions)[0].turn.period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
+  const { sessions } = await state();
+  const time = () => new Date().toISOString();
+  // The state was read before the clock is, and Git is after it: b's hook runs in between.
+  assert.equal(await end(() => {
+    const now = JSON.parse(readFileSync(file, "utf8"));
+    for (const noted of Object.values(now.sessions[a].turn.worktrees)) noted.visited = true;
+    writeFileSync(file, JSON.stringify(now));
+    return time();
+  }), null);
+  await writeFile(file, JSON.stringify({ landings: 0, sessions }));
+  assert.match(await end(time), /Commit your work/);
+});
+
 test("a peer whose new place could not be read is not said to work where it was opened", async t => {
   const { base, root, side, hook, turn, write, stop } = await repository(t);
   const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
@@ -79,9 +121,10 @@ test("a peer whose new place could not be read is not said to work where it was 
 test("a peer is known to be here also when Git did not answer it", async t => {
   const { side, hook, turn, write, stop } = await repository(t);
   const link = path.join(side.a, ".git"), text = await readFile(link, "utf8");
-  await writeFile(link, "gitdir: gone\n");
+  // Git for Windows hides this file, and a hidden one cannot be opened to be replaced.
+  await writeFile(link, "gitdir: gone", { flag: "r+" });
   await turn("b", { cwd: side.a });
-  await writeFile(link, text);
+  await writeFile(link, text, { flag: "r+" });
   await turn("a");
   await write("a", "shared.txt", "perhaps b's\n");
   assert.equal(await stop("a"), "");
