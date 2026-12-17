@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
@@ -92,7 +91,7 @@ async function hasGuest({ sessionId, worktree, sessions, openSessions }) {
  * under the lock before Git is read, so no guest is missed meanwhile. One that is not
  * finished, because Git or the store did not answer, has no `log`, and nothing is asked on it.
  */
-async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, period, turn, begins = false, openSessions }) {
+async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, period, turn, begins = false, from, openSessions }) {
   const at = clock.now();
   const arrive = (worktree, here, starts) => publish({ root, clock, deadlineAt, sessionId, comesTo: worktree, change: known => {
     const entry = { ...NEW, since: at, at, ...known, ...(starts ? { at, turn } : {}) };
@@ -106,22 +105,21 @@ async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, 
   const worktree = here?.worktree ?? null;
   // Git can pass over a directory that only looks like a checkout.
   if (worktree !== null && worktree !== checkout) sessions = await arrive(worktree, here, false);
+  const known = turn?.worktrees[worktree];
   let item = null;
-  if (turn !== null && here !== null) {
-    item = { log: await readLogEnd(here) };
-    // This turn is here for the first time: what is here is somebody else's.
-    if (turn.worktrees[worktree]?.log === undefined) {
-      Object.assign(item, { uncommitted: await readUncommitted(here), wrote: false },
-        await hasGuest({ sessionId, worktree, sessions, openSessions }) && { visited: true });
-    }
-  }
-  await publish({ root, clock, deadlineAt, sessionId, change: known => {
-    if (turn !== null && known?.turn?.at !== turn.at) return known;
-    const place = placeOf(here, { period, checkout }), noted = known.turn?.worktrees[worktree];
-    if (item === null) return { ...known, place };
+  if (turn !== null && here !== null && known?.log === undefined) {
+    // This turn is here for the first time: what is here is somebody else's. A guest is looked
+    // for first: what one that has ended by now did is done, so the files read next hold it.
+    const visited = await hasGuest({ sessionId, worktree, sessions, openSessions });
+    item = { log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false, ...(visited ? { visited } : {}) };
+  } else if (known !== undefined && from?.worktree !== worktree) item = { log: await readLogEnd(here) };
+  await publish({ root, clock, deadlineAt, sessionId, change: entry => {
+    if (turn !== null && entry?.turn?.at !== turn.at) return entry;
+    const moved = { ...entry, place: placeOf(here, { period, checkout }) }, noted = entry.turn?.worktrees[worktree];
     // A hook that ran beside this one finished the note, and its tool may have worked here since.
-    if (noted?.log !== undefined && isDeepStrictEqual(known.place, place)) return known;
-    return { ...known, place, turn: { ...known.turn, worktrees: { ...known.turn.worktrees, [worktree]: { ...noted, ...item } } } };
+    if (item === null || noted?.arrivals !== known?.arrivals) return moved;
+    return { ...moved, turn: { ...entry.turn, worktrees: { ...entry.turn.worktrees,
+      [worktree]: { ...noted, ...item, arrivals: (noted.arrivals ?? 0) + 1 } } } };
   } });
 }
 
@@ -164,7 +162,7 @@ export async function noteToolCall({ turnId = null, ...note }) {
     const worktree = place.worktree === checkout ? checkout : (await readWorktree(cwd, deadlineAt))?.worktree ?? null;
     if (worktree === place.worktree && (worktree === null || turn === null || turn.worktrees[worktree]?.log !== undefined)) return;
   }
-  await noteArrival({ ...note, turn, checkout });
+  await noteArrival({ ...note, turn, checkout, from: place });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */

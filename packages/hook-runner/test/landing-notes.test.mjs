@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
+import { hermeticEnv } from "../../cli/src/git-probe.mjs";
 import { noteToolCall, noteTurnStart } from "../src/landing.mjs";
-import { repository } from "./landing-fixture.mjs";
+import { landings, repository } from "./landing-fixture.mjs";
 
 // What happens while ACC notes a worktree: other hooks run, and Git can fail.
 
-// c ended where the note is taken, so ACC asks which sessions are still open: after it read Git,
-// before it keeps the note.
+// c ended where the note is taken, so ACC asks which sessions are still open: when the note is
+// begun, before it reads Git.
 async function noteWith(t, whileNoting, { name = "a", cwd, note = noteTurnStart, before = async () => {} } = {}) {
   const fixture = await repository(t);
   const { root, side, hook, turn, state } = fixture;
@@ -40,6 +42,17 @@ test("a guest that comes and leaves while the turn's start is noted counts", asy
   assert.match(await stop("a"), /Commit your work/);
 });
 
+test("what a guest did before it ended is there already when the turn begins", async t => {
+  const { noted, side, turn, stop } = await noteWith(t, async ({ hook, write }) => {
+    await write("a", "shared.txt", "b's\n");
+    await hook("sessionEnd", "b");
+    return [];
+  }, { before: ({ hook, side }) => hook("beforeTool", "b", { cwd: side.a }) });
+  await noted;
+  await turn("d", { cwd: side.b });
+  assert.equal(await stop("a"), "");
+});
+
 test("a peer that begins a turn where it was is still known to work there", async t => {
   let text;
   const { noted } = await noteWith(t, async ({ write, stop }) => {
@@ -65,7 +78,7 @@ test("a guest that Git places here is seen by a turn that begins before its own 
   assert.equal(await stop("a"), "");
 });
 
-test("of two hooks that note one worktree together, the one that finished first is kept", async t => {
+for (const [from, at] of [["one directory", ""], ["two directories", "nested"]]) test(`of two hooks that note one worktree from ${from}, the one that finished first is kept`, async t => {
   let first;
   const put = async ({ root, state }, sessionId, change) => {
     const now = await state();
@@ -75,7 +88,8 @@ test("of two hooks that note one worktree together, the one that finished first 
   const { noted, stop } = await noteWith(t, async (fixture, sessionId) => {
     await put(fixture, sessionId, () => first);
     return [];
-  }, { note: noteToolCall, before: async (fixture, sessionId) => {
+  }, { note: noteToolCall, cwd: side => path.join(side.a, at), before: async (fixture, sessionId) => {
+    if (at !== "") await mkdir(path.join(fixture.side.a, at, ".git"), { recursive: true });
     // The note is only begun when this hook looks, and the other one's tool works before it reads Git.
     await put(fixture, sessionId, entry => {
       // c was a guest of the turn before this one only.
@@ -87,6 +101,24 @@ test("of two hooks that note one worktree together, the one that finished first 
   } });
   await noted;
   assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a commit made while a tool call starts in another directory of the worktree is the session's", async t => {
+  const { root, side, stop, state } = await repository(t);
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { period } = (await state()).sessions[sessionId].turn;
+  const cwd = path.join(side.a, "nested");
+  await mkdir(path.join(cwd, ".git"), { recursive: true });
+  let commit = () => {
+    commit = () => {};
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
+      "commit", "-q", "--allow-empty", "-m", "a tool that runs beside this one"], { cwd: side.a, env: hermeticEnv() });
+  };
+  // The clock is read when this hook has looked for commits and not yet for the place.
+  await noteToolCall({ root, sessionId, cwd, period, deadlineAt: Date.now() + 600_000, openSessions: () => [],
+    clock: { now: () => { commit(); return new Date().toISOString(); } } });
+  assert.equal(await stop("a"), "");
+  assert.equal(landings(await state()).length, 1);
 });
 
 test("a worktree whose files Git could not list is not taken for a clean one", async t => {
