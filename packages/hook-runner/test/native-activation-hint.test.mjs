@@ -9,6 +9,8 @@ import { recordInstall } from "@agents-can-communicate/installer";
 import { completeHookOutput } from "../../../bin/acc-hook.mjs";
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
+import { AHEAD_MS, slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const platform = `${process.platform}-${process.arch}`;
 const ASK = "ACC: live delivery is not running here; run the relay once.";
@@ -64,7 +66,7 @@ async function turn(t, nativeActivationHint, { policy = "actionable", contextBud
     payload: { kind, sessionId: "conversation-1", cwd: root, model: null, parentSessionId: null,
       tool: null, targets: [] },
     dataHome, env: { HOME: "/Users/someone" }, readProcessTable,
-    probeClientVersion: async () => "1.0.0", platform });
+    probeClientVersion: async () => "1.0.0", platform, ...UNHURRIED });
   await invoke("sessionStart");
   return invoke("beforeTurn");
 }
@@ -85,6 +87,9 @@ test("a degraded binding carries the adapter's ask into the turn, beside the own
 // Measured 2026-09-29 on Codex 0.159.1: a chat started with `--search` runs
 // embedded while the daemon runs, and the advice has to name that option.
 test("the launch option a refusal names reaches the ask and the recorded attempt", async t => {
+  // About what the handshake and its record say, not how long either may take.
+  // The record is written by a worker on the real clock, so this one runs ahead.
+  slowClock(t, { aheadMs: AHEAD_MS });
   const asked = [];
   await turn(t, async input => { asked.push(input); return ASK; }, { readProcessTable: clientTable,
     adapter: { handshake: { ...REFUSED, reasonCode: "client_session_embedded",
@@ -98,6 +103,7 @@ test("the launch option a refusal names reaches the ask and the recorded attempt
 });
 
 test("a refusal without a launch option records none", async t => {
+  slowClock(t);
   const asked = [];
   await turn(t, async input => { asked.push(input); return ASK; }, { readProcessTable: clientTable,
     adapter: { handshake: { ...REFUSED, reasonCode: "client_session_embedded" } } });

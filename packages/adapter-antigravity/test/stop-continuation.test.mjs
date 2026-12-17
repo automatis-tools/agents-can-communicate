@@ -8,6 +8,7 @@ import { runHook } from "@agents-can-communicate/hook-runner";
 
 import { createAntigravityAdapter } from "../src/adapter.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // The whole path with the real adapter and the real runner: the Stop payload
 // this client sends, the event name as the hook command's argument, and the
@@ -25,7 +26,7 @@ async function place(t) {
   const adapters = { antigravity: createAntigravityAdapter() };
   const invoke = (payload, eventName) => runHook({ includeSessions: true, adapterId: "antigravity", payload,
     args: [eventName], adapters, dataHome, readProcessTable: async () => new Map(),
-    probeClientVersion: async () => "1.2.7", platform: "darwin-arm64" });
+    probeClientVersion: async () => "1.2.7", platform: "darwin-arm64", ...UNHURRIED });
   const as = async (name, conversationId, extra = {}) => ({ ...await captured(name),
     conversationId, workspacePaths: [root], ...extra });
   return { root, invoke, as };
@@ -39,7 +40,8 @@ test("a peer message that arrives as a turn ends continues that turn", async t =
     "SessionStart");
   const participantId = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
-  const message = await peer.service.sendMessage({ sessionId: peer.accSessionId,
+  const service = await serviceAfterHook(peer);
+  const message = await service.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_stop_probe",
     toParticipantIds: [participantId], kind: "question", obligation: "reply",
     subject: "stop probe", body: "sent while the last answer was being written" });

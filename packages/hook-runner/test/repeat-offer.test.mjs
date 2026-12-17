@@ -6,12 +6,11 @@ import path from "node:path";
 import test from "node:test";
 
 import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
-import { createCoordinationService } from "@agents-can-communicate/core";
 import { createId } from "@agents-can-communicate/protocol";
-import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED, serviceAfterHook } from "../../../tests/helpers/hook-service.mjs";
 
 // A live transport accepted a peer message and nothing followed: no retrieval,
 // no acknowledgement. Fifteen minutes later the recipient's next turn shows the
@@ -52,16 +51,13 @@ async function withLiveOffer(t, options = {}) {
   const rep = adapter(options);
   const invoke = payload => runHook({ includeSessions: true, adapterId: "rep", payload, adapters: { rep },
     dataHome: place.dataHome, readProcessTable: async () => new Map(),
-    probeClientVersion: async () => "1.0.0", platform, runtime });
+    probeClientVersion: async () => "1.0.0", platform, runtime, ...UNHURRIED });
   const recipient = await invoke(event("sessionStart", place.root));
   const peer = await invoke(event("sessionStart", place.root, { sessionId: "peer-session" }));
   const participantId = recipient.sessions
     .find(session => session.sessionId === recipient.accSessionId).participantId;
-  // The send and the router's record run in the sender's own process. A hook's
-  // service carries that hook's budget, which has run out by now under load.
-  const { root, workspaceId } = recipient.service.store;
-  const sender = createCoordinationService({ clock: runtime.clock, ids: runtime.ids,
-    store: await openFilesystemStore({ root, workspaceId, clock: runtime.clock, ids: runtime.ids }) });
+  // The send and the router's record run in the sender's own process.
+  const sender = await serviceAfterHook(recipient);
   const message = await sender.sendMessage({ sessionId: peer.accSessionId,
     generation: peer.generation, clientMessageId: "client_repeat",
     toParticipantIds: [participantId], kind: options.kind ?? "note",

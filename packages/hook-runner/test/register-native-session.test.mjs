@@ -15,6 +15,7 @@ import { ownedSession, participantFor, registerDiscoveredSessions, registerNativ
   from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { createFakeIds } from "../../../tests/helpers/memory-store.mjs";
+import { slowClock } from "../../../tests/helpers/slow-clock.mjs";
 
 const platform = `${process.platform}-${process.arch}`;
 // A live process, so presence reads the session as alive: the test's own.
@@ -42,7 +43,10 @@ function daemonHosted(binds) {
   };
 }
 
-async function setup(t) {
+async function setup(t, { clock = slowClock(t) } = {}) {
+  // Registration, discovery and the native handshake each have a limit a loaded
+  // machine can spend. Only the two budget cases below are about one, and they
+  // move this clock over it.
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-register-data-")));
   t.after(() => Promise.all([removeFixture(root),
@@ -62,7 +66,7 @@ async function setup(t) {
     dataHome, env: { HOME: "/Users/someone" },
     readProcessTable: async () => new Map([[DAEMON, { comm: "hosted", ppid: 1 }]]),
     probeClientVersion: async () => "1.0.0", platform });
-  return { root, dataHome, binds, adapters, register, hook };
+  return { clock, root, dataHome, binds, adapters, register, hook };
 }
 
 test("a chat is registered with the participant and process its own hook would record", async t => {
@@ -90,7 +94,7 @@ test("a chat that already has a session is left alone", async t => {
   const h = await setup(t);
   await h.hook("sessionStart");
   assert.equal((await h.register()).registered, false);
-  const first = await setup(t);
+  const first = await setup(t, { clock: h.clock });
   const once = await first.register();
   const again = await first.register();
   assert.equal(again.registered, false);
@@ -354,7 +358,7 @@ test("a session promoted to durable storage during recovery is still found", asy
     ephemeral: { get: async () => ({}), list: async () => read(promoted ? [] : [record]) },
     snapshot: async () => read({ sessions: promoted ? [record] : [] }) };
   const found = await ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
-    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() + 5_000 });
+    participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() + 60_000 });
   assert.equal(found?.accSessionId, "session_1");
   await assert.rejects(ownedSession({ store, workspaceId: "workspace_1", adapterId: "hosted",
     participantId: "pi_thread-1", lifecycle: { root, sessionId: "native:hosted:thread-1" }, deadline: Date.now() - 1 }),
@@ -371,7 +375,7 @@ test("recovery picks the same session in whatever order the store lists them", a
   const pick = async sessions => (await ownedSession({ store: { stateRecord: async () => ({}),
     ephemeral: { get: async () => null, list: async () => [] }, snapshot: async () => ({ sessions }) },
   workspaceId: "workspace_1", adapterId: "hosted", participantId: "pi_thread-1", lifecycle,
-  deadline: Date.now() + 5_000 })).accSessionId;
+  deadline: Date.now() + 60_000 })).accSessionId;
   for (const [expected, other] of [
     [session("current", "current", "closed", "2026-10-01T00:00:00.000Z"),
       session("past", "retired", "open", "2026-10-03T00:00:00.000Z")],
@@ -427,14 +431,22 @@ test("discovery asks no adapter that is not installed and survives one that fail
     dataHome: h.dataHome, env: {} }), []);
 });
 
+// Discovery is still waiting for `stall`, which never answers, when its 200 ms
+// pass; it has to answer then, with nothing found and no other timer to wait for.
+async function assertEndsWithBudget(h, discover) {
+  let reached;
+  const waiting = new Promise(resolve => { reached = resolve; });
+  let answer;
+  discover(() => { reached(); return new Promise(() => {}); }).then(result => { answer = result; });
+  await waiting;
+  await h.clock.advance(200);
+  assert.deepEqual(answer, []);
+}
+
 test("an adapter whose discovery never answers cannot hold status past the budget", async t => {
   const h = await setup(t);
-  const stalled = { ...daemonHosted(h.binds), discoverNativeSessions: () => new Promise(() => {}) };
-  const started = Date.now();
-  const result = await registerDiscoveredSessions({ adapters: { hosted: stalled },
-    dataHome: h.dataHome, env: {}, budgetMs: 200 });
-  assert.deepEqual(result, []);
-  assert.ok(Date.now() - started < 1_000, `returned after ${Date.now() - started} ms`);
+  await assertEndsWithBudget(h, stall => registerDiscoveredSessions({ dataHome: h.dataHome, env: {},
+    adapters: { hosted: { ...daemonHosted(h.binds), discoverNativeSessions: stall } }, budgetMs: 200 }));
 });
 
 test("discovery that loads adapters on demand loads the installed ones only", async t => {
@@ -455,11 +467,8 @@ test("discovery that loads adapters on demand loads the installed ones only", as
 
 test("adapters that load past the budget cannot hold status either", async t => {
   const h = await setup(t);
-  const started = Date.now();
-  const result = await registerDiscoveredSessions({ dataHome: h.dataHome, env: {},
-    budgetMs: 200, loadAdapters: () => new Promise(() => {}) });
-  assert.deepEqual(result, []);
-  assert.ok(Date.now() - started < 1_000, `returned after ${Date.now() - started} ms`);
+  await assertEndsWithBudget(h, stall => registerDiscoveredSessions({ dataHome: h.dataHome, env: {},
+    budgetMs: 200, loadAdapters: stall }));
   assert.deepEqual(await registerDiscoveredSessions({ dataHome: h.dataHome, env: {},
     loadAdapters: async () => { throw new Error("cannot load"); } }), []);
 });

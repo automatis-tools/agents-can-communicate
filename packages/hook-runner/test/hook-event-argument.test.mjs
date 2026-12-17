@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
 
 // One client hands its hooks no event name at all: Antigravity CLI sends no
 // `hook_event_name`, and two of its four events carry byte-identical payloads.
@@ -42,7 +43,7 @@ test("the runner hands an adapter the arguments its hook command was given", asy
 
   await runHook({ adapterId: "argument_reader", payload,
     adapters: { argument_reader: adapterWith(seen) },
-    args: ["PreInvocation"], dataHome, env: {} });
+    args: ["PreInvocation"], dataHome, env: {}, ...UNHURRIED });
 
   assert.equal(seen.length >= 1, true, "normalizeHook was never called");
   assert.deepEqual(seen[0]?.args, ["PreInvocation"],
@@ -54,7 +55,7 @@ test("an adapter that reads no arguments still gets a well-formed options object
   const seen = [];
 
   await runHook({ adapterId: "argument_reader", payload,
-    adapters: { argument_reader: adapterWith(seen) }, dataHome, env: {} });
+    adapters: { argument_reader: adapterWith(seen) }, dataHome, env: {}, ...UNHURRIED });
 
   assert.deepEqual(seen[0]?.args, [],
     "a missing argument list must arrive as an empty one, never undefined");

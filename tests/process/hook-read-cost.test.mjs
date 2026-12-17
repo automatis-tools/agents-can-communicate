@@ -8,6 +8,7 @@ import { projectContextResult } from "@agents-can-communicate/adapter-sdk";
 import { runHook } from "@agents-can-communicate/hook-runner";
 import { createStoreIoProbe } from "../helpers/store-io-probe.mjs";
 import { removeFixture } from "../helpers/fixture-cleanup.mjs";
+import { UNHURRIED, serviceAfterHook } from "../helpers/hook-service.mjs";
 
 // What one hook reads, counted on the real store. A turn used to read every
 // message and receipt the workspace held three times - twice for its context and
@@ -28,8 +29,6 @@ const adapter = {
 };
 const MESSAGES = 30;
 const PEERS = 12;
-// Setup is not what is measured, and a loaded machine must not fail it open.
-const UNHURRIED = { budgetMs: 30_000 };
 const event = (kind, cwd, sessionId) => ({ kind, cwd, sessionId,
   model: null, parentSessionId: null, tool: null, targets: [] });
 
@@ -47,13 +46,15 @@ test("a turn reads each message and receipt once, and its heartbeat one session"
   for (let i = 0; i < PEERS; i += 1) await invoke("sessionStart", `peer-session-${i}`);
   const recipientId = recipient.sessions
     .find(item => item.sessionId === recipient.accSessionId).participantId;
+  // Opened before the probe starts, so opening it is not counted.
+  const service = await serviceAfterHook(sender);
   const messages = [];
   for (let i = 0; i < MESSAGES; i += 1) {
-    messages.push(await sender.service.sendMessage({ sessionId: sender.accSessionId, generation: sender.generation,
+    messages.push(await service.sendMessage({ sessionId: sender.accSessionId, generation: sender.generation,
       clientMessageId: `client_read_cost_${i}`, toParticipantIds: [recipientId], kind: "note",
       obligation: "none", subject: `Backlog ${i}`, body: "A message the turn has to consider." }));
   }
-  const store = recipient.service.store;
+  const { store } = service;
   const stored = await store.snapshot(store.workspaceId);
   assert.equal(stored.messages.length, MESSAGES);
   assert.equal(stored.sessions.length, PEERS + 2);
@@ -70,8 +71,7 @@ test("a turn reads each message and receipt once, and its heartbeat one session"
   const rendered = messages.find(message => turn.result.stdout.includes(message.messageId));
   assert.ok(rendered, "stdout identifies an actual sent message");
   await turn.result.commitOffers();
-  // Services retain their hook deadline; use this turn, not the setup hook.
-  const receipt = await turn.result.service.readReceipt({ messageId: rendered.messageId,
+  const receipt = await service.readReceipt({ messageId: rendered.messageId,
     recipientParticipantId: recipientId });
   assert.equal(receipt.messageId, rendered.messageId);
   assert.equal(receipt.recipientParticipantId, recipientId);
@@ -83,7 +83,7 @@ test("a turn reads each message and receipt once, and its heartbeat one session"
   assert.ok(turn.stateByKind.session <= stored.sessions.length + 3,
     `a turn read ${turn.stateByKind.session} session records of ${stored.sessions.length}`);
 
-  const beat = await probe.capture(() => turn.result.service.heartbeatSession({
+  const beat = await probe.capture(() => service.heartbeatSession({
     sessionId: recipient.accSessionId, generation: recipient.generation }));
   assert.equal(beat.result.sessionId, recipient.accSessionId);
   assert.equal(beat.result.generation, recipient.generation);

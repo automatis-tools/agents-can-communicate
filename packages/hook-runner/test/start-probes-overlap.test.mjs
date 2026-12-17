@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { runHook } from "../src/runner.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { UNHURRIED } from "../../../tests/helpers/hook-service.mjs";
 
 // A session start asks the client for its version and reads the process table
 // to find the client's pid. Neither needs the other. On Windows the first starts
@@ -34,6 +35,7 @@ test("a session start reads the process table while the client reports its versi
     adapters: { [adapter.id]: adapter },
     dataHome,
     payload: { kind: "sessionStart", sessionId: "overlap", cwd: root, targets: [] },
+    ...UNHURRIED,
     probeClientVersion: async () => {
       seen.versionStarted = true;
       let timer;
@@ -83,6 +85,7 @@ test("a session start begins reading the process table before it opens the store
     adapters: { [adapter.id]: adapter },
     dataHome,
     payload: { kind: "sessionStart", sessionId: "early-table", cwd: root, targets: [] },
+    ...UNHURRIED,
     probeClientVersion: async () => "1.0.0",
     readProcessTable: async () => {
       storeExisted = await access(path.join(dataHome, "acc")).then(() => true, () => false);

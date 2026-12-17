@@ -16,6 +16,7 @@ import { listActivationBlockers } from "../src/managed-runtime/activation.mjs";
 import { createFakeClock, createFakeIds } from "../../../tests/helpers/memory-store.mjs";
 import { exactMessage, EXACT_NOW as NOW } from "../../../tests/helpers/exact-transaction-contract.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { pathWithoutClients } from "../../../tests/helpers/path-without-clients.mjs";
 
 async function fixture(t, managed = true) {
   const root = await mkdtemp(path.join(tmpdir(), "acc-doctor-migration-"));
@@ -45,7 +46,9 @@ async function fixture(t, managed = true) {
     await writeControl(manager, control);
   }
   const runtime = { cwd: project, dataHome, clock, ids, gitProbe: async () => null,
-    env: { HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1" }, ...(managed ? { managerRoot: manager } : {}) };
+    // Doctor asks every client on PATH for its version. An installed one unpacked
+    // itself into this home while the test removed it.
+    env: { HOME: home, ACC_DATA_HOME: dataHome, ACC_NO_UPDATE_CHECK: "1", PATH: pathWithoutClients() }, ...(managed ? { managerRoot: manager } : {}) };
   const run = async (args, extra = {}) => {
     let stdout = "", stderr = "";
     const output = name => ({ write(text, done) { if (name === "stdout") stdout += text; else stderr += text; done(); } });
