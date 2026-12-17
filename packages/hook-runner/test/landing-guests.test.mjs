@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+
+import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+
+import { noteTurnStart } from "../src/landing.mjs";
+import { repository } from "./landing-fixture.mjs";
+
+// One session comes into the worktree another one works in: whose a change is, nothing there tells.
+
+test("what a guest changed is not asked of the session that works there, also after the guest left", async t => {
+  const { git, side, hook, turn, write, commit, stop } = await repository(t);
+  await hook("beforeTool", "b", { cwd: side.a });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b");
+  assert.equal(await stop("a"), "", "the guest has left, its change has not");
+  await git(side.a, "checkout", "-q", "shared.txt");
+  await turn("a");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/, "this turn had no guest");
+  await commit("a");
+  assert.equal(await stop("a"), "");
+  // The same for a merge.
+  await hook("beforeTool", "a", { cwd: side.b });
+  await write("b", "shared.txt", "a's again\n");
+  await hook("beforeTool", "a");
+  assert.equal(await stop("b"), "");
+  await turn("b");
+  await write("b", "shared.txt", "b's\n");
+  assert.match(await stop("b"), /git merge/);
+});
+
+test("a guest that was there before the turn began and left during it counts", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  for (const leave of [() => hook("beforeTool", "b"), () => turn("b")]) {
+    await hook("beforeTool", "b", { cwd: side.a });
+    await turn("a");
+    // A command of b that started before still runs.
+    await write("a", "shared.txt", `${leave}\n`);
+    await leave();
+    assert.equal(await stop("a"), "");
+  }
+});
+
+test("a peer whose new place could not be read is not said to work where it was opened", async t => {
+  const { base, root, side, hook, turn, write, stop } = await repository(t);
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
+  await hook("beforeTool", "b", { cwd: side.a });
+  await assert.rejects(noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId,
+    period: "any", deadlineAt: Date.now() + 60_000, cwd: path.join(base, "gone") }));
+  await turn("a");
+  await write("a", "shared.txt", "perhaps b's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b");
+  assert.match(await stop("a"), /Commit your work/, "now it is known to work elsewhere");
+});
+
+test("a peer is known to be here also when Git did not answer it", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  const link = path.join(side.a, ".git"), text = await readFile(link, "utf8");
+  await writeFile(link, "gitdir: gone\n");
+  await turn("b", { cwd: side.a });
+  await writeFile(link, text);
+  await turn("a");
+  await write("a", "shared.txt", "perhaps b's\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b");
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a late hook of the turn before does not hide a worktree from this one", async t => {
+  const { base, repo, git, hook, turn, stop } = await repository(t);
+  const cwd = path.join(base, "added");
+  await git(repo, "worktree", "add", "-q", "-b", "added", cwd, "main");
+  await turn("a", { turnId: "second" });
+  await hook("beforeTool", "a", { cwd, turnId: "first" });
+  await hook("beforeTool", "a", { cwd, turnId: "second" });
+  await writeFile(path.join(cwd, "shared.txt"), "a's\n");
+  assert.match(await stop("a", { cwd, turnId: "second" }), /Commit your work/);
+});

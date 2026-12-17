@@ -97,8 +97,8 @@ test("a session that went back is where it was last seen", async t => {
   for (const cwd of [side.b, base]) {
     await hook("beforeTool", "c", { cwd: side.a });
     assert.equal(await stop("a"), "");
-    await turn("a");
     await hook("beforeTool", "c", { cwd });
+    await turn("a");
     await write("a", "shared.txt", `${cwd}\n`);
     assert.match(await stop("a"), /Commit your work/);
   }

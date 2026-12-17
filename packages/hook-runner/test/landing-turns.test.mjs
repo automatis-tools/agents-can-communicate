@@ -96,6 +96,8 @@ test("a peer that moved here after landing was turned on again is seen here", as
   await write("a", "shared.txt", "b's\n");
   assert.equal(await stop("a"), "");
   await hook("beforeTool", "b", { cwd: side.b });
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/, "b works elsewhere again");
 });
 

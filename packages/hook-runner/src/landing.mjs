@@ -32,17 +32,25 @@ async function readState(root) {
     sessions: sessions !== null && typeof sessions === "object" ? sessions : {} };
 }
 
+// What a turn noted of a worktree no longer tells its work from a guest's, and stays so
+// when the guest has left: only the next turn's note can.
+const withVisit = (item, visits) => !visits.some(worktree => item?.turn?.worktrees?.[worktree]) ? item
+  : { ...item, turn: { ...item.turn, worktrees: Object.fromEntries(Object.entries(item.turn.worktrees)
+    .map(([worktree, noted]) => [worktree, visits.includes(worktree) ? { ...noted, visited: true } : noted])) } };
+
 /**
  * Publish one session's entry, made by `change` from the current one. `decidedAt` is
  * the number of landings it was decided on: if a peer landed since, nothing is written.
+ * `visits` are the worktrees this session acts in, for the other sessions' turns there.
  */
-async function publish({ root, clock, deadlineAt, sessionId, change, landing = false, decidedAt }) {
+async function publish({ root, clock, deadlineAt, sessionId, change, visits = [], landing = false, decidedAt }) {
   return withWriterMutex({ locks: path.join(landingDir(root), "locks") },
     { root, clock, deadlineAt }, async () => {
       const state = await readState(root);
       if (decidedAt !== undefined && state.landings !== decidedAt) return false;
       const oldest = Date.parse(clock.now()) - KEEP_MS;
-      const kept = Object.entries(state.sessions).filter(([, item]) => Date.parse(item?.at) >= oldest);
+      const kept = Object.entries(state.sessions).filter(([, item]) => Date.parse(item?.at) >= oldest)
+        .map(([id, item]) => [id, withVisit(item, visits)]);
       await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0),
         sessions: { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId]) } });
       return true;
@@ -54,7 +62,7 @@ const NEW = { landed: [], wrote: [], turn: null };
 
 // A worktree as this turn first saw it. What is uncommitted there is somebody else's,
 // and so is every commit in HEAD's log up to its present end.
-const seen = async here => ({ log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false });
+const seen = async here => ({ log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false, visited: false });
 
 // A start that was noted for another turn says nothing about this one. No start is noted
 // while landing is off, so one from before that is of another turn. While it is on, two ids
@@ -65,8 +73,11 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
 const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
-// Where a session works and since which `on` ACC knows it; the worktree is null outside Git.
-const placeOf = (here, period) => ({ period, worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null });
+// Where a session works and since which `on` ACC knows it. `checkout` is known before Git
+// answers; until it does, the period is null. The worktree is null outside Git.
+const placeOf = (here, { period, checkout }) => ({ period, checkout,
+  worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null });
+const towards = (place, checkout) => place?.checkout === checkout ? place : placeOf(null, { period: null, checkout });
 
 /**
  * Note where a turn starts, so its end can tell this session's work from what
@@ -74,17 +85,19 @@ const placeOf = (here, period) => ({ period, worktree: here?.worktree ?? null, c
  * the running turn starts none: what this turn did before it stays the session's.
  */
 export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null }) {
-  const running = turnId === null ? null : (await readState(root)).sessions[sessionId]?.turn;
-  if (running?.id === turnId && running.period === period) {
+  const mine = (await readState(root)).sessions[sessionId];
+  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) {
     return noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId });
   }
   const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
+  const checkout = await nearestCheckout(cwd).catch(() => null);
   // The last turn's note goes first: should Git not answer, this turn has none.
-  await publish({ ...note, change: known => ({ ...NEW, since: at, ...known, at, place: undefined, turn: null }) });
+  await publish({ ...note, visits: [mine?.place?.worktree, checkout],
+    change: known => ({ ...NEW, since: at, ...known, at, place: towards(known?.place, checkout), turn: null }) });
   const here = await readWorktree(cwd, deadlineAt);
   const worktrees = here === null ? {} : { [here.worktree]: await seen(here) };
-  await publish({ ...note, change: known => ({ ...known, place: placeOf(here, period),
+  await publish({ ...note, change: known => ({ ...known, place: placeOf(here, { period, checkout }),
     turn: { id: turnId, period, at, worktrees, requests: {} } }) });
 }
 
@@ -96,14 +109,19 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd, p
  * Where it works is noted for its peers also when this turn's start is not known.
  */
 export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null }) {
-  const mine = (await readState(root)).sessions[sessionId];
+  const { sessions } = await readState(root);
+  const mine = sessions[sessionId];
   const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
   const at = clock.now();
   // `worktree` and `item` are what this turn now knows of one worktree.
-  const change = ({ worktree, item, written = [], place = mine?.place }) => publish({ root, clock, sessionId, deadlineAt,
-    change: known => known?.turn?.at !== mine?.turn?.at ? known : { ...NEW, since: at, at, ...known, place,
+  const change = ({ worktree, item, written = [], visits, place }) => publish({ root, clock, sessionId, deadlineAt, visits,
+    change: known => known?.turn?.at !== mine?.turn?.at ? known : { ...NEW, since: at, at, ...known, ...(place ? { place } : {}),
       ...(item ? { wrote: withWritten(known.wrote, written), turn: { ...known.turn, worktrees: { ...known.turn.worktrees,
         [worktree]: { ...known.turn.worktrees[worktree], ...item } } } } : {}) } });
+  const checkout = await nearestCheckout(cwd);
+  const visits = [mine?.place?.worktree, checkout].filter(worktree => Object.entries(sessions)
+    .some(([id, item]) => id !== sessionId && item?.turn?.worktrees?.[worktree]?.visited === false));
+  if (visits.length > 0 || mine?.place?.checkout !== checkout) await change({ visits, place: towards(mine?.place, checkout) });
   const before = turn?.worktrees[mine.place?.worktree];
   if (before !== undefined) {
     const { worktree } = mine.place;
@@ -112,15 +130,15 @@ export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, pe
       await change({ worktree, item: { log, ...(written.length > 0 ? { wrote: true } : {}) }, written });
     }
   }
-  const isThere = worktree => mine?.place?.period === period && mine.place.worktree === worktree;
-  const checkout = await nearestCheckout(cwd);
-  if (isThere(checkout)) return;
+  const isNoted = worktree => mine?.place?.period === period && mine.place.worktree === worktree
+    && (turn === null || worktree === null || turn.worktrees[worktree] !== undefined);
+  if (isNoted(checkout)) return;
   const here = checkout === null ? null : await readWorktree(cwd, deadlineAt);
   const worktree = here?.worktree ?? null;
-  if (isThere(worktree)) return;
+  if (isNoted(worktree) && mine.place.checkout === checkout) return;
   const item = turn === null || here === null ? null
     : turn.worktrees[worktree] === undefined ? await seen(here) : { log: await readLogEnd(here) };
-  await change({ worktree, item, place: placeOf(here, period) });
+  await change({ worktree, item, place: placeOf(here, { period, checkout }) });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
@@ -153,8 +171,9 @@ async function readPeers({ here, state, open, period, deadlineAt }) {
     // Where it was last seen; before that, where it was opened.
     const place = state.sessions[id]?.place;
     if (place !== undefined) {
-      // No move is noted while landing is off: such a session may be here by now.
-      if (place.period !== period) return place.worktree === here.worktree ? place : null;
+      if (place.checkout === here.worktree) return here;
+      // On its way, or last seen before landing was off: it may work anywhere by now.
+      if (place.period !== period) return null;
       return place.worktree === null ? unknown : place;
     }
     if (typeof root !== "string") return unknown;
@@ -207,7 +226,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, period, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed meanwhile, look again.
     if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedAt: state.landings,
-      change: known => ({ ...known, ...change }) })) return text;
+      change: known => ({ ...known, ...change, turn: known?.turn && { ...known.turn, ...change.turn } }) })) return text;
   }
   return null;
 }
@@ -225,7 +244,8 @@ async function decide({ here, state, mine, sessionId, open, canHold, period, dea
   const own = await readOwnCommits(here, { wrote, shared });
 
   let request = null, text = null;
-  const holds = canHold && !isSharedBranch(here.branch, shared);
+  // A peer worked in this worktree since the turn's note: a change here can be the peer's.
+  const holds = canHold && !before.visited && !isSharedBranch(here.branch, shared);
   const fresh = holds && before.uncommitted !== null ? changedSince(before.uncommitted, await readUncommitted(here)) : [];
   if (holds && (fresh.length > 0 || own.commits.length > 0 && (before.wrote || written.length > 0))) {
     const peers = await readPeers({ here, state, open, period, deadlineAt });
@@ -242,7 +262,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, period, dea
     }
     const total = Object.values(turn.requests).reduce((sum, count) => sum + count, 0);
     if (request !== null && (turn.requests[request] ?? 0) < SAME_REQUEST && total < REQUESTS_PER_TURN) {
-      return { text, lands: false, change: { wrote, turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
+      return { text, lands: false, change: { wrote, turn: { askedAt: request === "commit" ? here.head : turn.askedAt,
         requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } } };
     }
   }
