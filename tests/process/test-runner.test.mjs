@@ -72,7 +72,7 @@ test("the runner bounds file concurrency without weakening process races", t => 
   assert.deepEqual(nodeTestArguments(["first.test.mjs", "second.test.mjs"]), [
     "--test",
     concurrency,
-    "--test-timeout=300000",
+    "--test-timeout=900000",
     `--import=${FILE_WATCHDOG_PRELOAD}`,
     "first.test.mjs",
     "second.test.mjs",

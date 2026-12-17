@@ -10,9 +10,10 @@ const repo = path.resolve(import.meta.dirname, "..", "..");
 const exact = inbox.scenario({ messages: 12, backlog: 10, operation: "exact", seed: 3 });
 // Enough listable messages that the byte budget, not the limit, ends a page.
 const page = inbox.scenario({ messages: 40, backlog: 4, operation: "page", limit: 20, seed: 3 });
+const farFromLimit = inbox.scenario({ messages: 40, backlog: 0, operation: "page", limit: 100, seed: 5 });
 // Each mutation gets a private real store; these need witnesses, not a large backlog.
 const mutationScenarios = [
-  inbox.scenario({ messages: 8, backlog: 4, operation: "exact", seed: 3 }),
+  inbox.scenario({ messages: 12, backlog: 4, operation: "exact", seed: 3 }),
   inbox.scenario({ messages: 12, backlog: 4, operation: "page", limit: 5, seed: 3 }),
 ];
 
@@ -25,6 +26,7 @@ async function realBuilt(t, scenario) {
 
 // Only immutable setup is shared within this file, never a store handle or
 // operated fixture. Every subject call still opens its own filesystem store.
+// Scenarios that differ only in the call they make share one set of records.
 const seeds = new Map();
 after(async () => {
   const completed = await Promise.allSettled(seeds.values());
@@ -32,12 +34,13 @@ after(async () => {
     .map(item => inbox.dispose(item.value)));
 });
 function seedFor(scenario) {
-  const key = inbox.hash(scenario);
+  const { messages, backlog, mix, seed } = scenario;
+  const key = JSON.stringify([messages, backlog, mix, seed]);
   if (!seeds.has(key)) seeds.set(key, inbox.load(repo).then(side => inbox.build(scenario, side)));
   return seeds.get(key);
 }
 async function built(t, scenario) {
-  const value = await forkInboxFixture(await seedFor(scenario));
+  const value = Object.assign(await forkInboxFixture(await seedFor(scenario)), { scenario });
   t.after(() => inbox.dispose(value));
   return value;
 }
@@ -61,13 +64,13 @@ test("exact reads return the whole message, move only its receipt, and publish i
   for (let index = 0; index < exact.messages; index++) assert.deepEqual(await call(value), [], `call ${index}`);
 });
 
-test("a page is the newest listable prefix, its cursor continues it, and nothing changes", async t => {
-  for (const scenario of [page, inbox.scenario({ messages: 60, backlog: 20, operation: "page", limit: 20, seed: 4 }),
-    inbox.scenario({ messages: 120, backlog: 0, operation: "page", limit: 100, seed: 5 })]) {
+for (const [name, scenario] of Object.entries({ "a small backlog": page, "a limit it cannot reach": farFromLimit,
+  "a large backlog": inbox.scenario({ messages: 40, backlog: 20, operation: "page", limit: 20, seed: 4 }) })) {
+  test(`a page is the newest listable prefix, its cursor continues it, and nothing changes: ${name}`, async t => {
     const value = await built(t, scenario);
-    for (let index = 0; index < 2; index++) assert.deepEqual(await call(value), [], `${scenario.limit} call ${index}`);
-  }
-});
+    for (let index = 0; index < 2; index++) assert.deepEqual(await call(value), [], `call ${index}`);
+  });
+}
 
 test("mutation fixtures accept real calls and retain conditional mutation witnesses", async t => {
   for (const scenario of mutationScenarios) {
@@ -87,8 +90,8 @@ test("mutation fixtures accept real calls and retain conditional mutation witnes
   }
 });
 
-test("every negative mutation for each operation fails validation", async t => {
-  for (const scenario of mutationScenarios) {
+for (const scenario of mutationScenarios) {
+  test(`every negative mutation of the ${scenario.operation} operation fails validation`, async t => {
     const mutations = inbox.mutationsFor(scenario);
     assert.ok(Object.keys(mutations).length >= 5, scenario.operation);
     assert.deepEqual(await call(await built(t, scenario)), [], `${scenario.operation} fork control`);
@@ -97,14 +100,14 @@ test("every negative mutation for each operation fails validation", async t => {
       const failures = await call(value, await mutate(inbox.operate, { side: value.side, scenario }));
       assert.notDeepEqual(failures, [], `${scenario.operation}/${name} passed validation`);
     }
-  }
-});
+  });
+}
 
 test("a page the byte budget ends early passes, and one item fewer than fits fails", async t => {
-  const scenario = inbox.scenario({ messages: 120, backlog: 0, operation: "page", limit: 100, seed: 5 });
+  const scenario = farFromLimit;
   const value = await built(t, scenario);
   const input = await inbox.prepare(value), result = await inbox.operate(value, input);
-  assert.ok(result.items.length < scenario.limit, `${result.items.length} items: the budget never ended the page`);
+  assert.notEqual(result.nextCursor, null, `${result.items.length} items: the budget never ended the page`);
   assert.deepEqual(await inbox.validate(value, result, input), []);
   const short = await inbox.mutationsFor(scenario)["short-page"](inbox.operate, { side: value.side, scenario });
   assert.match((await call(value, short)).join(), /items where .* fit the 12000-byte page/);

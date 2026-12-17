@@ -4,9 +4,11 @@
 // fixture's home while the test removed it.
 //
 // A client shares its directory with other commands: an npm install puts it
-// beside node. Such a directory is replaced by one with everything else in it.
-import { accessSync, closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
-  readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+// beside node. Such a directory is replaced by one with links to everything else in
+// it, so no command gives way to another one of its name further along the PATH. A
+// launcher that looks for `../lib` from its own path does not find it there; the
+// suite starts none.
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 /** The command of every adapter's client. A test compares it with the adapters;
@@ -24,37 +26,6 @@ const holds = (directory, command) => {
 };
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
-
-// `#!/usr/bin/node`, or the command that env finds: `#!/usr/bin/env -S node --flag`.
-function interpreter(shebang) {
-  const [program, ...words] = shebang.slice(2).trim().split(/\s+/).map(word => path.basename(word));
-  return program === "env" ? words.find(word => !/^-|=/.test(word)) : program;
-}
-
-function needsItsPath(file) {
-  let descriptor;
-  try {
-    // Opening a pipe would wait for its writer.
-    if (!statSync(file).isFile()) return false;
-    accessSync(file, constants.X_OK);
-    descriptor = openSync(file, "r");
-    const head = Buffer.alloc(256);
-    const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
-    return first.startsWith("#!") && !["node", "nodejs"].includes(interpreter(first));
-  } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
-}
-
-const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
-
-// A script finds its own files from the path it was started by, so it is started
-// by its real one. A program gets a link: it can act on the name it was called. So
-// does a script for Node, which follows the link itself, and which ACC starts as
-// `node <npm on PATH>`.
-function stand(file, replacement) {
-  if (needsItsPath(file)) {
-    writeFileSync(replacement, `#!/bin/sh\nexec ${shellWord(file)} "$@"\n`, { mode: 0o755 });
-  } else symlinkSync(file, replacement);
-}
 
 function newDirectory(links) {
   mkdirSync(links, { recursive: true });
@@ -75,7 +46,7 @@ export function clientFreePath(searchPath, { links }) {
     if (!holdsClient(entry)) continue;
     const directory = newDirectory(links);
     for (const name of readdirSync(entry)) {
-      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) stand(entryFile(entry, name), path.join(directory, name));
+      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
     }
     replaced.set(entry, directory);
   }

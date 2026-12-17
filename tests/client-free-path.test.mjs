@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readdir, readlink, realpath, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -37,8 +37,9 @@ test("a directory loses its client and keeps its other commands, in its place", 
   const f = await fixture(t);
   const first = await f.command("first", "early");
   const shared = await f.command("shared", "codex");
-  await f.command("shared", "tool");
-  const last = await f.command("last", "tool", "printf shadowed");
+  for (const name of ["git", "ps"]) await f.command("shared", name);
+  const last = await f.command("last", "git", "printf unshadowed");
+  await f.command("last", "ps", "printf unshadowed");
   const missing = path.join(f.root, "missing");
 
   const entries = clientFreePath(join(first, shared, missing, last, shared),
@@ -46,11 +47,25 @@ test("a directory loses its client and keeps its other commands, in its place", 
 
   assert.deepEqual(entries, [first, entries[1], missing, last, entries[1]]);
   assert.equal(path.dirname(entries[1]), f.links);
-  assert.deepEqual(await readdir(entries[1]), ["tool"]);
+  assert.deepEqual((await readdir(entries[1])).sort(), ["git", "ps"]);
   const env = { PATH: entries.join(path.delimiter) };
-  assert.equal((await run("tool", [], { env })).stdout, "tool", "an earlier directory still wins");
+  for (const name of ["git", "ps"]) {
+    assert.equal((await run(name, [], { env })).stdout, name, "an earlier directory still wins");
+  }
   await assert.rejects(run("codex", [], { env }), { code: "ENOENT" });
-  assert.deepEqual((await readdir(shared)).sort(), ["codex", "tool"], "the real directory is unchanged");
+  assert.deepEqual((await readdir(shared)).sort(), ["codex", "git", "ps"], "the real directory is unchanged");
+});
+
+// Its other commands cannot be kept, and leaving them out would be silent.
+test("a client in a directory that cannot be listed is reported", {
+  skip: skip || process.getuid() === 0 && "root lists every directory",
+}, async t => {
+  const f = await fixture(t);
+  const hidden = await f.command("hidden", "codex");
+  await chmod(hidden, 0o111);
+  try {
+    assert.throws(() => clientFreePath(hidden, { links: f.links }), { code: "EACCES" });
+  } finally { await chmod(hidden, 0o755); }
 });
 
 test("a PATH without a client stays as it is, and nothing is created for it", { skip }, async t => {
@@ -81,7 +96,7 @@ test("a client behind a link followed by .. is found and left out", { skip }, as
   const f = await fixture(t);
   await mkdir(path.join(f.root, "real/sub"), { recursive: true });
   await f.command("real/bin", "codex");
-  await f.command("real/bin", "tool", 'printf "%s|" tool "$@"');
+  await f.command("real/bin", "git", 'printf "%s|" git "$@"');
   await symlink(path.join(f.root, "real/sub"), path.join(f.root, "current"));
   const entry = `${f.root}/current/../bin`;
   const start = (command, PATH) => run(command, ["x"], { env: { PATH } });
@@ -89,65 +104,23 @@ test("a client behind a link followed by .. is found and left out", { skip }, as
 
   const filtered = clientFreePath(entry, { links: f.links });
 
-  assert.equal((await start("tool", filtered)).stdout, "tool|x|");
+  assert.equal((await start("git", filtered)).stdout, "git|x|");
   await assert.rejects(start("codex", filtered), { code: "ENOENT" });
-});
-
-// Such a directory cannot be copied, and what it holds can still be started.
-test("a client in a directory that cannot be listed is reported, not passed over", {
-  skip: skip || process.getuid() === 0 && "root lists every directory",
-}, async t => {
-  const f = await fixture(t);
-  const hidden = await f.command("hidden", "codex");
-  await chmod(hidden, 0o111);
-  try {
-    assert.throws(() => clientFreePath(hidden, { links: f.links }), { code: "EACCES" });
-  } finally { await chmod(hidden, 0o755); }
-});
-
-test("a shell tool still loads files relative to its directory, and gets its arguments", { skip }, async t => {
-  const f = await fixture(t);
-  const bin = await f.command("it's a $(dir) with \"quotes\"/bin", "codex");
-  await mkdir(path.join(bin, "../lib"));
-  await writeFile(path.join(bin, "part.sh"), "beside=beside\n");
-  await writeFile(path.join(bin, "../lib/part.sh"), "above=above\n");
-  await writeFile(path.join(bin, "tool"),
-    '#!/bin/sh\n. "$(dirname "$0")/part.sh"\n. "$(dirname "$0")/../lib/part.sh"\nprintf "%s|" "$beside" "$above" "$(basename "$0")" "$@"\nexit 3\n', { mode: 0o755 });
-
-  const filtered = clientFreePath(bin, { links: f.links });
-
-  const failed = await run("tool", ["two words", "", "$HOME '*'"],
-    { env: { PATH: join(filtered, "/usr/bin", "/bin") } }).catch(error => error);
-  assert.equal(failed.stdout, "beside|above|tool|two words||$HOME '*'|");
-  assert.equal(failed.code, 3);
-});
-
-test("what is not a script that runs is linked, so it acts as it did", { skip }, async t => {
-  const f = await fixture(t);
-  const bin = await f.command("bin", "codex");
-  await writeFile(path.join(bin, "notes"), "#!/bin/sh\n", { mode: 0o644 });
-  await symlink("/bin/ls", path.join(bin, "program"));
-  await symlink("nowhere", path.join(bin, "broken"));
-  await mkdir(path.join(bin, "directory"));
-  await run("mkfifo", [path.join(bin, "pipe")]);
-
-  const filtered = clientFreePath(bin, { links: f.links });
-
-  const names = ["broken", "directory", "notes", "pipe", "program"];
-  assert.deepEqual((await readdir(filtered)).sort(), names);
-  for (const name of names) assert.equal(await readlink(path.join(filtered, name)), path.join(bin, name));
 });
 
 // npm's layout: bin/npm is a relative link to a script that loads its neighbours.
 test("a command that is itself a relative link still finds its own files", { skip }, async t => {
   const f = await fixture(t);
-  const bin = await f.command("bin", "codex");
-  const lib = path.join(f.root, "lib/node_modules/npm/bin");
+  const odd = "a\nline\u2028process.exit(9)//";
+  const bin = await f.command(`${odd}/bin`, "codex");
+  await writeFile(path.join(bin, "package.json"), '{"type":"module"}');
+  const lib = path.join(f.root, odd, "lib/node_modules/npm/bin");
   await mkdir(lib, { recursive: true });
   await writeFile(path.join(lib, "version.cjs"), "module.exports = '1.2.3';");
-  const cli = shebang => writeFile(path.join(lib, "npm-cli.js"),
-    `#!${shebang}\nprocess.stdout.write(require('./version.cjs'));\n`, { mode: 0o755 });
-  await cli("/usr/bin/env node");
+  // As npm's does, it loads what is beside its real path; some also ask who is main.
+  await writeFile(path.join(lib, "npm-cli.js"), "#!/usr/bin/env node\n"
+    + "if (require.main === module) process.stdout.write([require('./version.cjs'), ...process.argv.slice(2)].join('|'));\n",
+  { mode: 0o755 });
   await symlink("../lib/node_modules/npm/bin/npm-cli.js", path.join(bin, "npm"));
   await symlink(process.execPath, path.join(bin, "node"));
 
@@ -155,20 +128,10 @@ test("a command that is itself a relative link still finds its own files", { ski
 
   assert.notEqual(searchPath, bin);
   const env = { PATH: join(searchPath, "/usr/bin", "/bin") };
-  assert.equal((await run("npm", [], { env })).stdout, "1.2.3");
+  assert.equal((await run("npm", ["two words", ""], { env })).stdout, "1.2.3|two words|");
   // How ACC and the packaging tests start npm: this Node on the file PATH names.
   const script = await npmCli(env, { platform: "linux", execPath: path.join(f.root, "node") });
-  assert.equal((await run(process.execPath, [script], { env })).stdout, "1.2.3");
-
-  const isLink = async () => (await lstat(path.join(clientFreePath(bin, { links: f.links }), "npm"))).isSymbolicLink();
-  for (const shebang of ["/usr/bin/node", "/usr/bin/nodejs", "/usr/bin/env nodejs", "/usr/bin/env -S A=1 node --flag"]) {
-    await cli(shebang);
-    assert.equal(await isLink(), true, shebang);
-  }
-  for (const shebang of ["/bin/sh", "/opt/node/bin/sh", "/opt/node-tools/bin/python node"]) {
-    await cli(shebang);
-    assert.equal(await isLink(), false, shebang);
-  }
+  assert.equal((await run(process.execPath, [script, "two words", ""], { env })).stdout, "1.2.3|two words|");
 });
 
 test("only PATH changes, and Windows and a run that asks for real clients keep theirs", { skip }, async t => {
