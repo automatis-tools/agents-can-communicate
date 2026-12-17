@@ -138,6 +138,9 @@ test("a link to a directory with a colon in its name adds nothing to PATH", { sk
   assert.equal(filtered.includes(path.delimiter), false);
   assert.equal((await run("tool", [], { env: { PATH: filtered } })).stdout, "helper");
   await assert.rejects(run("codex", [], { env: { PATH: filtered } }), { code: "ENOENT" });
+  // Its plain name in the replacement can be another directory's real one.
+  await mkdir(path.join(f.root, "one_two"));
+  assert.throws(() => clientFreePath(path.join(f.root, "plain/bin"), { links: f.links }), /one_two.* are one name/);
 });
 
 test("the root of the file system can be an entry too", { skip }, async t => {

@@ -5,8 +5,7 @@
 //
 // A client shares its directory with other commands: an npm install puts it
 // beside node. Such a directory is replaced by one with links to everything else.
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync,
-  unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 /** The command of every adapter's client. A test compares it with the adapters;
@@ -30,14 +29,6 @@ function newDirectory(links) {
   return mkdtempSync(path.join(links, "path-"));
 }
 
-/** Link `name`, or call `taken` where `links` does not tell it from a name that is there already. */
-function link(target, name, taken) {
-  try { symlinkSync(target, name); } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    taken();
-  }
-}
-
 /**
  * A directory with links to what `entry` holds, without the clients. A command can
  * look for its own files from the path it was started by, as `../../lib`, so the
@@ -49,30 +40,27 @@ function standIn(entry, links, commands) {
   const top = newDirectory(links);
   // A link can lead to a directory that PATH itself cannot name.
   const inside = directory => path.join(top, directory.replaceAll(path.delimiter, "_"));
-  mkdirSync(inside(real), { recursive: true });
+  const replacement = inside(real);
+  mkdirSync(replacement, { recursive: true });
+  const link = (target, directory, name) => {
+    try { symlinkSync(target, path.join(directory, name)); } catch (error) {
+      // As `Lib` and `lib` where case does not count. One must never stand for the other.
+      throw error.code !== "EEXIST" ? error
+        : new Error(`${target} and another name beside it are one name in ${links}; use another temporary directory`);
+    }
+  };
   for (const name of readdirSync(entry)) {
-    if (commands.includes(name.toLowerCase())) continue;
-    // One of two commands must never run in place of the other.
-    link(entryFile(entry, name), path.join(inside(real), name), () => {
-      throw new Error(`${entry} has two commands that ${links} cannot tell apart: ${name}`);
-    });
+    if (!commands.includes(name.toLowerCase())) link(entryFile(entry, name), replacement, name);
   }
   for (let below = real; below !== path.dirname(below); below = path.dirname(below)) {
-    const above = path.dirname(below);
+    const above = path.dirname(below), mirror = inside(above);
     let names = [];
     try { names = readdirSync(above); } catch { /* Only what may be listed can be linked. */ }
     for (const name of names) {
-      if (name === path.basename(below)) continue;
-      const at = path.join(inside(above), name);
-      link(path.join(above, name), at, () => {
-        // Neither is there, rather than one under the other's name.
-        if (!lstatSync(at).isSymbolicLink()) return;
-        unlinkSync(at);
-        symlinkSync("ambiguous", at);
-      });
+      if (name !== path.basename(below)) link(path.join(above, name), mirror, name);
     }
   }
-  return inside(real);
+  return replacement;
 }
 
 /**
