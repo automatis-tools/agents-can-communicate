@@ -72,9 +72,10 @@ const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
 // Where a session works and since which `on` ACC knows it. `checkout` is known before Git
-// answers; until it does, the period is null. The worktree is null outside Git.
-const placeOf = (here, { period, checkout }) => ({ period, checkout,
-  worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null });
+// answers; until it does, the period is null and `from` is the last sure worktree (null outside Git).
+const placeOf = (here, { period, checkout, from }) => ({ period, checkout,
+  worktree: here?.worktree ?? null, commonDir: here?.commonDir ?? null, ...(from ? { from } : {}) });
+const sureWorktree = place => (place?.period === null ? place.from : place?.worktree) ?? null;
 
 // An open session that was here when this one came may still run a command, and may end without
 // another hook. One that comes later marks this session's note itself.
@@ -96,7 +97,7 @@ async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, 
   const arrive = (worktree, here, starts) => publish({ root, clock, deadlineAt, sessionId, comesTo: worktree, change: known => {
     const entry = { ...NEW, since: at, at, ...known, ...(starts ? { at, turn } : {}) };
     const place = known?.place && known.place.checkout === checkout && (here === null || known.place.worktree === worktree)
-      ? known.place : placeOf(here, { period: null, checkout });
+      ? known.place : placeOf(here, { period: null, checkout, from: sureWorktree(known?.place) });
     return { ...entry, place, ...(turn === null || worktree === null ? {} : { turn: { ...entry.turn,
       worktrees: { [worktree]: { visited: false }, ...entry.turn.worktrees } } }) };
   } });
@@ -112,7 +113,7 @@ async function noteArrival({ root, clock, deadlineAt, sessionId, cwd, checkout, 
     // for first: what one that has ended by now did is done, so the files read next hold it.
     const visited = await hasGuest({ sessionId, worktree, sessions, openSessions });
     item = { log: await readLogEnd(here), uncommitted: await readUncommitted(here), wrote: false, ...(visited ? { visited } : {}) };
-  } else if (known !== undefined && from?.worktree !== worktree) item = { log: await readLogEnd(here) };
+  } else if (known !== undefined && from !== worktree) item = { log: await readLogEnd(here) };
   await publish({ root, clock, deadlineAt, sessionId, change: entry => {
     if (turn !== null && entry?.turn?.at !== turn.at) return entry;
     const moved = { ...entry, place: placeOf(here, { period, checkout }) }, noted = entry.turn?.worktrees[worktree];
@@ -148,7 +149,8 @@ export async function noteToolCall({ turnId = null, ...note }) {
   const mine = (await readState(root)).sessions[sessionId];
   const turn = isTurn(mine?.turn, { period, turnId }) ? mine.turn : null;
   const place = mine?.place;
-  const before = turn?.worktrees[place?.worktree];
+  // While another hook still looks where the session goes, the next one counts the commits.
+  const before = place?.period === null ? undefined : turn?.worktrees[place?.worktree];
   if (before?.log !== undefined) {
     const { log, written } = await readWritten({ worktree: place.worktree, deadlineAt }, before.log);
     if (log.last !== before.log.last || log.alike !== before.log.alike) {
@@ -162,7 +164,7 @@ export async function noteToolCall({ turnId = null, ...note }) {
     const worktree = place.worktree === checkout ? checkout : (await readWorktree(cwd, deadlineAt))?.worktree ?? null;
     if (worktree === place.worktree && (worktree === null || turn === null || turn.worktrees[worktree]?.log !== undefined)) return;
   }
-  await noteArrival({ ...note, turn, checkout, from: place });
+  await noteArrival({ ...note, turn, checkout, from: sureWorktree(place) });
 }
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */

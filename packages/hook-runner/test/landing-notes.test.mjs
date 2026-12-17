@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -27,6 +28,10 @@ async function noteWith(t, whileNoting, { name = "a", cwd, note = noteTurnStart,
     deadlineAt: Date.now() + 600_000, cwd: at, openSessions: () => whileNoting(fixture, sessionId) });
   return { ...fixture, noted };
 }
+
+// At once, so that it fits between two steps of a hook.
+const commitNow = cwd => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
+  "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "beside a hook"], { cwd, env: hermeticEnv() });
 
 test("a guest that comes while the turn's start is noted counts, also when it left", async t => {
   const { noted, hook, stop, turn, write } = await noteWith(t, async ({ side, hook }) => {
@@ -112,14 +117,54 @@ test("a commit made while a tool call starts in another directory of the worktre
   await mkdir(path.join(cwd, ".git"), { recursive: true });
   let commit = () => {
     commit = () => {};
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null",
-      "commit", "-q", "--allow-empty", "-m", "a tool that runs beside this one"], { cwd: side.a, env: hermeticEnv() });
+    commitNow(side.a);
   };
   // The clock is read when this hook has looked for commits and not yet for the place.
   await noteToolCall({ root, sessionId, cwd, period, deadlineAt: Date.now() + 600_000, openSessions: () => [],
     clock: { now: () => { commit(); return new Date().toISOString(); } } });
   assert.equal(await stop("a"), "");
   assert.equal(landings(await state()).length, 1);
+});
+
+// A tool call in a directory that only looks like a checkout, seen before its place is sure.
+async function stillLooking({ root, side, state }, isSeen) {
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const note = { root, sessionId, period: (await state()).sessions[sessionId].turn.period,
+    deadlineAt: Date.now() + 600_000, openSessions: () => [] };
+  const cwd = path.join(side.a, "nested");
+  await mkdir(path.join(cwd, ".git"), { recursive: true });
+  const file = path.join(root, "landing", "state.json");
+  await assert.rejects(noteToolCall({ ...note, cwd, clock: { now: () => {
+    const { place } = JSON.parse(readFileSync(file, "utf8")).sessions[sessionId];
+    if (place.period === null && isSeen(place)) throw new Error("not yet");
+    return new Date().toISOString();
+  } } }), /not yet/);
+  return note;
+}
+
+test("a commit made while two hooks look where the session goes is the session's", async t => {
+  const fixture = await repository(t);
+  const { side, stop, state } = fixture;
+  const note = await stillLooking(fixture, place => place.worktree === null);
+  let commit = () => {
+    commit = () => {};
+    commitNow(side.a);
+  };
+  // The first hook's tool commits when the second has read the state and not yet the log.
+  await noteToolCall({ ...note, cwd: side.a, clock: { now: () => { commit(); return new Date().toISOString(); } } });
+  assert.equal(await stop("a"), "");
+  assert.equal(landings(await state()).length, 1);
+});
+
+test("a commit made while the session was away is not its own when two hooks see it return", async t => {
+  const fixture = await repository(t);
+  const { side, hook, stop, state } = fixture;
+  await hook("beforeTool", "a", { cwd: side.b });
+  commitNow(side.a);
+  await stillLooking(fixture, place => place.worktree !== null);
+  await hook("beforeTool", "a");
+  assert.equal(await stop("a"), "");
+  assert.equal(landings(await state()).length, 0);
 });
 
 test("a worktree whose files Git could not list is not taken for a clean one", async t => {
