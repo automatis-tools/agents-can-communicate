@@ -28,14 +28,15 @@ async function noteWith(t, whileNoting, { name = "a", cwd, note = noteTurnStart,
   return { ...fixture, noted };
 }
 
-test("a guest that comes and leaves while the turn's start is noted counts", async t => {
-  const { noted, stop, turn, write } = await noteWith(t, async ({ side, hook, write }) => {
+test("a guest that comes while the turn's start is noted counts, also when it left", async t => {
+  const { noted, hook, stop, turn, write } = await noteWith(t, async ({ side, hook }) => {
     await hook("beforeTool", "b", { cwd: side.a });
-    await write("a", "shared.txt", "b's\n");
-    await hook("beforeTool", "b");
     return [];
   });
   await noted;
+  // Its edit comes after the files were listed, so only the mark on the note tells.
+  await write("a", "shared.txt", "b's\n");
+  await hook("beforeTool", "b");
   assert.equal(await stop("a"), "");
   await turn("a");
   await write("a", "shared.txt", "a's\n");
