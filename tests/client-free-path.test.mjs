@@ -130,12 +130,13 @@ test("a shell tool still loads files relative to its directory, and gets its arg
 
 test("a link to a directory with a colon in its name adds nothing to PATH", { skip }, async t => {
   const f = await fixture(t);
-  const real = await f.command("one:two/bin", "codex");
-  await f.command("one:two/bin", "tool");
-  await symlink(real, path.join(f.root, "plain"));
-  const filtered = clientFreePath(path.join(f.root, "plain"), { links: f.links });
+  await f.command("one:two/bin", "codex");
+  await f.command("one:two/lib", "helper");
+  await f.command("one:two/bin", "tool", '"$(/usr/bin/dirname "$(/usr/bin/dirname "$0")")/lib/helper"');
+  await symlink(path.join(f.root, "one:two"), path.join(f.root, "plain"));
+  const filtered = clientFreePath(path.join(f.root, "plain/bin"), { links: f.links });
   assert.equal(filtered.includes(path.delimiter), false);
-  assert.equal((await run("tool", [], { env: { PATH: filtered } })).stdout, "tool");
+  assert.equal((await run("tool", [], { env: { PATH: filtered } })).stdout, "helper");
   await assert.rejects(run("codex", [], { env: { PATH: filtered } }), { code: "ENOENT" });
 });
 
