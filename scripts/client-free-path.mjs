@@ -4,9 +4,8 @@
 // fixture's home while the test removed it.
 //
 // A client shares its directory with other commands: an npm install puts it
-// beside node. Such a directory is replaced by one with everything else in it.
-import { accessSync, closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readSync,
-  readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+// beside node. Such a directory is replaced by one with links to everything else.
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 /** The command of every adapter's client. A test compares it with the adapters;
@@ -25,45 +24,34 @@ const holds = (directory, command) => {
 export const holdsClient = (directory, commands = CLIENT_COMMANDS) =>
   commands.some(command => holds(directory, command));
 
-// `#!/usr/bin/node`, or Node among the words env gets: `#!/usr/bin/env -S A=1 node`.
-// Which word env would start depends on the options of each system's env, so this
-// does not ask. A script that only mentions Node gets a link, as a program does.
-function runsNode(shebang) {
-  const [program, ...words] = shebang.slice(2).trim().split(/\s+/);
-  const launcher = path.basename(program);
-  const names = launcher === "env" ? words.filter(word => !word.includes("="))
-    .map(word => path.basename(word.replace(/^-S/, ""))) : [launcher];
-  return names.some(name => name === "node" || name === "nodejs");
-}
-
-function needsItsPath(file) {
-  let descriptor;
-  try {
-    // Opening a pipe would wait for its writer.
-    if (!statSync(file).isFile()) return false;
-    accessSync(file, constants.X_OK);
-    descriptor = openSync(file, "r");
-    const head = Buffer.alloc(256);
-    const [first] = head.toString("latin1", 0, readSync(descriptor, head)).split("\n");
-    return first.startsWith("#!") && !runsNode(first);
-  } catch { return false; } finally { if (descriptor !== undefined) closeSync(descriptor); }
-}
-
-const shellWord = value => `'${value.replaceAll("'", "'\\''")}'`;
-
-// A script finds its own files from the path it was started by, so it is started
-// by its real one. A program gets a link: it can act on the name it was called. So
-// does a script for Node, which follows the link itself, and which ACC starts as
-// `node <npm on PATH>`.
-function stand(file, replacement) {
-  if (needsItsPath(file)) {
-    writeFileSync(replacement, `#!/bin/sh\nexec ${shellWord(file)} "$@"\n`, { mode: 0o755 });
-  } else symlinkSync(file, replacement);
-}
-
 function newDirectory(links) {
   mkdirSync(links, { recursive: true });
   return mkdtempSync(path.join(links, "path-"));
+}
+
+/**
+ * A directory with links to what `entry` holds, without the clients. A command can
+ * look for its own files from the path it was started by, as `../../lib`, so the
+ * replacement has the same directories above it, with links to all that is in them.
+ */
+function standIn(entry, links, commands) {
+  // The system's own: realpathSync takes `link/..` out of the text first.
+  const real = realpathSync.native(entry);
+  const top = newDirectory(links);
+  const directory = path.join(top, real);
+  mkdirSync(directory, { recursive: true });
+  for (const name of readdirSync(entry)) {
+    if (!commands.includes(name.toLowerCase())) symlinkSync(entryFile(entry, name), path.join(directory, name));
+  }
+  for (let below = real; below !== path.dirname(below); below = path.dirname(below)) {
+    const above = path.dirname(below);
+    let names = [];
+    try { names = readdirSync(above); } catch { /* Only what may be listed can be linked. */ }
+    for (const name of names) {
+      if (name !== path.basename(below)) symlinkSync(path.join(above, name), path.join(top, above, name));
+    }
+  }
+  return directory;
 }
 
 /**
@@ -73,16 +61,11 @@ function newDirectory(links) {
  * An empty or relative entry is left out: it names a directory of whichever
  * process searches it, and a test starts processes where a client may be.
  */
-export function clientFreePath(searchPath, { links }) {
+export function clientFreePath(searchPath, { links, commands = CLIENT_COMMANDS }) {
   const entries = searchPath.split(path.delimiter).filter(entry => path.isAbsolute(entry));
   const replaced = new Map();
   for (const entry of new Set(entries)) {
-    if (!holdsClient(entry)) continue;
-    const directory = newDirectory(links);
-    for (const name of readdirSync(entry)) {
-      if (!CLIENT_COMMANDS.includes(name.toLowerCase())) stand(entryFile(entry, name), path.join(directory, name));
-    }
-    replaced.set(entry, directory);
+    if (holdsClient(entry, commands)) replaced.set(entry, standIn(entry, links, commands));
   }
   return entries.map(entry => replaced.get(entry) ?? entry).join(path.delimiter);
 }
