@@ -18,10 +18,6 @@ const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
-// A prompt or a tool call waits for a note at most this long, and the note leaves
-// the rest of the hook's budget to what the hook came for.
-const NOTE_MS = 1_500;
-const NOTE_RESERVE_MS = 1_500;
 
 const stateFile = root => path.join(landingDir(root), "state.json");
 
@@ -51,8 +47,6 @@ async function publish({ root, clock, deadlineAt, sessionId, change, landing = f
     });
 }
 
-const noteLimit = deadlineAt => Math.min(Date.now() + NOTE_MS, deadlineAt - NOTE_RESERVE_MS);
-
 // What was uncommitted in a worktree when this turn first saw it, whoever left it there.
 const seen = async here => ({ commonDir: here.commonDir, head: here.head, uncommitted: await readUncommitted(here) });
 
@@ -61,11 +55,11 @@ const seen = async here => ({ commonDir: here.commonDir, head: here.head, uncomm
  * the user, a peer or an earlier turn had left in the worktree.
  */
 export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd }) {
-  const note = { root, clock, sessionId, deadlineAt: noteLimit(deadlineAt) };
+  const note = { root, clock, sessionId, deadlineAt };
   const at = clock.now();
   // The last turn's note goes first: should Git not answer, this turn has none.
   await publish({ ...note, change: known => ({ at, landed: known?.landed ?? [], starts: known?.starts ?? {}, turn: null }) });
-  const here = await readWorktree(cwd, note.deadlineAt);
+  const here = await readWorktree(cwd, deadlineAt);
   const place = here?.worktree ?? null;
   const worktrees = here === null ? {} : { [place]: await seen(here) };
   await publish({ ...note, change: known => ({ ...known,
@@ -80,14 +74,13 @@ export async function noteTurnStart({ root, clock, deadlineAt, sessionId, cwd })
 export async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) {
   const turn = (await readState(root)).sessions[sessionId]?.turn;
   if (!turn || turn.cwds[cwd] !== undefined && (turn.cwds[cwd] ?? turn.place) === turn.place) return;
-  const until = noteLimit(deadlineAt);
   let place = turn.cwds[cwd], found = {};
   if (place === undefined) {
-    const here = await readWorktree(cwd, until);
+    const here = await readWorktree(cwd, deadlineAt);
     place = here?.worktree ?? null;
     if (here !== null && turn.worktrees[place] === undefined) found = { [place]: await seen(here) };
   }
-  await publish({ root, clock, sessionId, deadlineAt: until, change: known => known?.turn?.at !== turn.at ? known
+  await publish({ root, clock, sessionId, deadlineAt, change: known => known?.turn?.at !== turn.at ? known
     : { ...known, turn: { ...known.turn, place: place ?? known.turn.place, cwds: { ...known.turn.cwds, [cwd]: place },
       worktrees: { ...found, ...known.turn.worktrees } } } });
 }

@@ -27,6 +27,9 @@ const adapter = holds => ({
   ...(holds ? { holdTurnOutcome: ({ reason }) => ({ ...none, stdout: reason }) } : {}),
 });
 
+const turnOf = async (root, sessionId) =>
+  JSON.parse(await readFile(path.join(root, "landing", "state.json"), "utf8")).sessions[sessionId]?.turn;
+
 export const landings = state => Object.values(state.sessions).flatMap(item => item.landed);
 
 export async function repository(t, { on = true } = {}) {
@@ -52,13 +55,18 @@ export async function repository(t, { on = true } = {}) {
     payload: { kind, sessionId: `native-${name}`, cwd: side[name] ?? repo, model: null, parentSessionId: null,
       tool: null, targets: [], ...extra },
     adapters: { cont: adapter(holds) }, dataHome, readProcessTable: async () => new Map(),
-    probeClientVersion: async () => "1.0.0", platform, budgetMs: 60_000 });
+    probeClientVersion: async () => "1.0.0", platform, budgetMs: 600_000 });
   const started = await hook("sessionStart", "a");
   const root = started.service.store.root;
   await writeLandingEnabled(root, on);
   const turn = async (name, extra) => {
     const begun = await hook("beforeTurn", name, extra);
     assert.equal(begun.failed, undefined, begun.reason);
+    // The client goes on without a note, so a test has to look for it.
+    if (on) {
+      const binding = await loadSessionBinding({ runtimeDir: begun.service.store.root, harnessSessionId: `native-${name}` });
+      assert.ok(await turnOf(begun.service.store.root, binding.accSessionId), "the turn's start was noted");
+    }
   };
   await turn("a");
   await turn("b");

@@ -991,9 +991,12 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
       if (note !== undefined && await readLandingEnabled(context.paths.root)) {
         mark("noting where the session works");
         const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
-        // Landing is an aid: it has a short limit of its own, and the client goes on without it.
+        // Landing is an aid: the client waits for it at most this part of the hook's
+        // budget, as much again stays for what the hook came for, and it goes on without a note.
+        const share = budgetMs * 0.3;
         if (owner !== null) {
-          await note({ root: context.paths.root, clock: runtime.clock, deadlineAt: deadline,
+          await note({ root: context.paths.root, clock: runtime.clock,
+            deadlineAt: Math.min(Date.now() + share, deadline - share),
             sessionId: owner.accSessionId, cwd: event.cwd }).catch(() => {});
         }
       }
