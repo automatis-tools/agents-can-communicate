@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `c35b5839859013b9691815372d7d507150aeab95`, built from a clean worktree. This
+- Source commit `a1789837d9ee82670e866a7d8ced3753bbf7e9af`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 732,749 bytes, 426 entries.
-- SHA-256 `0613996737801f22b2eded38cffcb0650865038c81bb3e578bc5ab8136b7ec72`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 733,002 bytes, 426 entries.
+- SHA-256 `c733d27bba5130fc4f19af6eaedd0b7f6f0d3315eb18f4da7d0c38a51964c659`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -16,7 +16,7 @@ about ACC or the other session in either task. In both pairs the first session t
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-The same two pairs ran on eight archives before this one, between rounds of review, with the same requests
+The same two pairs ran on nine archives before this one, between rounds of review, with the same requests
 and the same result. One more run is not counted: the check after the sessions could not read the new
 form of the state file, so its branches were not judged.
 
