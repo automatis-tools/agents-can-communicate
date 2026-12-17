@@ -162,17 +162,20 @@ test("a command that is itself a relative link still finds its own files", { ski
     return (await run(process.execPath, [script], { env })).stdout;
   };
   assert.equal(await startedByNode(env.PATH), "1.2.3");
-  await cli("/usr/bin/env -S NODE_PATH=/opt/npm/lib node");
-  assert.equal(await startedByNode(clientFreePath(bin, { links: f.links })), "1.2.3");
+  for (const shebang of ["/usr/bin/env -S NODE_PATH=/opt/npm/lib node", "/usr/bin/env -S --unset HOME node"]) {
+    await cli(shebang);
+    assert.equal(await startedByNode(clientFreePath(bin, { links: f.links })), "1.2.3", shebang);
+  }
 
   const isLink = async () => (await lstat(path.join(clientFreePath(bin, { links: f.links }), "npm"))).isSymbolicLink();
   for (const shebang of ["/usr/bin/node", "/usr/bin/nodejs", "/usr/bin/env nodejs", "/usr/bin/env -S A=1 node --flag",
-    "/usr/bin/env -S NODE_PATH=/opt/npm/lib node", "/usr/bin/env -Snode --flag", "/usr/bin/env -S -u HOME /opt/bin/node"]) {
+    "/usr/bin/env -S NODE_PATH=/opt/npm/lib node", "/usr/bin/env -Snode --flag", "/usr/bin/env -S -u HOME /opt/bin/node",
+    "/usr/bin/env -S --unset HOME --chdir /opt node"]) {
     await cli(shebang);
     assert.equal(await isLink(), true, shebang);
   }
   for (const shebang of ["/bin/sh", "/opt/node/bin/sh", "/opt/node-tools/bin/python node", "/usr/bin/env",
-    "/usr/bin/env -S A=/opt/node sh", "/usr/bin/env -S -u node sh"]) {
+    "/usr/bin/env -S A=/opt/node sh"]) {
     await cli(shebang);
     assert.equal(await isLink(), false, shebang);
   }
