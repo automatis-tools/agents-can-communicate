@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+
 import { establishNativeBinding } from "../src/native-binding.mjs";
 
 const generation = "generation_old";
 const prior = { sessionId: "session_x", generation, opaqueEndpointRef: "endpoint_old", retiredAt: null };
-const run = (service, retireNativeSession, timeoutMs = 80) => establishNativeBinding({
+// Only a case about the limit moves the clock to it: the others never run it out.
+const run = (service, retireNativeSession, timeoutMs = 600_000) => establishNativeBinding({
   adapter: { retireNativeSession }, hookBinding: { accSessionId: prior.sessionId, generation },
   service, livePolicy: "off", runtimeDir: "/private/runtime", timeoutMs });
 
@@ -47,13 +50,11 @@ test("failed retirement or successor publication cannot clean an endpoint", asyn
 });
 
 test("metadata read failure cannot prevent primary retirement", async t => {
-  // The observation gets half of an 80 ms deadline. A real 40 ms timer can
-  // resume after all 80 ms on a loaded runner, where skipping clear is correct.
-  // Control elapsed time so this tests retirement after the observation budget.
+  // The observation gets half of the 80 ms, and retirement has the rest.
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
   for (const options of [{ firstReadError: true }, { hangs: true }]) {
     const service = fixture(options);
-    const pending = run(service, async () => service.calls.push(["cleanup"]));
+    const pending = run(service, async () => service.calls.push(["cleanup"]), 80);
     if (options.hangs) {
       await Promise.resolve();
       assert.equal(service.reads, 1);
@@ -64,13 +65,22 @@ test("metadata read failure cannot prevent primary retirement", async t => {
   }
 });
 
-test("adapter cleanup failure and timeout remain bounded and fail open", async () => {
-  for (const cleanup of [async () => { throw new Error("unavailable"); },
-    async () => new Promise(() => {})]) {
-    const result = await Promise.race([run(fixture(), cleanup, 40),
-      new Promise(resolve => setTimeout(() => resolve("unbounded"), 300))]);
-    assert.equal(result.state, "off");
-  }
+test("adapter cleanup failure and timeout remain bounded and fail open", async t => {
+  const failed = await run(fixture(), async () => { throw new Error("unavailable"); });
+  assert.equal(failed.state, "off");
+
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  let returned = null;
+  const started = new Promise(resolve => {
+    run(fixture(), () => { resolve(); return new Promise(() => {}); }, 40).then(result => { returned = result; });
+  });
+  await started;
+  t.mock.timers.tick(39);
+  await setImmediate();
+  assert.equal(returned, null, "the cleanup lost part of its time");
+  t.mock.timers.tick(1);
+  await setImmediate();
+  assert.equal(returned?.state, "off", "the cleanup outlived its limit");
 });
 
 
@@ -89,25 +99,28 @@ test("an indeterminate retirement must not start or publish a new handshake", as
   assert.equal(publishCalls, 0);
 });
 
-test("an optional cleanup branch bounds an indeterminate clear without rebinding", async () => {
-  // Replacing the deadline attempt with a direct await leaves this race unresolved.
+test("an optional cleanup branch bounds an indeterminate clear without rebinding", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
   let bindCalls = 0;
   let publishCalls = 0;
   const clearInputs = [];
+  let clearing, result;
+  const started = new Promise(resolve => { clearing = resolve; });
   const service = { clearDeliveryBinding: async input => {
     clearInputs.push(input);
+    clearing();
     return new Promise(() => {});
   }, publishDeliveryBinding: async () => { publishCalls += 1; } };
-  const result = await Promise.race([
-    establishNativeBinding({ adapter: { nativeDelivery: {}, bindNativeSession: async () => {
-      bindCalls += 1;
-    } }, hookBinding: { accSessionId: prior.sessionId, generation, clientPid: 42 },
-    service, livePolicy: "actionable", runtimeDir: "/private/runtime", timeoutMs: 40 }),
-    new Promise(resolve => setTimeout(() => resolve("unbounded"), 200)),
-  ]);
+  establishNativeBinding({ adapter: { nativeDelivery: {}, bindNativeSession: async () => {
+    bindCalls += 1;
+  } }, hookBinding: { accSessionId: prior.sessionId, generation, clientPid: 42 },
+  service, livePolicy: "actionable", runtimeDir: "/private/runtime", timeoutMs: 40 })
+    .then(returned => { result = returned; });
+  await started;
+  t.mock.timers.tick(40);
+  await setImmediate();
 
-  assert.notEqual(result, "unbounded");
-  assert.equal(result.state, "degraded");
+  assert.equal(result?.state, "degraded", "nothing bounded the clear");
   assert.equal(bindCalls, 0);
   assert.equal(publishCalls, 0);
   const { deadlineAt, ...clearInput } = clearInputs[0];

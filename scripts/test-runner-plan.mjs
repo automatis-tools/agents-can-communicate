@@ -44,8 +44,13 @@ export const SKIP_FSYNC_PRELOAD = new URL("./test-skip-fsync.mjs", import.meta.u
 export const FILE_WATCHDOG_PRELOAD = new URL("./test-file-watchdog.mjs", import.meta.url).href;
 export const TIMING_REPORTER = new URL("./test-timing-reporter.mjs", import.meta.url).href;
 export const PROGRESS_REPORTER = new URL("./test-progress-reporter.mjs", import.meta.url).href;
+// Both limits end a hang; neither measures speed. A developer's machine can run
+// several suites at once, where a healthy file needed 595 s (2026-12-16). CI has a
+// machine of its own for each job, and names shorter limits.
+const TEST_LIMIT_MS = 900_000;
+const FILE_LIMIT_MS = 1_800_000;
 export function testFileTimeout(env = process.env) {
-  const timeout = Number(env.ACC_TEST_FILE_TIMEOUT_MS ?? 600_000);
+  const timeout = Number(env.ACC_TEST_FILE_TIMEOUT_MS ?? FILE_LIMIT_MS);
   if (!Number.isSafeInteger(timeout) || timeout < 1) throw new Error("ACC_TEST_FILE_TIMEOUT_MS must be a positive integer");
   return timeout;
 }
@@ -76,7 +81,7 @@ export const TEST_FILE_CONCURRENCY = concurrencyFor(process.env);
 // CI sets ACC_TEST_TIMEOUT_MS so that one hung test fails with its name instead
 // of holding the whole job until the runner's own limit.
 const perTestTimeout = env => {
-  const value = Number(env.ACC_TEST_TIMEOUT_MS ?? 300_000);
+  const value = Number(env.ACC_TEST_TIMEOUT_MS ?? TEST_LIMIT_MS);
   if (!Number.isSafeInteger(value) || value < 1) throw new Error("ACC_TEST_TIMEOUT_MS must be a positive integer");
   return [`--test-timeout=${value}`];
 };
