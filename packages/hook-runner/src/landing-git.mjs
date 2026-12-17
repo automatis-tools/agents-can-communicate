@@ -55,9 +55,9 @@ export async function nearestCheckout(cwd) {
 
 const readHead = async ({ git }) => line(await git("rev-parse", "--verify", "--quiet", "HEAD"));
 
-/** Whether HEAD in this worktree is another commit than `head`: one short command. */
-export const headMoved = async (worktree, head, deadlineAt) =>
-  await readHead({ git: await gitIn(worktree, deadlineAt) }) !== head;
+/** Whether HEAD in this worktree is another commit than `head`: one short command. A removed worktree has no HEAD. */
+export const headMoved = async (worktree, head, deadlineAt) => await lstat(worktree).catch(() => null) !== null
+  && await readHead({ git: await gitIn(worktree, deadlineAt) }) !== head;
 
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {

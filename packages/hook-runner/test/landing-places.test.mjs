@@ -151,6 +151,16 @@ test("a commit in a worktree the session left lands when it comes back, also aft
   assert.deepEqual(landings(await state()).map(item => item.commit), [await git(at("x"), "rev-parse", "HEAD")]);
 });
 
+test("a session goes on after the worktree it left is removed", async t => {
+  const { repo, git, at, add, tool, write, stop } = await room(t);
+  for (const name of ["x", "y"]) await add(name);
+  await tool("x", at("y"));
+  await git(repo, "worktree", "remove", "--force", at("y"));
+  await tool("x");
+  await write("x");
+  assert.match(await stop("x"), /Commit your work/);
+});
+
 test("a worktree whose name ends in a space is not taken for its neighbour", { skip: process.platform === "win32" }, async t => {
   const { base, repo, git, turn, stop, hook, side } = await repository(t);
   const [spaced, plain] = [path.join(base, "w "), path.join(base, "w")];
