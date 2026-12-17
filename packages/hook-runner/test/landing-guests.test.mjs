@@ -106,15 +106,15 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
 });
 
 // c ended here, so ACC asks which sessions are still open: after it read Git, before it keeps the note.
-async function noteWith(t, whileNoting) {
+async function noteWith(t, whileNoting, name = "a") {
   const fixture = await repository(t);
   const { root, side, hook, turn, state } = fixture;
-  await turn("c", { cwd: side.a });
+  await turn("c", { cwd: side[name] });
   await hook("sessionEnd", "c");
-  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` });
   const { period } = (await state()).sessions[sessionId].turn;
   const noted = noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId, period,
-    deadlineAt: Date.now() + 600_000, cwd: side.a, openSessions: () => whileNoting(fixture) });
+    deadlineAt: Date.now() + 600_000, cwd: side[name], openSessions: () => whileNoting(fixture) });
   return { ...fixture, noted };
 }
 
@@ -130,6 +130,17 @@ test("a guest that comes and leaves while the turn's start is noted counts", asy
   await turn("a");
   await write("a", "shared.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a peer that begins a turn where it was is still known to work there", async t => {
+  let text;
+  const { noted } = await noteWith(t, async ({ write, stop }) => {
+    await write("a", "shared.txt", "a's\n");
+    text = await stop("a");
+    return [];
+  }, "b");
+  await noted;
+  assert.match(text, /Commit your work/);
 });
 
 test("nothing is asked on a note that could not be finished, and the next tool call takes a new one", async t => {
