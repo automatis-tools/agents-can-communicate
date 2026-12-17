@@ -12,7 +12,7 @@ import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 import { recordInstall } from "@agents-can-communicate/installer";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 
-import { removeFixture } from "./fixture-cleanup.mjs";
+import { removeFixture, startedProcesses } from "./fixture-cleanup.mjs";
 import { onSlowHookClock, slowClock } from "./slow-clock.mjs";
 import { sourceHook } from "./source-hook.mjs";
 
@@ -52,6 +52,7 @@ function slowExtension(t) {
 export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVersion = true } = {}) {
   slowAccProcesses(t);
   slowExtension(t);
+  const processesEnded = startedProcesses(t);
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
   const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
     path: process.env.PATH };
@@ -125,6 +126,8 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
     else process.env.PI_CODING_AGENT_DIR = previous.profile;
     if (previous.update === undefined) delete process.env.ACC_NO_UPDATE_CHECK;
     else process.env.ACC_NO_UPDATE_CHECK = previous.update;
+    // Pi does not wait for the hooks that register and end a session.
+    await processesEnded();
     await removeFixture(root);
   });
   return { extension, project, dataHome, peer, own: ownCall, status, hook,

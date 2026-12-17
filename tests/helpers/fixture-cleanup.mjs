@@ -7,6 +7,7 @@
 // not: a directory that is a live process's working directory, or that holds a
 // file a process has open, cannot be removed (EBUSY), and the test fails in its
 // cleanup although every assertion passed.
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { rm } from "node:fs/promises";
 
 /** Register before directory cleanup. Optional diagnostic workers can still
@@ -31,6 +32,27 @@ export function waitForWorkers(t) {
       process.off("worker", track);
     }
   });
+}
+
+/**
+ * Notes every process this one starts during the test, also those a tested module
+ * starts and does not wait for. The returned function resolves when all of them have
+ * ended: call it before removing the directory they write in.
+ */
+export function startedProcesses(t) {
+  const running = new Map();
+  const note = ({ process: child }) => running.set(child, new Promise(resolve => {
+    const ended = () => { running.delete(child); resolve(); };
+    child.once("exit", ended).once("error", ended);
+  }));
+  subscribe("child_process", note);
+  t.after(() => { unsubscribe("child_process", note); });
+  return async () => {
+    while (running.size > 0) {
+      for (const child of running.keys()) child.ref();
+      await Promise.all(running.values());
+    }
+  };
 }
 
 /**

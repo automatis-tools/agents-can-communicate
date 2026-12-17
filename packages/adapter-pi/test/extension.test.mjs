@@ -12,11 +12,12 @@ import { promisify } from "node:util";
 import { clearSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { createPiAdapter, discoverNativeSessions } from "../src/adapter.mjs";
-import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { removeFixture, startedProcesses } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { slowAccProcesses } from "../../../tests/helpers/pi-session.mjs";
 
 test("the Pi extension publishes a discoverable endpoint and removes it on shutdown", async t => {
   slowAccProcesses(t);
+  const processesEnded = startedProcesses(t);
   // ESM reports the canonical module path (macOS maps /var to /private/var).
   const profile = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-extension-")));
   const oldProfile = process.env.PI_CODING_AGENT_DIR;
@@ -27,7 +28,11 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
     if (oldProfile === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = oldProfile;
     try { await handlers.get("session_shutdown")?.(); }
-    finally { await removeFixture(profile); }
+    finally {
+      // Pi does not wait for the hook that registers a session.
+      await processesEnded();
+      await removeFixture(profile);
+    }
   });
   const sessionId = "pi-extension-test-session";
   const reloadId = "pi-extension-reload-session";
