@@ -17,13 +17,13 @@ import { slowAccProcesses } from "../../../tests/helpers/pi-session.mjs";
 
 test("the Pi extension publishes a discoverable endpoint and removes it on shutdown", async t => {
   slowAccProcesses(t);
-  const processesEnded = startedProcesses();
   // ESM reports the canonical module path (macOS maps /var to /private/var).
   const profile = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-extension-")));
   const oldProfile = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = profile;
   const handlers = new Map();
   const prompts = [];
+  const processesEnded = startedProcesses();
   t.after(async () => {
     if (oldProfile === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = oldProfile;
