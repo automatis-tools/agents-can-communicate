@@ -94,7 +94,7 @@ test("the suite cannot start an installed client, and its receipt still hits", {
   const seen = path.join(f.base, "seen");
   await mkdir(bin);
   await writeFakeClient(bin, "codex", { output: "codex-cli 9.9.9" });
-  await writeFakeClient(bin, "acc-probe-tool", { output: "kept" });
+  await writeFakeClient(bin, "npx", { output: "kept" });
   await writeFile(path.join(f.root, "tests/clients.test.mjs"), `
     import assert from "node:assert/strict";
     import { execFileSync } from "node:child_process";
@@ -102,7 +102,7 @@ test("the suite cannot start an installed client, and its receipt still hits", {
     import path from "node:path";
     import test from "node:test";
     test("no client on PATH", () => {
-      assert.equal(execFileSync("acc-probe-tool", { encoding: "utf8" }), "kept\\n");
+      assert.equal(execFileSync("npx", { encoding: "utf8" }), "kept\\n");
       assert.throws(() => execFileSync("codex"), { code: "ENOENT" });
       const entries = process.env.PATH.split(path.delimiter);
       assert.ok(entries.map(entry => path.join(entry, "node")).some(file =>
