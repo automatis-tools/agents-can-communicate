@@ -184,3 +184,18 @@ test("a first turn under an empty .git is at home in the worktree around it", as
   assert.deepEqual(landings(await state()).filter(item => item.branch.endsWith("side-c")).map(item => item.commits), [[own]]);
 });
 
+test("a first turn whose home Git widened is not judged: guests were looked for in less", async t => {
+  const { base, repo, side, git, hook, turn, write, stop } = await repository(t);
+  side.c = path.join(base, "c");
+  await git(repo, "worktree", "add", "-q", "-b", "side-c", side.c);
+  await mkdir(path.join(side.c, "pkg", ".git"), { recursive: true });
+  // b works at the worktree's top, outside the directory that only looks like a checkout.
+  await hook("beforeTool", "b", { cwd: side.c });
+  await hook("sessionStart", "c", { cwd: path.join(side.c, "pkg") });
+  await turn("c", { cwd: path.join(side.c, "pkg") });
+  await write("c", "other.txt", "b's\n");
+  // b is back at home before c's turn ends: only how the turn began can tell.
+  await hook("beforeTool", "b");
+  assert.equal(await stop("c", { cwd: path.join(side.c, "pkg") }), "");
+});
+

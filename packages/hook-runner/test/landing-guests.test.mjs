@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
@@ -241,5 +241,24 @@ test("a guest's write is over when its turn ends, also while it stays open", asy
   await turn("a");
   await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a late end of an earlier turn leaves what the next turn names to write", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "second" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "second" });
+  await stop("b", { turnId: "first" });
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a new file named with other letter case lands in the worktree the system finds", async t => {
+  const { side, hook, write, stop } = await repository(t);
+  const other = path.join(path.dirname(side.a), path.basename(side.a).toUpperCase());
+  if (!existsSync(other)) return t.skip("names differ by case on this file system");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Write", targets: [path.join(other, "new.txt")] });
+  await write("a", "new.txt", "b's\n");
+  assert.equal(await stop("a"), "");
 });
 

@@ -46,8 +46,8 @@ const within = (dir, home) => typeof dir === "string" && typeof home === "string
 const atHome = (dir, item) => within(dir, item?.home?.checkout);
 
 // Where a write to `file` lands, also where it does not exist yet: found as the system finds it, one
-// name after another, each link followed before a ".." that comes after it. Null after more links
-// than any system follows.
+// name after another, each link followed before a ".." that comes after it, and each name that is
+// there spelt as the system keeps it. Null after more links than any system follows.
 async function realDir(file) {
   const existing = await realpath(file).catch(() => null);
   if (existing !== null) return existing;
@@ -58,7 +58,10 @@ async function realDir(file) {
     const name = names.shift();
     if (name === "..") { at = path.dirname(at); continue; }
     const target = await readlink(path.join(at, name)).catch(() => null);
-    if (target === null) { at = path.join(at, name); continue; }
+    if (target === null) {
+      at = await realpath(path.join(at, name)).catch(() => path.join(at, name));
+      continue;
+    }
     if (++links > LINKS) return null;
     if (path.isAbsolute(target)) at = path.parse(target).root;
     names.unshift(...namesOf(path.isAbsolute(target) ? target.slice(at.length) : target));
@@ -119,21 +122,27 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // An open session last seen here, or last writing here, may still run a command here. Where the
   // others are is read under the lock, and the turn of another session at home here is visited, also
   // when this one is at home too.
-  const guests = (all, checkout) => Object.entries(all).some(([id, item]) => id !== sessionId && open.has(id)
-    && [item?.where, ...item?.writing ?? []].some(place => within(place, checkout)));
+  const guests = all => Object.entries(all).some(([id, item]) => id !== sessionId && open.has(id)
+    && [item?.where, ...item?.writing ?? []].some(place => within(place, home.checkout)));
   await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
-    turn: { id: turnId, period, at, away, requests: {}, visited: guests(all, home.checkout) } }) });
+    turn: { id: turnId, period, at, away, requests: {}, visited: guests(all) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
   // Git can pass over a directory that only looks like a checkout, such as an empty `.git`. Until Git
   // confirmed a home, the worktree Git finds around it is the home.
   if (worktree === null || worktree.worktree !== home.checkout
     && (home.commonDir !== undefined || !within(home.checkout, worktree.worktree))) return;
+  const confirmed = { checkout: worktree.worktree, commonDir: worktree.commonDir };
+  // Guests were looked for in a narrower home: this turn is not judged, and the next one begins in this.
+  if (worktree.worktree !== home.checkout) {
+    await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known
+      : { ...known, home: confirmed } });
+    return;
+  }
   const start = { log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) };
-  await publish({ root, clock, deadlineAt, sessionId, change: (known, all) => known?.turn?.at !== at ? known : { ...known,
-    home: { checkout: worktree.worktree, commonDir: worktree.commonDir },
-    turn: { ...known.turn, start, visited: known.turn.visited || guests(all, worktree.worktree) } } });
+  await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known
+    : { ...known, home: confirmed, turn: { ...known.turn, start } } });
 }
 
 /**
@@ -218,14 +227,17 @@ async function readPeers({ here, state, open, deadlineAt }) {
  */
 export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
   const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
-  // At a turn's end its tool calls are over: what they named to write elsewhere is written.
-  if ((await readState(root)).sessions[sessionId]?.writing?.length > 0) {
-    await publish({ root, clock, deadlineAt, sessionId, change: known => ({ ...known, writing: [] }) });
-  }
   let began;
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
+    // At a turn's end its tool calls are over: what they named to write elsewhere is written. An end
+    // that comes late, after the next turn began, is not this turn's: what that one names is not.
+    const ending = attempt === 0 && isTurn(mine?.turn, { period, turnId }) ? mine.turn.at : undefined;
+    if (ending !== undefined && mine.writing?.length > 0) {
+      await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== ending ? known
+        : { ...known, writing: [] } });
+    }
     // Without a note of how this turn began at home, nothing here is known to be its work. A turn
     // that began since this end was first looked at is the next one: a hook can come without an id.
     began ??= mine?.turn?.at;
