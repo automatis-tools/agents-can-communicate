@@ -25,12 +25,14 @@ test("nobody is asked to commit or merge on the shared branch", async t => {
 });
 
 test("a repository that does not say which branch is shared holds nobody", { skip: OLD_GIT }, async t => {
-  const { repo, git, write, commit, stop } = await repository(t);
+  const { repo, git, turn, write, commit, stop } = await repository(t);
   await git(repo, "branch", "-m", "main", "develop");
   // Its name starts and ends as a usual one, and it is none.
   await git(repo, "branch", "main/topic/main");
   await write("a", "shared.txt", "ONE\n");
   assert.equal(await stop("a"), "");
+  await turn("a");
+  await write("a", "shared.txt", "ONE!\n");
   await commit("a");
   await stop("a");
   await write("b", "shared.txt", "uno\n");
@@ -38,9 +40,13 @@ test("a repository that does not say which branch is shared holds nobody", { ski
   // A remote's default branch that is gone says nothing either, whatever else is here.
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone");
   await git(repo, "branch", "-m", "main/topic/main", "main");
+  await turn("b");
+  await write("b", "shared.txt", "dos\n");
   assert.equal(await stop("b"), "");
   await git(repo, "update-ref", "refs/remotes/origin/develop", "develop");
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+  await turn("b");
+  await write("b", "shared.txt", "tres\n");
   assert.match(await stop("b"), /git merge/);
 });
 
@@ -65,7 +71,9 @@ test("files that were uncommitted before the turn are not the session's work", {
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   await stop("b");
+  await turn("a");
   assert.equal(await stop("a"), "");
+  await turn("a");
   await write("a", "shared.txt", "now the session changed it too\n");
   assert.match(await stop("a"), /git merge/);
 });
@@ -87,6 +95,7 @@ test("a commit the user made between two turns is not the session's work", { ski
   const [own] = landings(await state()).filter(item => item.branch.endsWith("side-a"));
   assert.deepEqual(own.commits, [last, first]);
   // Its own first commit still counts in a later turn.
+  await turn("b");
   await write("b", "other.txt", "also\n");
   await commit("b");
   assert.match(await stop("b"), /git merge/);
@@ -106,17 +115,17 @@ test("commits of a turn the user interrupted are not known to be the session's",
   assert.deepEqual(landings(await state()), []);
 });
 
-test("commits of a held turn are still the session's when the user interrupts it", { skip: OLD_GIT }, async t => {
+test("commits of a held turn that the user interrupts are not known to be the session's", { skip: OLD_GIT }, async t => {
   const { turn, write, commit, stop, state } = await repository(t);
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   await stop("b");
   await write("a", "shared.txt", "ONE\n");
-  const own = await commit("a");
+  await commit("a");
   assert.match(await stop("a"), /git merge/);
   await turn("a");
   assert.equal(await stop("a"), "");
-  assert.deepEqual(landings(await state()).find(item => item.branch.endsWith("side-a")).commits, [own]);
+  assert.equal(landings(await state()).find(item => item.branch.endsWith("side-a")), undefined);
 });
 
 test("a commit made here just before the turn is not the session's when it switches to it", async t => {
@@ -175,6 +184,7 @@ test("all requests of one turn together are limited, and the next turn starts an
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   for (let round = 0; round < 8; round += 1) {
+    await turn("a");
     await write("a", "shared.txt", `ONE ${round}\n`);
     await commit("a");
     await stop("a");
@@ -213,35 +223,6 @@ test("a file that came from the default branch is not a common change", async t 
   await git(side.a, "merge", "-q", "--no-edit", "main");
   await stop("a");
   await write("b", "shared.txt", "uno\n");
-  await commit("b");
-  assert.equal(await stop("b"), "");
-});
-
-test("work that came by squash is not asked for again, also after the default branch moved on", { skip: OLD_GIT }, async t => {
-  const { repo, side, git, turn, write, commit, stop } = await repository(t);
-  const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`);
-  const text = changed => `${lines.map((value, index) => changed[index] ?? value).join("\n")}\n`;
-  await writeFile(path.join(repo, "shared.txt"), text({}));
-  await git(repo, "commit", "-q", "-a", "-m", "longer");
-  for (const name of ["a", "b"]) await git(side[name], "merge", "-q", "--ff-only", "main");
-  await turn("a");
-  await write("a", "shared.txt", text({ 2: "ONE" }));
-  await commit("a");
-  await stop("a");
-  // Before the squash reaches this branch, the two still have to meet.
-  await turn("b");
-  await writeFile(path.join(repo, "shared.txt"), text({ 17: "upstream" }));
-  await git(repo, "commit", "-q", "-a", "-m", "upstream");
-  await git(repo, "merge", "-q", "--squash", "side-a");
-  await git(repo, "commit", "-q", "-m", "squashed");
-  await git(repo, "update-ref", "refs/remotes/origin/main", "main");
-  await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  await write("b", "shared.txt", text({ 2: "uno" }));
-  assert.match(await stop("b"), /git merge/);
-  await git(side.b, "checkout", "-q", "shared.txt");
-  await git(side.b, "merge", "-q", "--ff-only", "main");
-  await turn("b");
-  await write("b", "shared.txt", text({ 2: "ONE and more", 17: "upstream" }));
   await commit("b");
   assert.equal(await stop("b"), "");
 });

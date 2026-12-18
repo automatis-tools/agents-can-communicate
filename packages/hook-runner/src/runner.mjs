@@ -1004,7 +1004,7 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         if (owner !== null) {
           await note({ root: context.paths.root, clock: runtime.clock,
             deadlineAt: Math.min(Date.now() + share, deadline - share),
-            sessionId: owner.accSessionId, cwd: event.cwd, turnId: event.turnId, period,
+            sessionId: owner.accSessionId, cwd: event.cwd, targets: event.targets, turnId: event.turnId, period,
             openSessions: () => openBeside({ context, sessionId: owner.accSessionId }) }).catch(() => {});
         }
       }

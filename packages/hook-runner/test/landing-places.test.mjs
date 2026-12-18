@@ -56,6 +56,7 @@ test("a turn that works away from home asks for nothing and lands nothing", asyn
   // The next turn at home is judged again; what the turn away left is not its work.
   await turn("a");
   assert.equal(await stop("a"), "");
+  await turn("a");
   await write("a", "shared.txt", "uno\n");
   assert.match(await stop("a"), /Commit your work/);
 });
@@ -87,6 +88,7 @@ test("a worktree whose name ends in a space is not taken for its neighbour", { s
   await turn("s", { cwd: spaced });
   await writeFile(path.join(plain, "shared.txt"), "somebody else's\n");
   assert.equal(await stop("s", { cwd: spaced }), "");
+  await turn("s", { cwd: spaced });
   await writeFile(path.join(spaced, "shared.txt"), "ONE\n");
   assert.match(await stop("s", { cwd: spaced }), /Commit your work/);
   await hook("sessionEnd", "s", { cwd: side.a });

@@ -56,9 +56,9 @@ export const showsWithoutFetching = async here => await here.git.attempt("--no-l
 const line = value => value === null ? null : value.replace(/\n$/, "");
 const names = value => value.split("\0").filter(name => name !== "");
 
-/** The directory at or above `cwd` with a `.git` entry, found without starting Git; null when there is none. */
-export async function nearestCheckout(cwd) {
-  for (let at = await realpath(cwd); ; at = path.dirname(at)) {
+/** The directory at or above the real directory `dir` with a `.git` entry, found without starting Git; null when there is none. */
+export async function nearestCheckout(dir) {
+  for (let at = dir; ; at = path.dirname(at)) {
     if (await lstat(path.join(at, ".git")).catch(() => null) !== null) return at;
     if (at === path.dirname(at)) return null;
   }
@@ -66,13 +66,14 @@ export async function nearestCheckout(cwd) {
 
 /** Where `cwd` is: its worktree, its repository and its branch. Null outside Git or before a first commit. */
 export async function readWorktree(cwd, deadlineAt) {
-  const git = await gitIn(cwd, deadlineAt);
-  const top = line(await git.attempt("rev-parse", "--show-toplevel"));
+  const top = line(await (await gitIn(cwd, deadlineAt)).attempt("rev-parse", "--show-toplevel"));
   if (!top) return null;
+  // At the top, a file name from Git means that file, whatever directory the hook ran in.
+  const worktree = await realpath(top), git = await gitIn(worktree, deadlineAt);
   const head = line(await git.ask("rev-parse", "--verify", "--quiet", "HEAD"));
   if (!head) return null;
   const common = line(await git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-  return { git, deadlineAt, head, worktree: await realpath(top), commonDir: await realpath(common),
+  return { git, deadlineAt, head, worktree, commonDir: await realpath(common),
     branch: line(await git.ask("symbolic-ref", "--quiet", "HEAD")) || null };
 }
 
@@ -120,8 +121,8 @@ async function withoutOwnFilters(git) {
  * already there when a turn began is not that turn's work. Null when there are
  * too many to compare.
  */
-export async function readUncommitted({ worktree, deadlineAt }) {
-  const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(await gitIn(worktree, deadlineAt)));
+export async function readUncommitted({ git, worktree, deadlineAt }) {
+  const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(git));
   const files = names(await status("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
     "--ignore-submodules=dirty")).map(entry => entry.slice(3));
   if (files.length > FILES_COMPARED) return null;
@@ -149,13 +150,11 @@ export const readLogEnd = async ({ git }) => positionOf(entriesOf(await git(...L
 
 /**
  * The commits written in a worktree after HEAD's log ended at `log`, oldest first, on
- * whatever branch. With its present end, to go on from. Where the log cannot be read, as in
- * a removed worktree or on a branch without commits, the next reading goes on from `log`.
+ * whatever branch. None where the log cannot be read, as on a branch without commits.
  */
-export async function readWritten({ worktree, deadlineAt, git }, log) {
-  if (await lstat(worktree).catch(() => null) === null) return { log, written: [] };
-  const text = await (git ?? await gitIn(worktree, deadlineAt)).attempt(...LOG);
-  if (text === null) return { log, written: [] };
+export async function readWritten({ git }, log) {
+  const text = await git.attempt(...LOG);
+  if (text === null) return [];
   const entries = entriesOf(text);
   // Git can drop any entry, so the one that was last is found by counting those like it from
   // the oldest: a dropped one moves the place on, never back to what was there before. With
@@ -163,8 +162,8 @@ export async function readWritten({ worktree, deadlineAt, git }, log) {
   let left = log.alike;
   const added = log.last === null ? entries.length
     : Math.max(0, entries.findLastIndex(entry => keyOf(entry) === log.last && --left === 0));
-  return { log: positionOf(entries), written: entries.slice(0, added).map(entry => entry.split("\x1f"))
-    .filter(([commit, , what]) => COMMIT_ID.test(commit) && WROTE.test(what ?? "")).map(([commit]) => commit).reverse() };
+  return entries.slice(0, added).map(entry => entry.split("\x1f"))
+    .filter(([commit, , what]) => COMMIT_ID.test(commit) && WROTE.test(what ?? "")).map(([commit]) => commit).reverse();
 }
 
 /**
@@ -211,8 +210,10 @@ const changes = patch => patch.split(/^(?=diff --git )/m).filter(text => text.st
 /**
  * How many of `files` a landed commit changed in a way the default branch did not
  * take, as far as this branch holds it. A squash brings the same change under another
- * commit, and then the branch it came from is over. Anything else still has to merge:
- * a cherry-pick leaves the peer's branch open, and the two can still conflict.
+ * commit, and then the branch it came from is over, while it is still the last change the
+ * default branch made to that file: a revert or a later change can take it back. Anything
+ * else still has to merge: a cherry-pick leaves the peer's branch open, and the two can
+ * still conflict.
  */
 export async function countMissing({ git, head }, commit, files, shared) {
   if (!shared?.ref || files.length === 0 || files.length > FILES_LOOKED_UP) return files.length;
@@ -222,6 +223,11 @@ export async function countMissing({ git, head }, commit, files, shared) {
   const patch = ["-p", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
     "--submodule=short"];
   const theirs = changes(await git("diff", ...patch, fork, commit, "--", ...files));
-  const taken = new Set(changes(await git("log", "--format=", "--no-merges", ...patch, `${fork}..${base}`, "--", ...files)));
-  return theirs.filter(change => !taken.has(change)).length;
+  // Newest first: the first change named for a file is the one that holds.
+  const last = new Map();
+  for (const change of changes(await git("log", "--format=", "--no-merges", ...patch, `${fork}..${base}`, "--", ...files))) {
+    const file = change.split("\n", 1)[0];
+    if (!last.has(file)) last.set(file, change);
+  }
+  return theirs.filter(change => last.get(change.split("\n", 1)[0]) !== change).length;
 }

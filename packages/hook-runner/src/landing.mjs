@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
-import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
+import { landingDir, readLandingPeriod, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
@@ -44,22 +44,30 @@ const within = (dir, home) => typeof dir === "string" && typeof home === "string
   && (dir === home || dir.startsWith(home.endsWith(path.sep) ? home : home + path.sep));
 const atHome = (dir, item) => within(dir, item?.home?.checkout);
 
+// The real directory of a path that may not exist yet: what does not exist keeps its name.
+async function realDir(file) {
+  try { return await realpath(file); }
+  catch { return path.dirname(file) === file ? null : path.join(await realDir(path.dirname(file)) ?? "", path.basename(file)); }
+}
+
 /**
- * Publish one session's entry, made by `change` from the current one, and return all entries.
- * `visits` is a directory this session works in away from its home: the turn of every other
- * session at home there is visited. `decidedOn` is the state a decision was made on: if a peer
- * landed since, or this session's turn changed, nothing is written and the answer is null.
+ * Publish one session's entry, made by `change` from the current one and all others, and return all
+ * entries. `visits` are directories this session works in: the turn of every other session at home in
+ * one is visited. `decidedOn` is the state a decision was made on, in landing's `period`: if a peer
+ * landed since, this session's turn changed or landing was turned off, nothing is written and the
+ * answer is null.
  */
-async function publish({ root, clock, deadlineAt, sessionId, change, visits = null, landing = false, decidedOn }) {
+async function publish({ root, clock, deadlineAt, sessionId, change, visits = [], landing = false, decidedOn, period }) {
   return withWriterMutex({ locks: path.join(landingDir(root), "locks") },
     { root, clock, deadlineAt }, async () => {
       const state = await readState(root);
       const turnIn = ({ sessions }) => JSON.stringify(sessions[sessionId]?.turn);
-      if (decidedOn !== undefined && (state.landings !== decidedOn.landings || turnIn(state) !== turnIn(decidedOn))) return null;
+      if (decidedOn !== undefined && (state.landings !== decidedOn.landings || turnIn(state) !== turnIn(decidedOn)
+        || await readLandingPeriod(root) !== period)) return null;
       const oldest = Date.parse(clock.now()) - KEEP_MS;
       const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
-        .map(([id, item]) => [id, atHome(visits, item) ? visited(item) : item]);
-      const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId]) };
+        .map(([id, item]) => [id, visits.some(dir => atHome(dir, item)) ? visited(item) : item]);
+      const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
       await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
       return sessions;
     });
@@ -89,13 +97,14 @@ async function noteTurnStart({ turnId = null, ...note }) {
   const checkout = dir === null ? null : await nearestCheckout(dir).catch(() => null);
   const home = mine?.home ?? { checkout };
   const away = !within(dir, home.checkout);
-  // An open session last seen here may still run a command here.
   const open = new Set((await openSessions()).map(item => item.sessionId));
-  const visited = Object.entries(sessions).some(([id, item]) => id !== sessionId && open.has(id) && within(item?.where, home.checkout));
   const at = clock.now();
-  await publish({ root, clock, deadlineAt, sessionId, visits: away ? dir : null, change: known => ({
+  // An open session last seen here may still run a command here. Where the others are is read under
+  // the lock, and the turn of another session at home here is visited, also when this one is at home too.
+  await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
-    turn: { id: turnId, period, at, away, visited, requests: {} } }) });
+    turn: { id: turnId, period, at, away, requests: {}, visited: Object.entries(all)
+      .some(([id, item]) => id !== sessionId && open.has(id) && within(item?.where, home.checkout)) } }) });
   if (away) return;
   const here = await readWorktree(home.checkout, deadlineAt);
   // Git can pass over a directory that only looks like a checkout.
@@ -105,17 +114,22 @@ async function noteTurnStart({ turnId = null, ...note }) {
     home: { checkout: here.worktree, worktree: here.worktree, commonDir: here.commonDir }, turn: { ...known.turn, start } } });
 }
 
-/** Before a tool call, note where it works: away from home, the turn is no longer judged, and a host's turn is visited. */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd }) {
+/**
+ * Before a tool call, note where it works: in its directory and in the files it names to write, where
+ * the client tells them. Away from home, the turn is no longer judged, and a host's turn is visited.
+ */
+async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [] }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
+  const writes = dir === null ? [] : await Promise.all(targets.map(target => realDir(path.resolve(dir, target))));
   const mine = sessions[sessionId];
+  const away = [dir, ...writes].filter(place => !atHome(place, mine));
   // Seen here already: at home, or away on a turn no longer judged.
-  if (mine !== undefined && mine.where === dir && (atHome(dir, mine) || !mine.turn || mine.turn.away)) return;
+  if (mine !== undefined && mine.where === dir && (away.length === 0 || !mine.turn || mine.turn.away)) return;
   const at = clock.now();
-  await publish({ root, clock, deadlineAt, sessionId, visits: atHome(dir, mine) ? null : dir,
+  await publish({ root, clock, deadlineAt, sessionId, visits: [dir, ...writes].filter(place => place !== null),
     change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir,
-      ...(known?.turn && !atHome(dir, known) ? { turn: { ...known.turn, away: true } } : {}) }) });
+      ...(known?.turn && away.length > 0 ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 
 export { noteTurnStart, noteToolCall };
@@ -186,9 +200,11 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     const here = await readWorktree(cwd, deadlineAt);
     if (here?.worktree !== mine.turn.start.worktree) return null;
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
-    // Git was read outside the lock. If a peer landed or visited meanwhile, look again.
-    if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedOn: state,
-      change: known => ({ ...known, ...change }) }) !== null) return text;
+    // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
+    // allowed to end is over: a later end without a start of its own is not judged by it.
+    if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedOn: state, period,
+      change: known => ({ ...known, ...change, ...(text === null ? { turn: null } : {}) }) }) !== null) return text;
+    if (await readLandingPeriod(root) !== period) return null;
   }
   return null;
 }
@@ -201,7 +217,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   // A detached HEAD has no branch to commit on or to offer. After a visit, a change here can be the guest's.
   if (here.branch === null || turn.visited) return NOTHING;
   const shared = await readShared(here);
-  const { written } = await readWritten(here, turn.start.log);
+  const written = await readWritten(here, turn.start.log);
   const wrote = withWritten(mine.wrote, written);
   const own = await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared);
@@ -219,7 +235,8 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
       : fresh.length > 0 && !asked && peers.elsewhere ? ["commit", COMMIT_TEXT] : [null, null];
     const total = Object.values(turn.requests).reduce((sum, count) => sum + count, 0);
     if (request !== null && (turn.requests[request] ?? 0) < SAME_REQUEST && total < REQUESTS_PER_TURN) {
-      return { text, lands: false, change: { wrote, turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
+      // The turn's commits become the session's only when the turn is allowed to end.
+      return { text, lands: false, change: { turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
         requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } } };
     }
   }

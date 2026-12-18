@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
+import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
+import { landTurn } from "../src/landing.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Which turn a noted start belongs to: that turn's work is the session's, and nothing else is.
@@ -32,9 +37,10 @@ test("a message after an interrupted turn starts a new one", async t => {
   await turn("a", { turnId: "fourth" });
   assert.equal(await stop("a", { turnId: "fourth" }), "");
   assert.deepEqual(landings(await state()), [], "the third turn ended without its hook");
+  await turn("a", { turnId: "fifth" });
   await write("a", "other.txt", "a's\n");
   const next = await commit("a");
-  assert.equal(await stop("a", { turnId: "fourth" }), "");
+  assert.equal(await stop("a", { turnId: "fifth" }), "");
   assert.deepEqual(landings(await state()).map(item => item.commits), [[next]]);
 });
 
@@ -78,8 +84,9 @@ test("a message cannot join a turn from before landing was off", async t => {
   await turn("b");
   await turn("a", { turnId: "first" });
   assert.equal(await stop("a", { turnId: "first" }), "", "what happened meanwhile is not known to be the session's");
+  await turn("a", { turnId: "second" });
   await write("a", "other.txt", "changed\n");
-  assert.match(await stop("a", { turnId: "first" }), /Commit your work/, "what it does from here on is");
+  assert.match(await stop("a", { turnId: "second" }), /Commit your work/, "what it does from here on is");
 });
 
 test("a turn whose start no hook noted is not judged by the turn before it", async t => {
@@ -124,3 +131,34 @@ test("turning on what is on keeps the running turn", async t => {
   await writeLandingEnabled(root, true);
   assert.match(await stop("a", { turnId: "first" }), /Commit your work/);
 });
+
+test("an end after a turn that was allowed to end is not judged by that turn", async t => {
+  const { write, commit, stop, state } = await repository(t);
+  await write("a", "other.txt", "a's\n");
+  const own = await commit("a");
+  assert.equal(await stop("a"), "");
+  // The next turn's start was missed, and the user committed meanwhile.
+  await write("a", "shared.txt", "the user's\n");
+  await commit("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commits), [[own]]);
+});
+
+test("a turn is not held after landing was turned off while its end was decided", async t => {
+  const { root, side, write, state } = await repository(t);
+  const { accSessionId: a } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { accSessionId: b } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
+  const period = (await state()).sessions[a].turn.period, settings = path.join(root, "landing", "settings.json");
+  await write("a", "shared.txt", "ONE\n");
+  const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
+    period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
+  const on = readFileSync(settings, "utf8");
+  // Git was read with landing on; it goes off before the decision is written.
+  assert.equal(await end(() => {
+    writeFileSync(settings, JSON.stringify({ enabled: false }));
+    return new Date().toISOString();
+  }), null);
+  writeFileSync(settings, on);
+  assert.match(await end(() => new Date().toISOString()), /Commit your work/);
+});
+

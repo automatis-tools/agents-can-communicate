@@ -136,6 +136,8 @@ test("a peer whose new place could not be read is not said to work where it was 
   await write("a", "shared.txt", "perhaps b's\n");
   assert.equal(await stop("a"), "");
   await hook("beforeTool", "b");
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/, "now it is known to work elsewhere");
 });
 
@@ -154,3 +156,40 @@ test("a peer is known to be here also when Git did not answer it", async t => {
   await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/);
 });
+
+test("a new session whose first turn begins in another's worktree is a guest there", async t => {
+  const { side, hook, turn, write, commit, stop, state } = await repository(t);
+  await turn("a");
+  await turn("c", { cwd: side.a });
+  await write("a", "shared.txt", "c's\n");
+  await commit("a");
+  await hook("sessionEnd", "c", { cwd: side.a });
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(Object.values((await state()).sessions).flatMap(item => item.landed ?? []), []);
+});
+
+test("a guest that comes while a turn's start is noted counts", async t => {
+  const { root, side, hook, write, stop } = await repository(t);
+  const [a, b] = await Promise.all(["a", "b"].map(name => loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` })
+    .then(binding => binding.accSessionId)));
+  const { sessions } = JSON.parse(await readFile(path.join(root, "landing", "state.json"), "utf8"));
+  // Where the others are is read after this session's state, while b comes in.
+  await noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId: a, cwd: side.a,
+    period: sessions[a].turn.period, deadlineAt: Date.now() + 60_000, openSessions: async () => {
+      await hook("beforeTool", "b", { cwd: side.a });
+      return [{ sessionId: b, checkoutRoot: side.b }];
+    } });
+  await hook("beforeTool", "b");
+  await write("a", "shared.txt", "perhaps b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a guest that writes a file here by its path counts, from wherever it runs", async t => {
+  const { side, hook, write, stop } = await repository(t);
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+  await write("b", "shared.txt", "b's own\n");
+  assert.equal(await stop("b"), "", "its own turn went away from home");
+});
+

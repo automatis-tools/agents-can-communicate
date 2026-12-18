@@ -206,7 +206,7 @@ test("a commit that Git removed since does not stop the others from landing", as
 });
 
 test("a default branch that Git cannot read is not guessed", async t => {
-  const { repo, side, git, write, stop } = await repository(t);
+  const { repo, side, git, turn, write, stop } = await repository(t);
   await git(side.a, "checkout", "-q", "-b", "develop");
   await write("a", "shared.txt", "ONE\n");
   const ref = path.join(repo, ".git", "refs", "remotes", "origin", "HEAD");
@@ -214,6 +214,8 @@ test("a default branch that Git cannot read is not guessed", async t => {
   await writeFile(ref, "broken\n");
   assert.equal(await stop("a"), "", "it can be this very branch");
   await rm(ref);
+  await turn("a");
+  await write("a", "shared.txt", "TWO\n");
   assert.match(await stop("a"), /Commit your work/);
 });
 
