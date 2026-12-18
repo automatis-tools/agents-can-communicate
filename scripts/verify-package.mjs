@@ -318,6 +318,7 @@ async function main() {
       || (repeatedOperation.changes?.length ?? 0) > 0) {
       fail("second uninstall was not an idempotent no-op", JSON.stringify(repeated));
     }
+    await unchangedOutside("the second uninstall");
     const repeatedChanges = snapshotDifferences(before, await treeSnapshot(clientHome));
     if (repeatedChanges.length > 0) {
       fail("second uninstall changed client-home topology or bytes", repeatedChanges.join("\n"));

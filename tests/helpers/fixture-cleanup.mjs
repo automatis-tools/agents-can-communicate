@@ -41,9 +41,10 @@ export function waitForWorkers(t) {
  */
 export function startedProcesses() {
   const running = new Map();
+  // `close` comes after the process ended and its pipes closed, also after a failed start. An
+  // `error` alone can be a signal sent to a process that is still running.
   const note = ({ process: child }) => running.set(child, new Promise(resolve => {
-    const ended = () => { running.delete(child); resolve(); };
-    child.once("exit", ended).once("error", ended);
+    child.once("close", () => { running.delete(child); resolve(); });
   }));
   subscribe("child_process", note);
   return async () => {
