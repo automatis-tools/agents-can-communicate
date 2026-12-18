@@ -162,3 +162,25 @@ test("a turn is not held after landing was turned off while its end was decided"
   assert.match(await end(() => new Date().toISOString()), /Commit your work/);
 });
 
+test("an end looked at again after the next turn began leaves that turn alone", async t => {
+  const { root, side, write, state } = await repository(t);
+  const { accSessionId: a } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { accSessionId: b } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
+  const period = (await state()).sessions[a].turn.period, file = path.join(root, "landing", "state.json");
+  await write("a", "shared.txt", "ONE\n");
+  let next = null;
+  // While the end of this turn is decided, a hook without an id starts the next turn.
+  const text = await landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
+    period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now: () => {
+      if (next === null) {
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        next = { ...saved.sessions[a].turn, at: new Date(Date.now() + 1000).toISOString(), requests: {} };
+        saved.sessions[a].turn = next;
+        writeFileSync(file, JSON.stringify(saved));
+      }
+      return new Date().toISOString();
+    } } });
+  assert.equal(text, null);
+  assert.deepEqual((await state()).sessions[a].turn, next, "the next turn keeps where it began");
+});
+

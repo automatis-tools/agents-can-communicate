@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -191,5 +191,35 @@ test("a guest that writes a file here by its path counts, from wherever it runs"
   assert.equal(await stop("a"), "");
   await write("b", "shared.txt", "b's own\n");
   assert.equal(await stop("b"), "", "its own turn went away from home");
+});
+
+test("a guest already away from home that writes here counts", async t => {
+  const { base, side, hook, write, stop } = await repository(t);
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(base, "scratch.txt")] });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a write through a link to a file not there yet counts where the file will be", { skip: process.platform === "win32" && "links need rights there" }, async t => {
+  const { side, hook, write, stop } = await repository(t);
+  await symlink(path.join(side.a, "new.txt"), path.join(side.b, "link.txt"));
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Write", targets: ["link.txt"] });
+  await write("a", "new.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a turn that starts while a guest's write here may still come is visited", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await stop("a");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+  // Its next call writes nowhere else, and the next turn here is judged again.
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.b, "other.txt")] });
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
 });
 
