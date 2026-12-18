@@ -165,7 +165,7 @@ test("what an interrupted turn named stays past a start without an id, until the
   assert.match(await stop("a"), /Commit your work/);
 });
 
-test("a \"..\" after a link in the named place is taken where the link leads", async t => {
+test("a \"..\" after a link in the named place is taken where the link leads", { skip: process.platform === "win32" && "links need rights there, and a Windows target is read by its name" }, async t => {
   const { side, hook, turn, write, stop } = await repository(t);
   await mkdir(path.join(side.a, "deep"));
   await symlink(path.join(side.a, "deep"), path.join(side.b, "dirlink"));
