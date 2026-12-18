@@ -174,7 +174,7 @@ test("an end looked at again after the next turn began leaves that turn alone", 
     period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now: () => {
       if (next === null) {
         const saved = JSON.parse(readFileSync(file, "utf8"));
-        next = { ...saved.sessions[a].turn, at: new Date(Date.now() + 1000).toISOString(), requests: {} };
+        next = { ...saved.sessions[a].turn, at: new Date(Date.now() + 1000).toISOString(), requests: [] };
         saved.sessions[a].turn = next;
         writeFileSync(file, JSON.stringify(saved));
       }

@@ -67,3 +67,13 @@ test("a declined merge is not offered again under another id, nor its commit req
   assert.equal(landings(await state()).at(-1)?.commit, await git(side.a, "rev-parse", "HEAD"), "a landed the new id");
   assert.equal(await stop("b"), "");
 });
+
+test("after a declined commit, no merge is offered for the work left uncommitted", { skip: OLD_GIT }, async t => {
+  const fixture = await repository(t);
+  const { write, stop } = fixture;
+  const [first] = await peersThatLanded(fixture, ["c", "d"]);
+  for (const name of ["c", "d"]) await write("b", `${name}.txt`, "b's\n");
+  assert.match(await stop("b"), new RegExp(`commit your work.*git merge ${first}`, "s"));
+  // Git would refuse d's merge over b's uncommitted d.txt.
+  assert.equal(await stop("b"), "");
+});

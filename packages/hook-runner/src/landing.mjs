@@ -108,7 +108,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
     // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
     // over. Without both ids, nothing tells which turn a write was named in, and it stays.
     writing: turnId !== null && known?.writingIn != null && known.writingIn !== turnId ? [] : known?.writing ?? [],
-    turn: { id: turnId, period, at, away, requests: {}, visited: guests(all) } }) });
+    turn: { id: turnId, period, at, away, requests: [], visited: guests(all) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
   // Git can pass over a directory that only looks like a checkout, such as an empty `.git`. Until Git
@@ -265,18 +265,17 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
   // Two sessions at home in one worktree: neither one's work can be told from the other's.
   if (peers.inside) return NOTHING;
 
-  // Each request is kept with the number of the hold that made it; one hold can ask for two.
-  const held = new Set(Object.values(turn.requests)).size;
-  if (holds && (fresh.length > 0 || written.length > 0) && held < REQUESTS_PER_TURN) {
-    const offered = Object.keys(turn.requests).filter(key => key.startsWith("merge ")).map(key => key.slice(6));
-    const due = await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh, offered });
-    // What is still uncommitted after the commit ACC asked for was left out on purpose.
-    const commit = fresh.length > 0 && !Object.hasOwn(turn.requests, "commit");
-    const asks = due !== null ? [`merge ${due.commit}`, ...commit ? ["commit"] : []] : commit && peers.elsewhere ? ["commit"] : [];
-    if (asks.length > 0) {
+  // One record for each hold of the turn: whether it asked for a commit, and which merge.
+  if (holds && (fresh.length > 0 || written.length > 0) && turn.requests.length < REQUESTS_PER_TURN) {
+    // What is still uncommitted after the commit ACC asked for was left out on purpose, and no
+    // merge is offered for it: Git would not merge over it.
+    const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
+    const offered = turn.requests.flatMap(hold => hold.merge ?? []);
+    const due = await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], offered });
+    if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.
       return { text: due !== null ? mergeText(due, commit) : COMMIT_TEXT, lands: false, change: { turn: { ...turn,
-        requests: { ...turn.requests, ...Object.fromEntries(asks.map(key => [key, held + 1])) } } } };
+        requests: [...turn.requests, { commit, ...due !== null ? { merge: due.commit } : {} }] } } };
     }
   }
   const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
