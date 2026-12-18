@@ -190,7 +190,9 @@ client's permission decision. Codex's ACC rule does not cover it. Antigravity's 
 that client runs it without a prompt. `acc landing off` ends it for the whole workspace.
 
 ACC only reads Git for this. Its commands run without the programs a repository's own configuration
-can name, write no object and fetch nothing. The text a session receives holds a commit id and a
+names when ACC reads it, write no object and fetch nothing. Git reads that configuration again in each
+command: a clean filter added between two of them runs. Whoever can change `.git/config` can already
+run programs as this user. The text a session receives holds a commit id and a
 number of files, and no name a repository chose.
 
 ## Filesystem and installation
