@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -17,7 +19,7 @@ test("the second session to finish is held until it merged the first one's commi
 
   const held = await stop("b");
   // A shortened id could also be the name of a fetched tag.
-  for (const command of ["--no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none HEAD...",
+  for (const command of ["--no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative --submodule=short --ignore-submodules=none HEAD...",
     "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file\./);
@@ -31,6 +33,24 @@ test("the second session to finish is held until it merged the first one's commi
   assert.equal(await stop("a"), "");
   await git(side.a, "merge", "--ff-only", "side-b");
 });
+
+test("no merge is asked for where Git cannot show it without fetching", { skip: process.platform === "win32" && "no sh" },
+  async t => {
+    // Git before 2.44 does not know the flag that keeps the preview from fetching.
+    const dir = await mkdtemp(path.join(tmpdir(), "acc-old-git-")), real = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
+    await writeFile(path.join(dir, "git"), `#!/bin/sh\nfor a in "$@"; do [ "$a" = --no-lazy-fetch ] && exit 129; done\nexec ${real} "$@"\n`,
+      { mode: 0o755 });
+    const kept = process.env.PATH;
+    process.env.PATH = `${dir}${path.delimiter}${kept}`;
+    t.after(async () => { process.env.PATH = kept; await rm(dir, { recursive: true, force: true }); });
+    const { write, commit, stop } = await repository(t);
+    await write("a", "shared.txt", "ONE\n");
+    await commit("a");
+    assert.equal(await stop("a"), "");
+    await write("b", "shared.txt", "uno\n");
+    await commit("b");
+    assert.equal(await stop("b"), "");
+  });
 
 test("a session that read something after its commit is held as well", async t => {
   const { side, hook, write, commit, stop } = await repository(t);

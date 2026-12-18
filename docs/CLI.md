@@ -260,6 +260,9 @@ is gone, nobody is held; run `git remote set-head origin --auto` to tell Git.
 A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing on
 where you accept the commits of every session you open in that workspace.
 
+A session is asked to merge only where Git is 2.44 or newer: the diff it is asked to read first must
+fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
+
 One request is made at most twice and a turn gets at most four; then the turn ends, as it does on an
 error or a slow Git. A held turn is another model call, so it uses the session's tokens.
 

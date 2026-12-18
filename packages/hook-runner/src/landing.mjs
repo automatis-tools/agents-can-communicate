@@ -5,7 +5,7 @@ import { landingDir, writeLandingFile } from "@agents-can-communicate/cli/hook-s
 import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
-  readOwnCommits, readShared, readUncommitted, readWorktree, readWritten } from "./landing-git.mjs";
+  readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, showsWithoutFetching } from "./landing-git.mjs";
 import { oneAtATime } from "./landing-lock.mjs";
 import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
 
@@ -268,7 +268,9 @@ async function decide({ here, state, mine, sessionId, open, canHold, period, dea
   if (holds && (fresh.length > 0 || own.commits.length > 0 && (before.wrote || written.length > 0))) {
     const peers = await readPeers({ here, state, open, period, deadlineAt });
     // Two sessions in one worktree: its uncommitted files may be the other's half-done work.
-    const due = peers.inside ? null : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
+    // An older Git cannot show a merge without fetching, so none is asked for there.
+    const due = peers.inside || !await showsWithoutFetching(here) ? null
+      : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
     // What is still uncommitted after a commit ACC asked for was left out on purpose.
     const asked = turn.askedAt !== undefined && turn.askedAt !== here.head;
     if (due !== null) {

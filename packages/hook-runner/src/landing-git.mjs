@@ -47,6 +47,9 @@ async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
     attempt: (...args) => run(args, () => true) });
 }
 
+/** Whether this Git can show a merge without fetching what a partial clone left out (2.44 and later). */
+export const showsWithoutFetching = async here => await here.git.attempt("--no-lazy-fetch", "version") !== null;
+
 // Only Git's own line end goes: a directory's name can end in a space.
 const line = value => value === null ? null : value.replace(/\n$/, "");
 const names = value => value.split("\0").filter(name => name !== "");
