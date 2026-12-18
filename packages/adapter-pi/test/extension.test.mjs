@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { clearSessionBinding } from "@agents-can-communicate/adapter-sdk";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 import { createPiAdapter, discoverNativeSessions } from "../src/adapter.mjs";
-import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
+import { removeFixture, startedProcesses } from "../../../tests/helpers/fixture-cleanup.mjs";
 import { slowAccProcesses } from "../../../tests/helpers/pi-session.mjs";
 
 test("the Pi extension publishes a discoverable endpoint and removes it on shutdown", async t => {
@@ -23,11 +23,16 @@ test("the Pi extension publishes a discoverable endpoint and removes it on shutd
   process.env.PI_CODING_AGENT_DIR = profile;
   const handlers = new Map();
   const prompts = [];
+  const processesEnded = startedProcesses();
   t.after(async () => {
     if (oldProfile === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = oldProfile;
     try { await handlers.get("session_shutdown")?.(); }
-    finally { await removeFixture(profile); }
+    finally {
+      // Pi does not wait for the hook that registers a session.
+      await processesEnded();
+      await removeFixture(profile);
+    }
   });
   const sessionId = "pi-extension-test-session";
   const reloadId = "pi-extension-reload-session";
