@@ -126,7 +126,9 @@ async function noteTurnStart({ turnId = null, ...note }) {
 
 /**
  * Before a tool call, note where it works: in its directory and in the files it names to write, where
- * the client tells them. Away from home, the turn is no longer judged, and a host's turn is visited.
+ * the client tells them. In another session's home, above a home, or where the place cannot be told,
+ * the turn is no longer judged, and a host's turn is visited. A place apart from every home, such as a
+ * temporary directory, leaves the turn as it was.
  * The places it writes away from home stay noted until its next call: a turn that starts there while
  * the write may still come is visited too. A place that cannot be told is away from every home.
  */
@@ -142,10 +144,12 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const at = clock.now();
   const visits = [dir, ...writes];
   await publish({ root, clock, deadlineAt, sessionId, visits,
-    change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
+    change: (known, all) => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
       // A call without an id belongs to no turn that is known: the start of its own can have been missed.
       writingIn: turnId,
-      ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
+      ...(known?.turn && visits.some(place => place === null || !atHome(place, known) && Object.entries(all)
+        .some(([id, item]) => id !== sessionId && atHome(place, item) || within(item?.home?.checkout, place)))
+        ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 
 export { noteTurnStart, noteToolCall };

@@ -207,3 +207,11 @@ test("a write without an id is no earlier turn's, also when its own turn's start
   assert.equal(await stop("a"), "");
 });
 
+test("a write to a place that is nobody's home leaves the turn judged", async t => {
+  const { base, side, hook, turn, write, stop } = await repository(t);
+  await turn("a");
+  await hook("beforeTool", "a", { cwd: side.a, tool: "Bash", targets: [path.join(base, "scratch", "notes.txt")] });
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
