@@ -7,7 +7,7 @@ import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
   readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, showsWithoutFetching } from "./landing-git.mjs";
 import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
-import { realDir, retired } from "./landing-writes.mjs";
+import { realDir } from "./landing-writes.mjs";
 
 // Landing: whoever finishes second merges what the first one finished (docs/design/2026-12-16-landing.md).
 // ACC only reads Git here; the agent makes every commit and merge. An error ends the turn, as everywhere
@@ -17,7 +17,7 @@ import { realDir, retired } from "./landing-writes.mjs";
 // stays at home is judged: one that works anywhere else asks for nothing and lands nothing, and neither
 // does a turn at a home where another session was when it began, or came during it. `where` is the
 // directory a session was last seen in, `writing` the places its last tool call named to write away
-// from its home, in the client's turn `writingIn` or carried into the running turn, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
+// from its home, in the client's turn `writingIn`, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
 // says it is in.
 
 // One request may be repeated once, and all requests of one turn together end here.
@@ -104,9 +104,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
   await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
     // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
-    // over. Without both ids, nothing tells which turn a write was named in: it stays, carried into this
-    // turn, and this turn's end retires it.
-    ...retired(known, turnId),
+    // over. Without both ids, nothing tells which turn a write was named in, and it stays.
+    writing: turnId !== null && known?.writingIn != null && known.writingIn !== turnId ? [] : known?.writing ?? [],
     turn: { id: turnId, period, at, away, requests: {}, visited: guests(all) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
@@ -142,7 +141,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   await publish({ root, clock, deadlineAt, sessionId, visits,
     change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
       // A call without an id belongs to the turn that runs, if it was noted while landing is on this time.
-      writingIn: turnId ?? (known?.turn?.period === period ? known.turn.id : null), writingCarried: false,
+      writingIn: turnId ?? (known?.turn?.period === period ? known.turn.id : null),
       ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 
@@ -211,15 +210,13 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     const state = await readState(root);
     const mine = state.sessions[sessionId];
     // At a turn's end its tool calls are over: what they named to write elsewhere is written, also
-    // where the turn's start was not noted, and so is what was carried into it. A write whose turn is
-    // not known stays until the session's next tool call: an end that comes late could be another's.
+    // where the turn's start was not noted. Only an end that names the write's turn tells that: a write
+    // whose turn is not known stays until the session's next tool call, as an end could come late.
     const named = mine?.writingIn ?? null;
-    const over = named !== null && named === turnId
-      || mine?.writingCarried === true && turnId !== null && isTurn(mine.turn, { period, turnId });
-    if (attempt === 0 && mine?.writing?.length > 0 && over) {
-      const pending = ({ writing, writingIn, writingCarried }) => JSON.stringify([writing, writingIn, writingCarried]);
+    if (attempt === 0 && mine?.writing?.length > 0 && named !== null && named === turnId) {
+      const pending = ({ writing, writingIn }) => JSON.stringify([writing, writingIn]);
       await publish({ root, clock, deadlineAt, sessionId, change: known => known === undefined
-        || pending(known) !== pending(mine) ? known : { ...known, writing: [], writingCarried: false } });
+        || pending(known) !== pending(mine) ? known : { ...known, writing: [] } });
     }
     // Without a note of how this turn began at home, nothing here is known to be its work. A turn
     // that began since this end was first looked at is the next one: a hook can come without an id.

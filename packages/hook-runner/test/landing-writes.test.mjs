@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
+import { realDir } from "../src/landing-writes.mjs";
 import { repository } from "./landing-fixture.mjs";
 
 // Files a session's tool calls name to write in another session's worktree, and how long they count there.
@@ -148,22 +149,38 @@ test("a write without an id after landing was off belongs to no earlier turn, no
   assert.equal(await stop("a"), "");
 });
 
-test("what an interrupted turn named is over at the end of the turn it was carried into", async t => {
+test("what an interrupted turn named stays past a start without an id, until the next tool call", async t => {
   const { side, hook, turn, write, stop } = await repository(t);
   await turn("b", { turnId: "first" });
   await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "first" });
-  // The user interrupts it, and the next turn starts without an id.
+  // The user interrupts it, and the next turn starts without an id: nothing tells which turn ends.
   await turn("b");
   await stop("b", { turnId: "second" });
   await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Read", turnId: "third" });
+  await turn("a");
   await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a place on another machine is never opened on Windows, also through a link", async t => {
+  const { base } = await repository(t);
+  assert.equal(await realDir("\\\\attacker\\share\\x.txt", "win32"), null);
+  assert.equal(await realDir("//attacker/share/x.txt", "win32"), null);
+  if (process.platform === "win32") return;
+  await symlink("//attacker/share", path.join(base, "share"));
+  assert.equal(await realDir(path.join(base, "share", "x.txt"), "win32"), null);
+  assert.equal(await realDir(path.join(base, "plain.txt"), "win32"), path.join(base, "plain.txt"));
 });
 
 test("a start without an id leaves a write noted before it", async t => {
   const { side, hook, turn, write, stop } = await repository(t);
   await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "next" });
   await turn("b");
+  // A late end of an earlier turn does not end "next".
+  await stop("b", { turnId: "first" });
   await turn("a");
   await write("a", "shared.txt", "b's, written late\n");
   assert.equal(await stop("a"), "");
