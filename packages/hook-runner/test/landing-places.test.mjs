@@ -70,7 +70,7 @@ test("a turn that ends away from home asks for nothing", async t => {
 test("a turn that starts where no directory is any more is not judged by the one before", async t => {
   const { base, root, write, stop, state, turn } = await repository(t);
   const [sessionId, { turn: { period } }] = Object.entries((await state()).sessions)
-    .find(([, item]) => item.home?.worktree?.endsWith("a"));
+    .find(([, item]) => item.home?.checkout?.endsWith("a"));
   await write("a", "shared.txt", "the user's edit between two turns\n");
   await noteTurnStart({ root, clock: { now: () => new Date().toISOString(), monotonic: () => performance.now() },
     sessionId, period, deadlineAt: Date.now() + 60_000, cwd: path.join(base, "gone"), openSessions: async () => [] });
@@ -168,3 +168,19 @@ test("reading a repository runs none of its programs and writes nothing to it", 
   await git(side.b, "status", "--porcelain").catch(() => {});
   assert.notDeepEqual(await readdir(ran), []);
 });
+
+test("a first turn under an empty .git is at home in the worktree around it", async t => {
+  const { base, repo, side, git, hook, turn, write, commit, stop, state } = await repository(t);
+  side.c = path.join(base, "c");
+  await git(repo, "worktree", "add", "-q", "-b", "side-c", side.c);
+  await mkdir(path.join(side.c, "pkg", ".git"), { recursive: true });
+  await hook("sessionStart", "c", { cwd: path.join(side.c, "pkg") });
+  await turn("c", { cwd: path.join(side.c, "pkg") });
+  assert.equal(await stop("c", { cwd: path.join(side.c, "pkg") }), "");
+  await turn("c");
+  await write("c", "other.txt", "c's\n");
+  const own = await commit("c");
+  assert.equal(await stop("c"), "");
+  assert.deepEqual(landings(await state()).filter(item => item.branch.endsWith("side-c")).map(item => item.commits), [[own]]);
+});
+

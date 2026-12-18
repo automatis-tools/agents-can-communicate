@@ -45,18 +45,27 @@ const within = (dir, home) => typeof dir === "string" && typeof home === "string
   && (dir === home || dir.startsWith(home.endsWith(path.sep) ? home : home + path.sep));
 const atHome = (dir, item) => within(dir, item?.home?.checkout);
 
-// The real place of a path that may not exist yet: what does not exist keeps its name, and a link
-// to it leads where the link points. Null after too many links, as Git and the system give up too.
-async function realDir(file, links = 0) {
-  try { return await realpath(file); } catch { /* not there yet */ }
-  const target = await readlink(file).catch(() => null);
-  if (target !== null) return links < LINKS ? realDir(path.resolve(path.dirname(file), target), links + 1) : null;
-  const parent = path.dirname(file);
-  if (parent === file) return null;
-  const real = await realDir(parent, links);
-  return real === null ? null : path.join(real, path.basename(file));
+// Where a write to `file` lands, also where it does not exist yet: found as the system finds it, one
+// name after another, each link followed before a ".." that comes after it. Null after more links
+// than any system follows.
+async function realDir(file) {
+  const existing = await realpath(file).catch(() => null);
+  if (existing !== null) return existing;
+  const namesOf = value => value.split(path.sep).filter(name => name !== "" && name !== ".");
+  let at = path.parse(file).root, links = 0;
+  const names = namesOf(file.slice(at.length));
+  while (names.length > 0) {
+    const name = names.shift();
+    if (name === "..") { at = path.dirname(at); continue; }
+    const target = await readlink(path.join(at, name)).catch(() => null);
+    if (target === null) { at = path.join(at, name); continue; }
+    if (++links > LINKS) return null;
+    if (path.isAbsolute(target)) at = path.parse(target).root;
+    names.unshift(...namesOf(path.isAbsolute(target) ? target.slice(at.length) : target));
+  }
+  return at;
 }
-const LINKS = 32;
+const LINKS = 40;
 
 /**
  * Publish one session's entry, made by `change` from the current one and all others, and return all
@@ -110,19 +119,21 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // An open session last seen here, or last writing here, may still run a command here. Where the
   // others are is read under the lock, and the turn of another session at home here is visited, also
   // when this one is at home too.
-  const here = item => [item?.where, ...item?.writing ?? []].some(place => within(place, home.checkout));
+  const guests = (all, checkout) => Object.entries(all).some(([id, item]) => id !== sessionId && open.has(id)
+    && [item?.where, ...item?.writing ?? []].some(place => within(place, checkout)));
   await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
-    turn: { id: turnId, period, at, away, requests: {}, visited: Object.entries(all)
-      .some(([id, item]) => id !== sessionId && open.has(id) && here(item)) } }) });
+    turn: { id: turnId, period, at, away, requests: {}, visited: guests(all, home.checkout) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
-  // Git can pass over a directory that only looks like a checkout.
-  if (worktree === null || worktree.worktree !== home.checkout) return;
-  const start = { worktree: worktree.worktree, log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) };
-  await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known : { ...known,
-    home: { checkout: worktree.worktree, worktree: worktree.worktree, commonDir: worktree.commonDir },
-    turn: { ...known.turn, start } } });
+  // Git can pass over a directory that only looks like a checkout, such as an empty `.git`. Until Git
+  // confirmed a home, the worktree Git finds around it is the home.
+  if (worktree === null || worktree.worktree !== home.checkout
+    && (home.commonDir !== undefined || !within(home.checkout, worktree.worktree))) return;
+  const start = { log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) };
+  await publish({ root, clock, deadlineAt, sessionId, change: (known, all) => known?.turn?.at !== at ? known : { ...known,
+    home: { checkout: worktree.worktree, commonDir: worktree.commonDir },
+    turn: { ...known.turn, start, visited: known.turn.visited || guests(all, worktree.worktree) } } });
 }
 
 /**
@@ -184,7 +195,8 @@ async function readPeers({ here, state, open, deadlineAt }) {
     // Where Git could not say, nothing is known.
     if (where === null) return null;
     if (within(where, here.worktree)) return here;
-    if (where !== undefined) return within(where, home?.checkout) && home.worktree !== undefined ? home : unknown;
+    if (where !== undefined) return within(where, home?.checkout) && home.commonDir !== undefined
+      ? { commonDir: home.commonDir, worktree: home.checkout } : unknown;
     if (typeof root !== "string") return unknown;
     return readWorktree(root, deadlineAt).then(place => place ?? unknown, error => {
       // A peer's directory can be gone; that says nothing about this one.
@@ -206,6 +218,10 @@ async function readPeers({ here, state, open, deadlineAt }) {
  */
 export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
   const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
+  // At a turn's end its tool calls are over: what they named to write elsewhere is written.
+  if ((await readState(root)).sessions[sessionId]?.writing?.length > 0) {
+    await publish({ root, clock, deadlineAt, sessionId, change: known => ({ ...known, writing: [] }) });
+  }
   let began;
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
@@ -217,7 +233,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
       || mine.turn.start === undefined) return null;
     // A turn that ends in another worktree, or outside Git, ends away from home.
     const here = await readWorktree(cwd, deadlineAt);
-    if (here?.worktree !== mine.turn.start.worktree) return null;
+    if (here?.worktree !== mine.home.checkout) return null;
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
     // allowed to end is over: a later end without a start of its own is not judged by it.

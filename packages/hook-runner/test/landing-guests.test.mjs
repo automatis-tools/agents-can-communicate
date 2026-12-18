@@ -223,3 +223,23 @@ test("a turn that starts while a guest's write here may still come is visited", 
   assert.match(await stop("a"), /Commit your work/);
 });
 
+test("a write through a link whose \"..\" comes after another link counts where the file will be", { skip: process.platform === "win32" && "links need rights there" }, async t => {
+  const { side, hook, write, stop } = await repository(t);
+  await mkdir(path.join(side.a, "deep"));
+  await symlink(path.join(side.a, "deep"), path.join(side.b, "dirlink"));
+  // Read by its name, this stays in b; the system follows dirlink first and lands in a.
+  await symlink(["dirlink", "..", "new.txt"].join(path.sep), path.join(side.b, "link.txt"));
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Write", targets: ["link.txt"] });
+  await write("a", "new.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a guest's write is over when its turn ends, also while it stays open", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await stop("b");
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
