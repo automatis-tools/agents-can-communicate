@@ -2,22 +2,28 @@
 
 ## Development candidate
 
-- Source commit `b61e7a0688790fde33908019e6758474f80c60df`, built from a clean worktree. This
+- Source commit `bfdeb50fd6a9494fdda725037b6b3c9603d55932`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 738,455 bytes, 428 entries.
-- SHA-256 `5e4ffd34a4c3447c25181dadd1e491bad177ed572ed9c4a99bc271628b62c35e`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 738,631 bytes, 428 entries.
+- SHA-256 `b1e54b4e8bf06646e3fc15347183826a1affc092b79d331d932dcd66455c4456`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
 
-The archive above ran on macOS arm64 with real Claude Code 2.1.349 in print mode: two pairs of
+The archive above ran on macOS arm64 with real Claude Code 2.1.352 in print mode: two pairs of
 sessions, each session in its own worktree of one repository, with landing on by default, nothing turned on, and nothing
 about ACC or the other session in either task. In both pairs the first session to finish was asked
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
+How a held turn looks was checked in the interactive terminal of Claude Code 2.1.352, with a Stop
+hook that held one turn: a `block` decision showed as "Stop hook reported a problem", with or without
+`systemMessage` or `suppressOutput`, and so did exit code 2; Stop's `additionalContext` showed as "Stop
+hook says:" and the text, and the model went on in the same way. This archive holds a Claude Code turn
+with `additionalContext`.
+
 This archive judges only a session that stays in its own worktree. The same two pairs ran before it on
-twenty-six earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
+twenty-seven earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
 that moved between worktrees, with the same requests and the same result. One more run is not counted:
 the check after the sessions could not read the new form of the state file, so its branches were not
 judged.
