@@ -21,7 +21,6 @@ import { realDir } from "./landing-writes.mjs";
 
 // A request is made once a turn: a session that ends again without doing it decided so. All
 // requests of one turn together end here.
-const SAME_REQUEST = 1;
 const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
 // As many as fit in one command line on Windows; a session's oldest ones leave first.
@@ -154,7 +153,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
 export { noteTurnStart, noteToolCall };
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open }) {
+async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open, asked }) {
   const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing })))
@@ -165,8 +164,9 @@ async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   let shows;
   for (const item of landed) {
-    // The recorded names answer for most landings without asking Git.
-    if (!item.files.some(file => changed.has(file))) continue;
+    // The recorded names answer for most landings without asking Git. A merge the session was asked
+    // for this turn and declined leaves the next one to offer.
+    if (!item.files.some(file => changed.has(file)) || asked(`merge ${item.commit}`)) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
     if (!await offersWork(here, item)) continue;
@@ -263,16 +263,14 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
   if (peers.inside) return NOTHING;
 
   if (holds && (fresh.length > 0 || written.length > 0)) {
-    const due = await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh });
-    // What is still uncommitted after a commit ACC asked for was left out on purpose.
-    const asked = turn.askedAt !== undefined && turn.askedAt !== here.head;
+    const asked = request => Object.hasOwn(turn.requests, request);
+    const due = await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: fresh, asked });
+    // What is still uncommitted after the commit ACC asked for was left out on purpose.
     const [request, text] = due !== null ? [`merge ${due.commit}`, mergeText(due, fresh.length > 0)]
-      : fresh.length > 0 && !asked && peers.elsewhere ? ["commit", COMMIT_TEXT] : [null, null];
-    const total = Object.values(turn.requests).reduce((sum, count) => sum + count, 0);
-    if (request !== null && (turn.requests[request] ?? 0) < SAME_REQUEST && total < REQUESTS_PER_TURN) {
+      : fresh.length > 0 && !asked("commit") && peers.elsewhere ? ["commit", COMMIT_TEXT] : [null, null];
+    if (request !== null && Object.keys(turn.requests).length < REQUESTS_PER_TURN) {
       // The turn's commits become the session's only when the turn is allowed to end.
-      return { text, lands: false, change: { turn: { ...turn, askedAt: request === "commit" ? here.head : turn.askedAt,
-        requests: { ...turn.requests, [request]: (turn.requests[request] ?? 0) + 1 } } } };
+      return { text, lands: false, change: { turn: { ...turn, requests: { ...turn.requests, [request]: 1 } } } };
     }
   }
   const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
