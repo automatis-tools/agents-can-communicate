@@ -126,8 +126,9 @@ async function noteTurnStart({ turnId = null, ...note }) {
     && [item?.where, ...item?.writing ?? []].some(place => within(place, home.checkout)));
   await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
-    // A new turn ends the client's turn before it, also one interrupted without an end: its calls are over.
-    writing: turnId !== null && known?.writingIn === turnId ? known.writing : [],
+    // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
+    // over. Without both ids, nothing tells which turn a write was named in, and it stays to the end.
+    writing: turnId !== null && known?.writingIn != null && known.writingIn !== turnId ? [] : known?.writing ?? [],
     turn: { id: turnId, period, at, away, requests: {}, visited: guests(all) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
@@ -149,7 +150,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
  * The places it writes away from home stay noted until its next call: a turn that starts there while
  * the write may still come is visited too. A place that cannot be told is away from every home.
  */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null }) {
+async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, period }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(path.resolve(dir, target))));
@@ -162,8 +163,8 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const visits = [dir, ...writes];
   await publish({ root, clock, deadlineAt, sessionId, visits,
     change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
-      // A call without an id belongs to the turn that runs.
-      writingIn: turnId ?? known?.turn?.id ?? null,
+      // A call without an id belongs to the turn that runs, if it was noted while landing is on this time.
+      writingIn: turnId ?? (known?.turn?.period === period ? known.turn.id : null),
       ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 
