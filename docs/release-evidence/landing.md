@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `49d6e46e60cda6c3471661fb896be1158fe2e5ff`, built from a clean worktree. This
+- Source commit `81f62e540b607170bd82968ed3a1d12e0bc638f4`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 736,570 bytes, 428 entries.
-- SHA-256 `9ed02957aa93497794ff6f13019a2b2edfe404e8294d819f3471913eaa673cbe`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 736,673 bytes, 428 entries.
+- SHA-256 `7729403556572705f1722ca24798e3442919376ea2acabb1e3c040a355d28785`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -17,12 +17,12 @@ once to commit, and the second was asked once to merge that commit. Both did, an
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
 This archive judges only a session that stays in its own worktree. The same two pairs ran before it on
-ten earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
+eleven earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
 that moved between worktrees, with the same requests and the same result. One more run is not counted:
 the check after the sessions could not read the new form of the state file, so its branches were not
 judged.
 
-On the archive before this one, a first run had the same requests and merges, and no conflict, but
+On an earlier archive of this version, a first run had the same requests and merges, and no conflict, but
 one test of a task failed: in the qutebrowser pair, session A's own patch joined the arguments of an
 error message with a comma where its test expects a space. Session B's commit changed only the
 installer and the desktop entry. A second run on that archive passed the tests of both tasks.
