@@ -29,6 +29,8 @@ const FIELD_CANDIDATES = Object.freeze({
   model: ["model", "model_slug"],
   parentSessionId: ["parent_thread_id", "parentSessionId", "parent_session_id"],
   tool: ["tool_name", "toolName", "tool"],
+  permissionMode: ["permission_mode"],
+  turnId: ["turn_id"],
   event: ["hook_event_name", "eventName", "event_name"],
 });
 
@@ -69,6 +71,8 @@ export function normalizeCodexHook(payload) {
     parentSessionId: pick(payload, FIELD_CANDIDATES.parentSessionId),
     tool,
     targets: writeTargets(tool, payload?.tool_input),
+    permissionMode: pick(payload, FIELD_CANDIDATES.permissionMode),
+    turnId: pick(payload, FIELD_CANDIDATES.turnId),
   });
 }
 
@@ -129,6 +133,14 @@ export function writeTargets(tool, input) {
  */
 export function denyOutcome(reason) {
   return { stdout: "", stderr: reason, exitCode: 2 };
+}
+
+/**
+ * Keep a turn open at its end: a Stop hook that answers `block` hands its reason
+ * to the model, which goes on working. Used only for landing.
+ */
+export function holdTurnOutcome({ reason }) {
+  return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, stderr: "", exitCode: 0 };
 }
 
 export function allowOutcome() {

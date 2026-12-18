@@ -2,7 +2,8 @@ import { defineAdapter, projectContext, projectContextResult }
   from "@agents-can-communicate/adapter-sdk";
 import certification from "../certification.json" with { type: "json" };
 
-import { denyOutcome, failOpenNotice, injectOutcome, injectStartOwnerOutcome, normalizeClaudeHook }
+import { denyOutcome, failOpenNotice, holdTurnOutcome, injectOutcome, injectStartOwnerOutcome,
+  normalizeClaudeHook }
   from "./hooks.mjs";
 import { MIN_VERSION, PROTOCOL_CONTRACT, bindNativeSession, offerMessage, planNativeActivation,
   probeNativeDelivery, refreshNativeSession, retireNativeSession } from "./inbox-delivery.mjs";
@@ -111,6 +112,7 @@ export function createClaudeCodeAdapter() {
     ],
 
     denyOutcome,
+    holdTurnOutcome,
     injectOutcome,
     failOpenNotice,
     injectStartOwnerOutcome,
