@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `08105e121baf6395441d331638adce67af669dcd`, built from a clean worktree. This
+- Source commit `ec91d18a8fa31807f15c142234e00dd2c395857a`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 735,820 bytes, 428 entries.
-- SHA-256 `cf0db449df8dfbfdaaa0fdef6fd0e2a14250228fea99fff8e51839a095c957f4`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 734,700 bytes, 427 entries.
+- SHA-256 `868939093c2856eced2f403bb4d5dc13d4c61e3003079a129f28b8538f06941d`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
