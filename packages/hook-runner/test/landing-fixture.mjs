@@ -61,7 +61,8 @@ export async function repository(t, { on = true } = {}) {
     probeClientVersion: async () => "1.0.0", platform, budgetMs: 600_000 });
   const started = await hook("sessionStart", "a");
   const root = started.service.store.root;
-  await writeLandingEnabled(root, on);
+  // Landing is on until someone turns it off, so a repository that keeps it on chooses nothing.
+  if (!on) await writeLandingEnabled(root, false);
   const turn = async (name, extra) => {
     const begun = await hook("beforeTurn", name, extra);
     assert.equal(begun.failed, undefined, begun.reason);

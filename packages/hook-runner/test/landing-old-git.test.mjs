@@ -6,7 +6,6 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { repository } from "./landing-fixture.mjs";
 
 // Landing on a Git older than 2.44, which knows no --no-lazy-fetch and ignores GIT_NO_LAZY_FETCH.
@@ -51,8 +50,8 @@ test("landing starts no transport a partial clone names, even on a Git that fetc
   await git(clone, "config", "remote.origin.url", `ext::sh -c touch% ${ran}`);
   await git(clone, "config", "protocol.ext.allow", "always");
   side.c = clone;
-  // Another repository is another workspace, with landing of its own.
-  await writeLandingEnabled((await hook("sessionStart", "c")).service.store.root, true);
+  // Another repository is another workspace, where landing is on as well.
+  await hook("sessionStart", "c");
   await hook("beforeTurn", "c");
   await hook("turnEnd", "c");
   await assert.rejects(access(ran), "the transport never ran");

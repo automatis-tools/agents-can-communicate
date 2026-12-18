@@ -3,7 +3,6 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
-import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { noteTurnStart } from "../src/landing.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
@@ -12,7 +11,6 @@ async function room(t) {
   const fixture = await repository(t);
   const { base, repo, git, hook, turn } = fixture;
   const opened = await hook("sessionStart", "x", { cwd: base });
-  await writeLandingEnabled(opened.service.store.root, true);
   const at = name => path.join(base, `added-${name}`);
   for (const name of ["x", "y"]) await turn(name, { cwd: base });
   const add = name => git(repo, "worktree", "add", "-q", "-b", `added-${name}`, at(name), "main");

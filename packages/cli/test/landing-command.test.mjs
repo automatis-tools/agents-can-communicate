@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -18,10 +18,13 @@ async function workspace(t) {
   return { paths: { root } };
 }
 
-test("landing is off until a person turns it on, and status changes nothing", async t => {
+test("landing is on until someone turns it off, and status changes nothing", async t => {
   const context = await workspace(t);
   const landing = subcommand => runLandingCommand({ options: { subcommand }, context })
     .then(result => result.data.enabled);
+  assert.equal(await landing("status"), true);
+  assert.equal(await landing("status"), true);
+  assert.equal(await landing("off"), false);
   assert.equal(await landing("status"), false);
   assert.equal(await landing("on"), true);
   assert.equal(await landing("status"), true);
@@ -71,13 +74,16 @@ test("an `on` that waits for an `off` starts a new time", async t => {
   assert.notEqual(second, first);
 });
 
-test("a damaged choice reads as off", async t => {
+test("a choice that cannot be read reads as off", async t => {
   const context = await workspace(t);
   await runLandingCommand({ options: { subcommand: "on" }, context });
   for (const text of ["{", "null", '{"enabled":"yes","period":"one"}', '{"enabled":true}']) {
     await writeFile(path.join(landingDir(context.paths.root), "settings.json"), text);
     assert.equal(await readLandingPeriod(context.paths.root), null, text);
   }
+  await rm(path.join(landingDir(context.paths.root), "settings.json"));
+  await mkdir(path.join(landingDir(context.paths.root), "settings.json"));
+  assert.equal(await readLandingPeriod(context.paths.root), null, "a directory");
 });
 
 test("landing needs to be told what to do", () => {

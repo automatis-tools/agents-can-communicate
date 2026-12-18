@@ -2,11 +2,11 @@
 
 ## Unreleased — landing
 
-- `acc landing on` makes sessions in separate worktrees of one repository finish with branches that
+- Landing makes sessions in separate worktrees of one repository finish with branches that
   merge. When a Claude Code session ends a turn, ACC asks it to commit its work while a peer works
   there too, and to merge a peer's landed commit when both changed the same file. A session takes
-  part while it stays in its own worktree. It is off by default, and ACC itself never commits,
-  merges or pushes. See [Landing](docs/CLI.md#landing).
+  part while it stays in its own worktree. It is on by default, `acc landing off` turns it off,
+  and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
 
 | Development artifact | Value |
 |---|---|

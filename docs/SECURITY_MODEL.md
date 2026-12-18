@@ -181,13 +181,13 @@ from operating merely because its own state is unavailable.
 
 ## Landing
 
-`acc landing on` asks a session to merge a commit that another session of the same user landed, and to
-run the tests. It is off by default, and turning it on is the decision to accept such commits. The diff it
+Landing asks a session to merge a commit that another session of the same user landed, and to run
+the tests. It is on by default, and `acc landing off` is the decision not to accept such commits. The diff it
 asks the session to read first runs with `--no-lazy-fetch`, so it starts no transport that the repository
-names. Like
-`acc config` and `acc uninstall`, the command is not proof of a human: what an agent may run is the
-client's permission decision. Codex's ACC rule does not cover it. Antigravity's wrapper rule does, so
-that client runs it without a prompt. `acc landing off` ends it for the whole workspace.
+names. Like `acc config` and `acc uninstall`, `acc landing` is not proof of a human: what an agent
+may run is the client's permission decision. Codex's ACC rule does not cover it. Antigravity's
+wrapper rule does, so that client runs it without a prompt. `acc landing off` ends landing for the
+whole workspace, and `acc landing on` brings it back.
 
 ACC only reads Git for this. Its commands run without the programs a repository's own configuration
 names when ACC reads it, write no object and fetch nothing. Git reads that configuration again in each

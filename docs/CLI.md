@@ -233,12 +233,12 @@ Batch release and `--all` reject authority. A peer's request alone is not force-
 
 Sessions in separate worktrees of one repository can each finish a correct branch and still leave
 branches that conflict. Landing makes the second session to finish resolve that, while it still
-knows its own task. It is off until a person turns it on for the workspace:
+knows its own task. It is on for every workspace until you turn it off there:
 
 ```bash
-acc landing on
 acc landing status
 acc landing off
+acc landing on
 ```
 
 With landing on, ACC reads Git when a session that changed something ends its turn:
@@ -259,8 +259,8 @@ Nobody is asked anything on the default branch, with a detached HEAD, or in plan
 from the names `main`, `master` and `trunk`. Where neither exists, or `origin/HEAD` names a branch that
 is gone, nobody is held; run `git remote set-head origin --auto` to tell Git.
 
-A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing on
-where you accept the commits of every session you open in that workspace.
+A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing off
+where you do not accept the commits of every session you open in that workspace.
 
 A session is asked to merge only where Git is 2.44 or newer: the diff it is asked to read first must
 fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.

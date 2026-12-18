@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -152,13 +152,14 @@ test("a turn is not held after landing was turned off while its end was decided"
   await write("a", "shared.txt", "ONE\n");
   const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
     period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
-  const on = readFileSync(settings, "utf8");
-  // Git was read with landing on; it goes off before the decision is written.
+  // Git was read with landing on, as it is until someone turns it off; it goes off before the decision
+  // is written.
+  assert.equal(existsSync(settings), false);
   assert.equal(await end(() => {
     writeFileSync(settings, JSON.stringify({ enabled: false }));
     return new Date().toISOString();
   }), null);
-  writeFileSync(settings, on);
+  rmSync(settings);
   assert.match(await end(() => new Date().toISOString()), /Commit your work/);
 });
 

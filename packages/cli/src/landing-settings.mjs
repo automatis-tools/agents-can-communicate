@@ -17,14 +17,21 @@ export async function writeLandingFile(file, value) {
 
 /**
  * The id of the time landing is on, from one `on` to the next `off`; null while it is off.
- * Off unless a person turned it on: a missing or unreadable choice never holds a turn.
+ * On until someone turns it off: the sessions decide what to do with what it tells them. A choice
+ * that cannot be read is no choice to turn it on, so it never holds a turn.
  */
 export async function readLandingPeriod(root) {
+  let text;
+  try { text = await readFile(settingsFile(root), "utf8"); } catch (error) {
+    return error?.code === "ENOENT" ? DEFAULT_PERIOD : null;
+  }
   try {
-    const { enabled, period } = JSON.parse(await readFile(settingsFile(root), "utf8"));
+    const { enabled, period } = JSON.parse(text);
     return enabled === true && typeof period === "string" ? period : null;
   } catch { return null; }
 }
+/** The time landing is on before anyone has turned it off. */
+const DEFAULT_PERIOD = "default";
 
 /**
  * Turning on what is on already changes nothing: the turns that run stay known.

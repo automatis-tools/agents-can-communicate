@@ -43,7 +43,7 @@ test("a session that read something after its commit is held as well", { skip: O
   assert.match(await stop("b"), /git merge/);
 });
 
-test("off by default: no turn is held and nothing is written", async t => {
+test("turned off: no turn is held and nothing is written", async t => {
   const { write, stop, state } = await repository(t, { on: false });
   await write("a", "shared.txt", "ONE\n");
   await write("b", "shared.txt", "uno\n");
