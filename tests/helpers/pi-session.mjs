@@ -12,7 +12,7 @@ import { createPiAdapter } from "@agents-can-communicate/adapter-pi";
 import { recordInstall } from "@agents-can-communicate/installer";
 import { PROTOCOL_VERSION } from "@agents-can-communicate/mcp-server";
 
-import { removeFixture } from "./fixture-cleanup.mjs";
+import { removeFixture, startedProcesses } from "./fixture-cleanup.mjs";
 import { onSlowHookClock, slowClock } from "./slow-clock.mjs";
 import { sourceHook } from "./source-hook.mjs";
 
@@ -55,6 +55,19 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "acc-pi-hooks-")));
   const previous = { profile: process.env.PI_CODING_AGENT_DIR, update: process.env.ACC_NO_UPDATE_CHECK,
     path: process.env.PATH };
+  const processesEnded = startedProcesses();
+  const opened = [];
+  t.after(async () => {
+    for (const session of opened) await session.close().catch(() => {});
+    process.env.PATH = previous.path;
+    if (previous.profile === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous.profile;
+    if (previous.update === undefined) delete process.env.ACC_NO_UPDATE_CHECK;
+    else process.env.ACC_NO_UPDATE_CHECK = previous.update;
+    // Pi does not wait for the hooks that register and end a session.
+    await processesEnded();
+    await removeFixture(root);
+  });
   // The installed Pi, whatever this machine has. Pi gives an extension its own
   // package; a `pi --version` that misses ACC's limit answers nothing.
   const clients = path.join(root, "bin");
@@ -117,16 +130,6 @@ export async function openPi(t, { deliveryPolicy, slowVersion = false, namesVers
   const ownCall = (session, name, args) => call(session.mcp.env, name, args);
   const status = async participant => (await peer("acc_status")).participants
     .filter(item => item.participantId === participant);
-  const opened = [];
-  t.after(async () => {
-    for (const session of opened) await session.close().catch(() => {});
-    process.env.PATH = previous.path;
-    if (previous.profile === undefined) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = previous.profile;
-    if (previous.update === undefined) delete process.env.ACC_NO_UPDATE_CHECK;
-    else process.env.ACC_NO_UPDATE_CHECK = previous.update;
-    await removeFixture(root);
-  });
   return { extension, project, dataHome, peer, own: ownCall, status, hook,
     load: async (...args) => { const session = await load(...args); opened.push(session); return session; } };
 }
