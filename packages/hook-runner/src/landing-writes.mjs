@@ -9,7 +9,8 @@ import path from "node:path";
 // there spelt as the system keeps it. Null after more links than any system follows.
 export async function realDir(dir, target, platform = process.platform) {
   if (platform === "win32") return windowsPlace(dir, target);
-  const file = path.resolve(dir, target);
+  // Joined as written: a ".." after a link is taken where the link leads, as the system takes it.
+  const file = path.isAbsolute(target) ? target : dir + path.sep + target;
   const namesOf = value => value.split(path.sep).filter(name => name !== "" && name !== ".");
   let at = path.parse(file).root, links = 0;
   const names = namesOf(file.slice(at.length));
@@ -34,6 +35,6 @@ const LINKS = 40;
 // credentials to whoever serves it. So a link in the target is not followed. A local path in the
 // `\\?\C:\` or `\\.\C:\` form is that path; a share or a device is no place in any home.
 function windowsPlace(dir, target) {
-  const local = /^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])/.test(target) ? target.slice(4) : target;
+  const local = target.replace(/^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])/, "");
   return /^[\\/]{2}/.test(local) ? null : path.win32.resolve(dir, local);
 }

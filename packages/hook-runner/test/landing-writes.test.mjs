@@ -165,6 +165,17 @@ test("what an interrupted turn named stays past a start without an id, until the
   assert.match(await stop("a"), /Commit your work/);
 });
 
+test("a \"..\" after a link in the named place is taken where the link leads", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await mkdir(path.join(side.a, "deep"));
+  await symlink(path.join(side.a, "deep"), path.join(side.b, "dirlink"));
+  await turn("b");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [["dirlink", "..", "shared.txt"].join(path.sep)] });
+  await turn("a");
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
 test("on Windows a write target is read by its name alone, and a share is no place", async () => {
   for (const share of ["\\\\attacker\\share\\x.txt", "//attacker/share/x.txt", "\\\\?\\UNC\\attacker\\share\\x.txt",
     "\\\\.\\pipe\\x"]) assert.equal(await realDir("C:\\work\\b", share, "win32"), null, share);
