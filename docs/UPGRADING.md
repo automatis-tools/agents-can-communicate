@@ -1,5 +1,19 @@
 # Upgrading
 
+## From 0.17.0 to 0.18.0
+
+Update as usual with `acc update`, or let the automatic update run. Version 0.18.0 keeps store
+contract 8 and adds no data migration. Codex keeps trusting ACC's hooks: their plugin's files are
+unchanged, so this update asks nothing.
+
+Landing is new and on by default. When two Claude Code or Codex sessions work in separate
+worktrees of one repository, ACC may keep a session's turn open at its end and ask it to commit
+its work, or to merge a commit the other session landed and run the tests. The agent decides and
+makes every commit and merge; ACC never commits, merges or pushes. A held turn is another model
+call. Sessions in one checkout, on the default branch or alone in a repository are not asked
+anything. To turn landing off for a workspace, run `acc landing off`. See
+[Landing](CLI.md#landing).
+
 ## From 0.16.1 to 0.17.0
 
 Update as usual with `acc update`, or let the automatic update run. Version 0.17.0 keeps store

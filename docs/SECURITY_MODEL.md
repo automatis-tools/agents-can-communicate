@@ -263,7 +263,7 @@ caller chooses to send. The sender remains responsible for that content.
 | Large body buries a claim conflict | Fixed attention priority and bounded whole-frame projection | Very small budgets omit lower-priority roster detail |
 | Stale session mutates new ownership | Exact generation on mutations; conflict error on mismatch | A same-user attacker with runtime access is out of scope |
 | Symlink or traversal escapes a managed root | Per-segment containment, no-follow reads, closed config schema | Host filesystem compromise is out of scope |
-| Landing brings a peer's code into a session | Off by default; same user and workspace only; the agent reads the commit first; its client's permissions apply | A model can accept a commit its user would not |
+| Landing brings a peer's code into a session | `acc landing off` per workspace; same user and workspace only; the agent reads the commit first; its client's permissions apply | A model can accept a commit its user would not |
 | Claim denial of service | Leases, visible owner, explicit authority release | Deliberate abuse by a trusted local peer is social |
 | Installer removes user configuration | Content-hashed ownership and byte comparison | User must remove modified leftovers manually |
 | Peer message leads an Antigravity agent to run ACC commands unasked | Allow rule scoped to ACC's wrapper; every other command still asks; uninstall removes it | A peer can still prompt ACC actions, such as a reply or a claim, that nobody approves one by one |

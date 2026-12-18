@@ -62,6 +62,11 @@ flowchart TB
 - **Switch clients mid-feature.** When a limit approaches or another model suits the work
   better, leave a handoff with decisions, unfinished work and what was verified, rather than a
   transcript, for a session in the client you open next.
+- **Keep parallel branches mergeable.** Give two sessions their own worktrees of one
+  repository. The one that finishes second merges what the other committed and runs the
+  tests before its turn ends, while it still knows its own task. The agents make every commit
+  and merge; ACC never commits, merges or pushes. `acc landing off` turns it off for a
+  workspace. See [Landing](docs/CLI.md#landing).
 
 ## Try one feature across two clients
 
