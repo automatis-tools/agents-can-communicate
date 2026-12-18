@@ -126,6 +126,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
     && [item?.where, ...item?.writing ?? []].some(place => within(place, home.checkout)));
   await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
     landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
+    // A new turn ends the client's turn before it, also one interrupted without an end: its calls are over.
+    writing: turnId !== null && known?.writingIn === turnId ? known.writing : [],
     turn: { id: turnId, period, at, away, requests: {}, visited: guests(all) } }) });
   if (away) return;
   const worktree = await readWorktree(home.checkout, deadlineAt);
@@ -159,7 +161,9 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const at = clock.now();
   const visits = [dir, ...writes];
   await publish({ root, clock, deadlineAt, sessionId, visits,
-    change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing, writingIn: turnId,
+    change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
+      // A call without an id belongs to the turn that runs.
+      writingIn: turnId ?? known?.turn?.id ?? null,
       ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 

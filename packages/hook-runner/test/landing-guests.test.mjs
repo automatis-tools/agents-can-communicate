@@ -272,3 +272,24 @@ test("a guest's write is over when its turn ends, also a turn whose start was no
   assert.match(await stop("a"), /Commit your work/);
 });
 
+test("a late end of an earlier turn leaves what the next turn names without an id", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "second" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await stop("b", { turnId: "first" });
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a write of a turn the user interrupted is over when the next turn begins", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "first" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "first" });
+  await turn("b", { turnId: "second" });
+  await stop("b", { turnId: "second" });
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
