@@ -61,8 +61,23 @@ test("a write through a link whose \"..\" comes after another link counts where 
 
 test("a guest's write is over when its turn ends, also while it stays open", async t => {
   const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "first" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "first" });
+  await stop("b", { turnId: "first" });
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a write whose turn is not known stays until the guest's next tool call", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
   await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  // An end without an id could be a late one of another turn.
   await stop("b");
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Read" });
   await turn("a");
   await write("a", "other.txt", "a's\n");
   assert.match(await stop("a"), /Commit your work/);
@@ -118,13 +133,27 @@ test("a write of a turn the user interrupted is over when the next turn begins",
   assert.match(await stop("a"), /Commit your work/);
 });
 
-test("a write without an id after landing was off belongs to no earlier turn", async t => {
+test("a write without an id after landing was off belongs to no earlier turn, nor to any end", async t => {
   const { root, side, hook, turn, write, stop } = await repository(t);
   await turn("b", { turnId: "first" });
   await writeLandingEnabled(root, false);
   await writeLandingEnabled(root, true);
   // Turn "second" began while landing was off, so its start is not noted.
   await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  // Neither the end of "first" nor that of "second" is known to end it.
+  await stop("b", { turnId: "first" });
+  await stop("b", { turnId: "second" });
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("what an interrupted turn named is over at the end of the turn it was carried into", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "first" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "first" });
+  // The user interrupts it, and the next turn starts without an id.
+  await turn("b");
   await stop("b", { turnId: "second" });
   await turn("a");
   await write("a", "other.txt", "a's\n");
