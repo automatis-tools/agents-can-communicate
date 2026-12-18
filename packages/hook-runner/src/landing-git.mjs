@@ -19,8 +19,13 @@ const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // reset, a pull and a fast-forward move HEAD to commits made elsewhere.
 const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
 
-// A repository's own configuration can name programs that reading commands start.
-const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"]];
+// A repository's own configuration can name programs that reading commands start, and a file
+// that diffs open (which can be a network share).
+const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
+// Paths given to one Git command at most, in characters: far below any system's limit.
+const PATHS_LENGTH = 16_000;
+// The mark of a file whose change is in the index.
+const STAGED = "staged:";
 
 /**
  * Git in one directory: its output. A failure is an error, never an empty answer. `ask` gives
@@ -124,11 +129,12 @@ async function withoutOwnFilters(git) {
 export async function readUncommitted({ git, worktree, deadlineAt }) {
   const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(git));
   const files = names(await status("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
-    "--ignore-submodules=dirty")).map(entry => entry.slice(3));
+    "--ignore-submodules=dirty"));
   if (files.length > FILES_COMPARED) return null;
-  return Object.fromEntries(await Promise.all(files.map(async file => {
+  return Object.fromEntries(await Promise.all(files.map(async entry => {
+    const file = entry.slice(3);
     const info = await lstat(path.join(worktree, file)).catch(() => null);
-    return [file, info === null ? "gone" : `${info.mtimeMs}:${info.size}`];
+    return [file, `${" ?!".includes(entry[0]) ? "" : STAGED}${info === null ? "gone" : `${info.mtimeMs}:${info.size}`}`];
   })));
 }
 
@@ -188,9 +194,30 @@ async function filesOf(git, commits) {
     "--no-ext-diff", "--cc", ...commits)))];
 }
 
-/** The files a merge of `commit` changes here: all it brings since the two branches parted. */
-export const filesMerged = async ({ git, head }, commit) =>
-  names(await git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", `${head}...${commit}`));
+const ancestors = file => file.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
+/**
+ * Whether Git starts a merge of `commit` here while the files `kept` (with their marks) stay
+ * uncommitted. It does not while anything is staged, without a common ancestor, or where the
+ * merge would change a file left in the worktree or put a file in place of its directory.
+ */
+export async function mergeCanStart({ git, head }, commit, kept) {
+  if ([...kept.values()].some(mark => mark.startsWith(STAGED))) return false;
+  const base = line(await git.attempt("merge-base", head, commit));
+  if (base === null) return false;
+  const files = new Set(kept.keys());
+  if (files.size === 0) return true;
+  const paths = [...new Set([...files].flatMap(file => [...ancestors(file), file]))];
+  if (paths.reduce((sum, item) => sum + item.length + 1, 0) > PATHS_LENGTH) return false;
+  // Each path's mode, type and object at a commit, as `git ls-tree` gives them: it opens no file.
+  const entries = async tip => new Map(names(await git("ls-tree", "-z", tip, "--", ...paths))
+    .map(entry => [entry.slice(entry.indexOf("\t") + 1), entry.slice(0, entry.indexOf("\t"))]));
+  const [ours, parted, theirs] = await Promise.all([head, base, commit].map(entries));
+  // The merge keeps this branch's version where the other side did not change it, or changed it alike.
+  const changes = item => theirs.get(item) !== parted.get(item) && theirs.get(item) !== ours.get(item);
+  return !paths.some(item => changes(item)
+    && (files.has(item) || (theirs.has(item) && theirs.get(item).split(" ")[1] !== "tree")));
+}
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {

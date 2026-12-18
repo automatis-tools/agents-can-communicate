@@ -190,7 +190,7 @@ wrapper rule does, so that client runs it without a prompt. `acc landing off` en
 whole workspace, and `acc landing on` brings it back.
 
 ACC only reads Git for this. Its commands run without the programs a repository's own configuration
-names when ACC reads it, write no object and fetch nothing. Git reads that configuration again in each
+names when ACC reads it and without its diff order file, write no object and fetch nothing. Git reads that configuration again in each
 command: a clean filter added between two of them runs. Whoever can change `.git/config` can already
 run programs as this user. The text a session receives holds a commit id and a
 number of files, and no name a repository chose.

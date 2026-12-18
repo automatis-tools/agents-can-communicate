@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 
-import { changedSince, contains, countMissing, filesMerged, filesMissingFrom, isSharedBranch,
+import { changedSince, contains, countMissing, filesMissingFrom, isSharedBranch, mergeCanStart,
   nearestCheckout, offersWork, readLogEnd, readOwnCommits, readShared, readUncommitted, readWorktree,
   readWritten, showsWithoutFetching } from "./landing-git.mjs";
 import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
@@ -173,13 +173,13 @@ async function mergeDue({ here, shared, own, uncommitted, kept, state, sessionId
       || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
-    // Git does not merge over a file left uncommitted.
-    if (!await offersWork(here, item) || (await filesMerged(here, item.commit)).some(file => kept.has(file))) continue;
+    if (!await offersWork(here, item)) continue;
     // What one side already merged from the other is no longer between them.
     const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
     const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
     const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)), shared);
-    if (files > 0) return { commit: item.commit, files };
+    // A merge Git would refuse over what stays uncommitted is none to ask for.
+    if (files > 0 && await mergeCanStart(here, item.commit, kept)) return { commit: item.commit, files };
   }
   return null;
 }
@@ -260,7 +260,7 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
   const wrote = withWritten(mine.wrote, written);
   const own = await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared);
-  const dirty = holds ? await readUncommitted(here) : {};
+  const dirty = holds ? await readUncommitted(here) : null;
   const fresh = turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, dirty) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, change: { wrote } };
   const open = await openOf();
@@ -270,12 +270,11 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
 
   // One record for each hold of the turn: whether it asked for a commit, and which merge.
   if (holds && (fresh.length > 0 || written.length > 0) && turn.requests.length < REQUESTS_PER_TURN) {
-    // What is still uncommitted after the commit ACC asked for was left out on purpose, and no
-    // merge is offered for it: Git would not merge over it.
+    // What is still uncommitted after the commit ACC asked for was left out on purpose.
     const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
     const offered = turn.requests.flatMap(hold => hold.merge ?? []);
-    // Files the session is not asked to commit stay as they are: a merge over them is none to ask for.
-    const kept = dirty === null ? null : new Set(Object.keys(dirty).filter(file => !(commit && fresh.includes(file))));
+    // Files the session is not asked to commit stay as they are.
+    const kept = dirty === null ? null : new Map(Object.entries(dirty).filter(([file]) => !(commit && fresh.includes(file))));
     const due = kept === null ? null
       : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
     if (due !== null || (commit && peers.elsewhere)) {
