@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
-import { landings, repository } from "./landing-fixture.mjs";
+import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Landing acts only on a session's own work: what it found, checked out, pulled or shares is not its own.
 test("nobody is asked to commit or merge on the shared branch", async t => {
@@ -24,7 +24,7 @@ test("nobody is asked to commit or merge on the shared branch", async t => {
   await hook("sessionEnd", "main");
 });
 
-test("a repository that does not say which branch is shared holds nobody", async t => {
+test("a repository that does not say which branch is shared holds nobody", { skip: OLD_GIT }, async t => {
   const { repo, git, write, commit, stop } = await repository(t);
   await git(repo, "branch", "-m", "main", "develop");
   // Its name starts and ends as a usual one, and it is none.
@@ -57,7 +57,7 @@ test("a file left uncommitted in an earlier turn is not this turn's work", async
   assert.equal(await stop("b"), "");
 });
 
-test("files that were uncommitted before the turn are not the session's work", async t => {
+test("files that were uncommitted before the turn are not the session's work", { skip: OLD_GIT }, async t => {
   const { turn, write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "the user's unfinished edit\n");
   await turn("a");
@@ -70,7 +70,7 @@ test("files that were uncommitted before the turn are not the session's work", a
   assert.match(await stop("a"), /git merge/);
 });
 
-test("a commit the user made between two turns is not the session's work", async t => {
+test("a commit the user made between two turns is not the session's work", { skip: OLD_GIT }, async t => {
   const { side, git, turn, write, commit, stop, state } = await repository(t);
   await write("a", "other.txt", "changed\n");
   const first = await commit("a");
@@ -106,7 +106,7 @@ test("commits of a turn the user interrupted are not known to be the session's",
   assert.deepEqual(landings(await state()), []);
 });
 
-test("commits of a held turn are still the session's when the user interrupts it", async t => {
+test("commits of a held turn are still the session's when the user interrupts it", { skip: OLD_GIT }, async t => {
   const { turn, write, commit, stop, state } = await repository(t);
   await write("b", "shared.txt", "uno\n");
   await commit("b");
@@ -131,7 +131,7 @@ test("a commit made here just before the turn is not the session's when it switc
   assert.deepEqual(landings(await state()), []);
 });
 
-test("a branch that went back for a while keeps the session's commits", async t => {
+test("a branch that went back for a while keeps the session's commits", { skip: OLD_GIT }, async t => {
   const { side, git, hook, turn, write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
   const own = await commit("a");
@@ -169,7 +169,7 @@ test("a tracked file left out of the commit does not hold the turn again", async
   }
 });
 
-test("all requests of one turn together are limited, and the next turn starts anew", async t => {
+test("all requests of one turn together are limited, and the next turn starts anew", { skip: OLD_GIT }, async t => {
   const { side, git, turn, write, commit, stop } = await repository(t);
   let held = 0;
   await write("b", "shared.txt", "uno\n");
@@ -217,7 +217,7 @@ test("a file that came from the default branch is not a common change", async t 
   assert.equal(await stop("b"), "");
 });
 
-test("work that came by squash is not asked for again, also after the default branch moved on", async t => {
+test("work that came by squash is not asked for again, also after the default branch moved on", { skip: OLD_GIT }, async t => {
   const { repo, side, git, turn, write, commit, stop } = await repository(t);
   const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`);
   const text = changed => `${lines.map((value, index) => changed[index] ?? value).join("\n")}\n`;
@@ -246,7 +246,7 @@ test("work that came by squash is not asked for again, also after the default br
   assert.equal(await stop("b"), "");
 });
 
-test("a cherry-pick of the peer's work does not end the need to merge", async t => {
+test("a cherry-pick of the peer's work does not end the need to merge", { skip: OLD_GIT }, async t => {
   const { repo, side, git, turn, write, commit, stop } = await repository(t);
   await git(repo, "update-ref", "refs/remotes/origin/main", "main");
   await git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
@@ -262,7 +262,7 @@ test("a cherry-pick of the peer's work does not end the need to merge", async t 
   assert.match(await stop("b"), /git merge/);
 });
 
-test("a second branch in one session does not hide the first", async t => {
+test("a second branch in one session does not hide the first", { skip: OLD_GIT }, async t => {
   const { side, git, turn, write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
   await commit("a");

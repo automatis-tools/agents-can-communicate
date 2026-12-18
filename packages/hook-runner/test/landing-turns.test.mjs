@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
-import { landings, repository } from "./landing-fixture.mjs";
+import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Which turn a noted start belongs to: that turn's work is the session's, and nothing else is.
 
-test("a message that joins the running turn leaves what the turn did before it the session's", async t => {
+test("a message that joins the running turn leaves what the turn did before it the session's", { skip: OLD_GIT }, async t => {
   const { side, git, turn, write, stop } = await repository(t);
   await turn("a", { turnId: "first" });
   await write("a", "shared.txt", "ONE\n");
@@ -38,7 +38,7 @@ test("a message after an interrupted turn starts a new one", async t => {
   assert.deepEqual(landings(await state()).map(item => item.commits), [[next]]);
 });
 
-test("a turn whose start or end came without an id is judged by its start", async t => {
+test("a turn whose start or end came without an id is judged by its start", { skip: OLD_GIT }, async t => {
   const { turn, write, commit, stop, state } = await repository(t);
   await turn("a");
   await write("a", "shared.txt", "ONE\n");

@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
 import { noteTurnStart } from "../src/landing.mjs";
-import { landings, repository } from "./landing-fixture.mjs";
+import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Where a session works: only a turn at home, the checkout of the session's first turn, is judged.
 async function room(t) {
@@ -92,7 +92,7 @@ test("a worktree whose name ends in a space is not taken for its neighbour", { s
   await hook("sessionEnd", "s", { cwd: side.a });
 });
 
-test("a submodule's own programs are not run either", async t => {
+test("a submodule's own programs are not run either", { skip: OLD_GIT }, async t => {
   const { base, repo, side, git, turn, stop } = await repository(t);
   const ran = path.join(base, "ran");
   const sub = path.join(side.b, "sub");
@@ -127,7 +127,7 @@ test("a submodule's own programs are not run either", async t => {
   await readFile(ran);
 });
 
-test("reading a repository runs none of its programs and writes nothing to it", async t => {
+test("reading a repository runs none of its programs and writes nothing to it", { skip: OLD_GIT }, async t => {
   const { base, repo, side, git, hook, turn, write, commit, stop, state } = await repository(t);
   const ran = path.join(base, "ran");
   await mkdir(ran);

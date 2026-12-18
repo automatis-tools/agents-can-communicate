@@ -7,11 +7,11 @@ import test from "node:test";
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
 import { landTurn, noteTurnStart } from "../src/landing.mjs";
-import { repository } from "./landing-fixture.mjs";
+import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // One session comes into the worktree another one works in: whose a change is, nothing there tells.
 
-test("what a guest changed is not asked of the session that works there, also after the guest left", async t => {
+test("what a guest changed is not asked of the session that works there, also after the guest left", { skip: OLD_GIT }, async t => {
   const { git, side, hook, turn, write, commit, stop } = await repository(t);
   await hook("beforeTool", "b", { cwd: side.a });
   await write("a", "shared.txt", "b's\n");
