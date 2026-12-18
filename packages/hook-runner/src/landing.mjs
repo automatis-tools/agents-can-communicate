@@ -173,13 +173,13 @@ async function mergeDue({ here, shared, own, uncommitted, kept, state, sessionId
       || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
-    if (!await offersWork(here, item)) continue;
+    // A merge Git would refuse over what stays uncommitted is none to ask for.
+    if (!await offersWork(here, item) || !await mergeCanStart(here, item.commit, kept)) continue;
     // What one side already merged from the other is no longer between them.
     const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
     const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
     const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)), shared);
-    // A merge Git would refuse over what stays uncommitted is none to ask for.
-    if (files > 0 && await mergeCanStart(here, item.commit, kept)) return { commit: item.commit, files };
+    if (files > 0) return { commit: item.commit, files };
   }
   return null;
 }
@@ -274,7 +274,8 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
     const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
     const offered = turn.requests.flatMap(hold => hold.merge ?? []);
     // Files the session is not asked to commit stay as they are.
-    const kept = dirty === null ? null : new Map(Object.entries(dirty).filter(([file]) => !(commit && fresh.includes(file))));
+    const kept = dirty === null ? null
+      : { kept: new Set(Object.keys(dirty).filter(file => !(commit && fresh.includes(file)))), staged: dirty.staged };
     const due = kept === null ? null
       : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
     if (due !== null || (commit && peers.elsewhere)) {

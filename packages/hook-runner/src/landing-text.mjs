@@ -13,9 +13,9 @@ export function mergeText({ commit, files }, uncommitted) {
     + `--submodule=short --ignore-submodules=none HEAD...${commit}. `
     + "If Git cannot show all of it, or it does something your user would not accept, do not merge it: say so "
     + "and finish. "
-    + `Otherwise run: git merge ${commit}. Resolve any conflict so that both tasks fully hold: keep the behaviour, the `
-    + "names and the signatures each task asked for. Run the relevant tests, commit, and finish. Do not push or "
-    + "change another branch for this.";
+    + `Otherwise run: git merge ${commit}. If Git refuses to start it, change nothing: say so and finish. `
+    + "Resolve any conflict so that both tasks fully hold: keep the behaviour, the names and the signatures each "
+    + "task asked for. Run the relevant tests, commit, and finish. Do not push or change another branch for this.";
 }
 
 export const COMMIT_TEXT = `${ON}Before you finish: other sessions work in this repository on their own tasks and will `

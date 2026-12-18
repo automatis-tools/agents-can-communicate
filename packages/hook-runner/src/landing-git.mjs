@@ -24,8 +24,6 @@ const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pu
 const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
 // Paths given to one Git command at most, in characters: far below any system's limit.
 const PATHS_LENGTH = 16_000;
-// The mark of a file whose change is in the index.
-const STAGED = "staged:";
 
 /**
  * Git in one directory: its output. A failure is an error, never an empty answer. `ask` gives
@@ -124,18 +122,20 @@ async function withoutOwnFilters(git) {
 /**
  * Uncommitted files, each with a mark that changes when the file does: what was
  * already there when a turn began is not that turn's work. Null when there are
- * too many to compare.
+ * too many to compare. `staged` names those whose change is in the index; staging
+ * alone does not change a mark.
  */
 export async function readUncommitted({ git, worktree, deadlineAt }) {
   const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(git));
   const files = names(await status("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
     "--ignore-submodules=dirty"));
   if (files.length > FILES_COMPARED) return null;
-  return Object.fromEntries(await Promise.all(files.map(async entry => {
-    const file = entry.slice(3);
-    const info = await lstat(path.join(worktree, file)).catch(() => null);
-    return [file, `${" ?!".includes(entry[0]) ? "" : STAGED}${info === null ? "gone" : `${info.mtimeMs}:${info.size}`}`];
+  const marks = Object.fromEntries(await Promise.all(files.map(async entry => {
+    const info = await lstat(path.join(worktree, entry.slice(3))).catch(() => null);
+    return [entry.slice(3), info === null ? "gone" : `${info.mtimeMs}:${info.size}`];
   })));
+  return Object.defineProperty(marks, "staged", { value: new Set(files.filter(entry => !" ?!".includes(entry[0]))
+    .map(entry => entry.slice(3))) });
 }
 
 /** Files uncommitted now that were not in the same state before. */
@@ -197,17 +197,18 @@ async function filesOf(git, commits) {
 const ancestors = file => file.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
 
 /**
- * Whether Git starts a merge of `commit` here while the files `kept` (with their marks) stay
- * uncommitted. It does not while anything is staged, without a common ancestor, or where the
- * merge would change a file left in the worktree or put a file in place of its directory.
+ * Whether Git starts a merge of `commit` here while the files `kept` stay uncommitted, of which
+ * `staged` are in the index. It does not while anything is staged, without a common ancestor, or
+ * where the merge would change a file left in the worktree or put a file in place of its
+ * directory. Git's own check still decides: one through a rename or a name that differs only in
+ * case is not foreseen here, and then Git refuses the merge and changes nothing.
  */
-export async function mergeCanStart({ git, head }, commit, kept) {
-  if ([...kept.values()].some(mark => mark.startsWith(STAGED))) return false;
+export async function mergeCanStart({ git, head }, commit, { kept, staged }) {
+  if ([...kept].some(file => staged.has(file))) return false;
   const base = line(await git.attempt("merge-base", head, commit));
   if (base === null) return false;
-  const files = new Set(kept.keys());
-  if (files.size === 0) return true;
-  const paths = [...new Set([...files].flatMap(file => [...ancestors(file), file]))];
+  if (kept.size === 0) return true;
+  const paths = [...new Set([...kept].flatMap(file => [...ancestors(file), file]))];
   if (paths.reduce((sum, item) => sum + item.length + 1, 0) > PATHS_LENGTH) return false;
   // Each path's mode, type and object at a commit, as `git ls-tree` gives them: it opens no file.
   const entries = async tip => new Map(names(await git("ls-tree", "-z", tip, "--", ...paths))
@@ -216,7 +217,7 @@ export async function mergeCanStart({ git, head }, commit, kept) {
   // The merge keeps this branch's version where the other side did not change it, or changed it alike.
   const changes = item => theirs.get(item) !== parted.get(item) && theirs.get(item) !== ours.get(item);
   return !paths.some(item => changes(item)
-    && (files.has(item) || (theirs.has(item) && theirs.get(item).split(" ")[1] !== "tree")));
+    && (kept.has(item) || (theirs.has(item) && theirs.get(item).split(" ")[1] !== "tree")));
 }
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */

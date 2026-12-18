@@ -99,3 +99,12 @@ test("a diff order file the repository names is not opened", { skip: OLD_GIT }, 
   await git(repo, "config", "diff.orderFile", path.join(repo, "missing", "order"));
   assert.match(await stop("b"), new RegExp(`git merge ${landed}`));
 });
+
+test("a user's edit that only became staged during the turn is not the turn's work", { skip: OLD_GIT }, async t => {
+  const { side, git, turn, write, stop } = await repository(t);
+  await write("b", "other.txt", "the user's edit\n");
+  await turn("b");
+  // Staged from elsewhere: the file and its time are as they were.
+  await git(side.b, "add", "other.txt");
+  assert.equal(await stop("b"), "");
+});
