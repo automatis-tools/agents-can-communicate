@@ -194,11 +194,13 @@ export async function filesMissingFrom({ git }, commits, tip, other) {
   return filesOf(git, commits.filter(commit => lacking.has(commit)));
 }
 
+/** Whether `tip` has the commit `wanted`. */
+export const contains = async ({ git }, wanted, tip) => await git.attempt("merge-base", "--is-ancestor", wanted, tip) !== null;
+
 /** Whether the branch a commit landed on still has it, and this one does not. */
-export async function offersWork({ git, head }, { commit, branch }) {
-  const contains = async (wanted, tip) => await git.attempt("merge-base", "--is-ancestor", wanted, tip) !== null;
+export async function offersWork(here, { commit, branch }) {
   // A branch rebased, reset or deleted since no longer offers this commit.
-  return !await contains(commit, head) && await contains(commit, branch);
+  return !await contains(here, commit, here.head) && await contains(here, commit, branch);
 }
 
 // One text per changed file, without the line numbers and object ids that differ

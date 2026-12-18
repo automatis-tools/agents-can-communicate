@@ -266,7 +266,7 @@ A session is asked to merge only where Git is 2.44 or newer: the diff it is aske
 fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
 
 One request is made once a turn, since a session that ends again without doing it decided so, and a
-turn gets at most four; then the turn ends, as it does on an error or a slow Git. A held turn is another model call, so it uses the session's tokens.
+turn is held at most four times; then the turn ends, as it does on an error or a slow Git. A held turn is another model call, so it uses the session's tokens.
 
 Claude Code and Codex turns can be held. An agent can decline a merge that contradicts its own task; it
 says so, and the branches stay as they are. Commits from every client land. If a client that cannot be held finishes

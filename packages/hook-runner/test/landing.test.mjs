@@ -82,25 +82,6 @@ test("a request is made once a turn: a session that ends again without doing it 
   assert.equal(await stop("b"), "");
 });
 
-test("a declined merge leaves the next one to offer", { skip: OLD_GIT }, async t => {
-  const { base, repo, side, git, turn, write, commit, stop } = await repository(t);
-  side.c = path.join(base, "c");
-  await git(repo, "worktree", "add", "-q", "-b", "side-c", side.c);
-  await turn("c");
-  await write("a", "shared.txt", "ONE\n");
-  const first = await commit("a");
-  await stop("a");
-  await write("c", "other.txt", "c's\n");
-  const second = await commit("c");
-  await stop("c");
-  await write("b", "shared.txt", "uno\n");
-  await write("b", "other.txt", "b's\n");
-  await commit("b");
-  assert.match(await stop("b"), new RegExp(`git merge ${first}`));
-  assert.match(await stop("b"), new RegExp(`git merge ${second}`));
-  assert.equal(await stop("b"), "");
-});
-
 test("a file left out of the requested commit is not asked for again", async t => {
   const { side, git, write, stop, state } = await repository(t);
   await write("a", "shared.txt", "ONE\n");

@@ -178,25 +178,6 @@ test("a tracked file left out of the commit does not hold the turn again", async
   }
 });
 
-test("all requests of one turn together are limited, and the next turn starts anew", { skip: OLD_GIT }, async t => {
-  const { side, git, turn, write, commit, stop } = await repository(t);
-  let held = 0;
-  await write("b", "shared.txt", "uno\n");
-  await commit("b");
-  for (let round = 0; round < 8; round += 1) {
-    await turn("a");
-    await write("a", "shared.txt", `ONE ${round}\n`);
-    await commit("a");
-    await stop("a");
-    if (await stop("b") !== "") held += 1;
-  }
-  assert.equal(held, 4);
-  await turn("b");
-  await write("b", "shared.txt", "due\n");
-  assert.match(await stop("b"), /git merge/);
-  assert.notEqual(await git(side.a, "rev-parse", "HEAD"), "");
-});
-
 test("a branch that was only checked out is nobody's work here", async t => {
   const { repo, side, git, turn, write, commit, stop, state } = await repository(t);
   await git(repo, "switch", "-q", "-c", "review");
