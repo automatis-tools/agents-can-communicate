@@ -132,7 +132,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
 async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
-  const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(path.resolve(dir, target))));
+  const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));
   const mine = sessions[sessionId];
   const writing = writes.filter(place => !atHome(place, mine));
   // Seen here already, writing nowhere else: at home, or away on a turn no longer judged.

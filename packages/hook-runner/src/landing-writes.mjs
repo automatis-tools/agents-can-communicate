@@ -4,11 +4,12 @@ import path from "node:path";
 // The places a session's tool calls name to write outside its home (landing.mjs). Such a write counts
 // as a visit where it lands, from when the call is noted until the call is known to be over.
 
-// Where a write to `file` lands, also where it does not exist yet: found as the system finds it, one
+// Where a write to `target`, named from `dir`, lands, also where it does not exist yet: found as the system finds it, one
 // name after another, each link followed before a ".." that comes after it, and each name that is
 // there spelt as the system keeps it. Null after more links than any system follows.
-export async function realDir(file, platform = process.platform) {
-  if (platform === "win32") return windowsPlace(file);
+export async function realDir(dir, target, platform = process.platform) {
+  if (platform === "win32") return windowsPlace(dir, target);
+  const file = path.resolve(dir, target);
   const namesOf = value => value.split(path.sep).filter(name => name !== "" && name !== ".");
   let at = path.parse(file).root, links = 0;
   const names = namesOf(file.slice(at.length));
@@ -32,7 +33,7 @@ const LINKS = 40;
 // there can become a link to another machine at any time, and opening a share can hand the user's
 // credentials to whoever serves it. So a link in the target is not followed. A local path in the
 // `\\?\C:\` or `\\.\C:\` form is that path; a share or a device is no place in any home.
-function windowsPlace(file) {
-  const local = /^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])/.test(file) ? file.slice(4) : file;
-  return /^[\\/]{2}/.test(local) ? null : path.win32.resolve(local);
+function windowsPlace(dir, target) {
+  const local = /^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])/.test(target) ? target.slice(4) : target;
+  return /^[\\/]{2}/.test(local) ? null : path.win32.resolve(dir, local);
 }

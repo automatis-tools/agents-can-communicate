@@ -167,11 +167,11 @@ test("what an interrupted turn named stays past a start without an id, until the
 
 test("on Windows a write target is read by its name alone, and a share is no place", async () => {
   for (const share of ["\\\\attacker\\share\\x.txt", "//attacker/share/x.txt", "\\\\?\\UNC\\attacker\\share\\x.txt",
-    "\\\\.\\pipe\\x"]) assert.equal(await realDir(share, "win32"), null, share);
-  assert.equal(await realDir("\\\\?\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
-  assert.equal(await realDir("\\\\.\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
+    "\\\\.\\pipe\\x"]) assert.equal(await realDir("C:\\work\\b", share, "win32"), null, share);
+  assert.equal(await realDir("C:\\work\\b", "\\\\?\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
+  assert.equal(await realDir("C:\\work\\b", "\\\\.\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
   // Nothing is opened on the way, so a name before ".." is taken as it is written.
-  assert.equal(await realDir("C:\\work\\b\\link\\..\\x.txt", "win32"), "C:\\work\\b\\x.txt");
+  assert.equal(await realDir("C:\\work\\b", "link\\..\\x.txt", "win32"), "C:\\work\\b\\x.txt");
 });
 
 test("a start without an id leaves a write noted before it", async t => {
