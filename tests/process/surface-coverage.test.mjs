@@ -69,6 +69,8 @@ const INTERNAL = Object.freeze({
   guardState: "the write guard's own read, kept narrow on purpose: `collectStatus` "
     + "answers the same question and reads the whole store, which put the cost of "
     + "guarding one write in proportion to every message the workspace had carried",
+  presentSessions: "read by the hook runtime at the end of a turn when landing is on: who may "
+    + "still be working, and where; `collectStatus` would read the whole store for that",
   resumeSession: "the hook runtime resumes its generation-bearing binding after compaction",
   recordOfferSucceeded: "called only after a transport proves it crossed its boundary",
   recordNotices: "called by the hook runtime after stdout carried a left-message notice, "

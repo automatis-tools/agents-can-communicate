@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — landing
+
+- Landing makes sessions in separate worktrees of one repository finish with branches that
+  merge. When a Claude Code session ends a turn, ACC asks it to commit its work while a peer works
+  there too, and to merge a peer's landed commit when both changed the same file. A session takes
+  part while it stays in its own worktree. It is on by default, `acc landing off` turns it off,
+  and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
+
+| Development artifact | Value |
+|---|---|
+| Built from | `b61e7a0688790fde33908019e6758474f80c60df` |
+| Tarball | `agents-can-communicate-0.17.0.tgz`, 738,455 bytes, 428 files |
+| sha256 | `5e4ffd34a4c3447c25181dadd1e491bad177ed572ed9c4a99bc271628b62c35e` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing.md) for the
+real-client observations and their limits.
+
 ## 0.17.0 — release candidate
 
 This release carries the work merged to main after 0.16.1: #463, #470 and #473. It adds Pi as a

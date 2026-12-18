@@ -229,6 +229,49 @@ A single target can still use `--authority human` or `--authority policy` to rel
 another owner's claim. Name the actual human decision or approved policy with `--reason`.
 Batch release and `--all` reject authority. A peer's request alone is not force-release authority.
 
+### Landing
+
+Sessions in separate worktrees of one repository can each finish a correct branch and still leave
+branches that conflict. Landing makes the second session to finish resolve that, while it still
+knows its own task. It is on for every workspace until you turn it off there:
+
+```bash
+acc landing status
+acc landing off
+acc landing on
+```
+
+With landing on, ACC reads Git when a session that changed something ends its turn:
+
+| What ACC finds | What happens |
+|---|---|
+| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, merge that commit, keep both tasks working, run the tests |
+| Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to merge |
+| Neither | The turn ends, and the session's own commits count as landed |
+
+The agent makes every commit and merge, on its own branch and under its client's permissions. ACC
+only reads Git: it never commits, merges or pushes. Branches that changed different files stay
+apart. A session is asked only about its own work: commits it wrote, and files that changed during
+the turn. A session works at home: the worktree it was in when ACC first saw one of its turns. A
+turn that goes anywhere else, and every turn of a session opened above its repository, is neither
+held nor landed; neither is a turn at a home that another session was in or came to during it.
+Nobody is asked anything on the default branch, with a detached HEAD, or in plan mode. ACC takes the default branch from `origin/HEAD`, or else
+from the names `main`, `master` and `trunk`. Where neither exists, or `origin/HEAD` names a branch that
+is gone, nobody is held; run `git remote set-head origin --auto` to tell Git.
+
+A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing off
+where you do not accept the commits of every session you open in that workspace.
+
+A session is asked to merge only where Git is 2.44 or newer: the diff it is asked to read first must
+fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
+
+One request is made once a turn, since a session that ends again without doing it decided so, and a
+turn is held at most four times; then the turn ends, as it does on an error or a slow Git. A held turn is another model call, so it uses the session's tokens.
+
+Claude Code and Codex turns can be held. An agent can decline a merge that contradicts its own task; it
+says so, and the branches stay as they are. Commits from every client land. If a client that cannot be held finishes
+second, the branches stay unmerged until a session that can be held finishes work on the same files.
+
 ### Messages and requests
 
 ```bash
@@ -428,6 +471,7 @@ before leaving, request the concrete continuation and obtain a substantive reply
 | `acc doctor` | `--home`, `--repair`, `--migrate-store` |
 | `acc config init` | `--yes`, `--force` |
 | `acc config validate` | — |
+| `acc landing on`, `off`, `status` | — |
 | `acc update` | `--check`, `--auto on\|off`, `--pin VERSION\|none`, `--yes`, `--apply` (alias) |
 | `acc help` | — |
 | `acc version` | — |

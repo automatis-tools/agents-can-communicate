@@ -5,15 +5,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { capabilityEvidence, CLI_READS, clearNativeAttempt, clearSessionBinding, effectiveCapabilities,
-  loadSessionBinding, normalizedEvent, storeSessionBinding }
+  listSessionBindings, loadSessionBinding, normalizedEvent, storeSessionBinding }
   from "@agents-can-communicate/adapter-sdk";
 import { createCoordinationService } from "@agents-can-communicate/core";
 import { loadOwnership, readInstalledLivePolicyState }
   from "@agents-can-communicate/installer/hook-support";
 import { AccError, createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
-import { clearPin, createGitProbe, resolveHookWorkspace, platformDataHome, runtimePaths,
-  writePin as writeRuntimePin }
+import { clearPin, createGitProbe, enterLandingPeriod, resolveHookWorkspace, platformDataHome,
+  runtimePaths, writePin as writeRuntimePin }
   from "@agents-can-communicate/cli/hook-support";
 
 import { isClientProcess, resolveClient } from "./client-pid.mjs";
@@ -21,6 +21,7 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
   from "./client-version.mjs";
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
+import { landTurn, noteToolCall, noteTurnStart } from "./landing.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
 import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
@@ -504,6 +505,32 @@ function bindingKeyOf({ proven, adapterId, sessionId }) {
   return sessionId;
 }
 
+// The other sessions a person can still see at work here, with the directory each was opened in.
+async function openBeside({ context, sessionId }) {
+  const others = (await context.service.presentSessions({ workspaceId: context.descriptor.id }))
+    .filter(item => item.sessionId !== sessionId);
+  if (!others.some(item => item.closed)) return others;
+  // `acc finish` closes the ACC session while its client still works on the same
+  // turn; the binding stays until the client itself ends the conversation.
+  const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
+    .map(item => item.accSessionId));
+  return others.filter(item => !item.closed || bound.has(item.sessionId));
+}
+
+/**
+ * The end of a turn in a workspace where landing is on: hold the
+ * turn while this session still has to commit or merge (landing.mjs). A client
+ * without `holdTurnOutcome` is never held; its commits still land for others.
+ */
+async function landAtTurnEnd({ binding, context, adapter, event, deadline }, period) {
+  if (event.permissionMode === "plan") return {};
+  const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
+    deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd, turnId: event.turnId, period,
+    openSessions: () => openBeside({ context, sessionId: binding.accSessionId }),
+    canHold: typeof adapter.holdTurnOutcome === "function" });
+  return reason === null ? {} : adapter.holdTurnOutcome({ reason });
+}
+
 const HANDLERS = {
   // `knownClientPid` and `pins: false` are registration's (#167): it runs in
   // a peer's process, so the client's pid is handed over rather than found in
@@ -779,10 +806,15 @@ const HANDLERS = {
    */
   async turnEnd(input) {
     const { binding, context, adapter, payload } = input;
-    if (typeof adapter.continueTurnOutcome !== "function" || binding === null) return {};
+    if (binding === null) return {};
+    // Landing is an aid: where it cannot start, the turn ends as it would without it.
+    const landing = await enterLandingPeriod(context.paths.root,
+      { deadlineAt: Date.now() + (input.deadline - Date.now()) * 0.3 }).catch(() => null);
+    if (typeof adapter.continueTurnOutcome !== "function" && landing === null) return {};
+    if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input, landing);
     const current = await context.service.locateSession(binding.accSessionId);
     if (current === null || current.record.state !== "open"
-      || current.record.generation !== binding.generation) return {};
+      || current.record.generation !== binding.generation) return landing === null ? {} : landAtTurnEnd(input, landing);
     // A repeat is a body the model may already have. It rides on the next
     // turn that happens anyway and never buys a model call of its own. Clients
     // that charge for continuation decide from the recorded recipient opt-in.
@@ -792,7 +824,8 @@ const HANDLERS = {
       render: (text, { messageIds = [] } = {}) => adapter.continueTurnOutcome({ reason: text,
         messageIds, payload, livePolicy,
         clientVersion: binding.clientVersion, platform: binding.platform }) });
-    return (turn.offerInputs ?? []).length === 0 ? {} : turn;
+    if ((turn.offerInputs ?? []).length > 0) return turn;
+    return landing === null ? {} : landAtTurnEnd(input, landing);
   },
 
   async beforeTool({ binding, context, event, adapter }) {
@@ -962,6 +995,22 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
           prior: binding } : {}),
         binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
+      const note = { beforeTurn: noteTurnStart, beforeTool: noteToolCall }[event.kind];
+      const period = note === undefined ? null : await enterLandingPeriod(context.paths.root,
+        { deadlineAt: Math.min(Date.now() + budgetMs * 0.3, deadline - budgetMs * 0.3) }).catch(() => null);
+      if (period !== null) {
+        mark("noting where the session works");
+        const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });
+        // Landing is an aid: the client waits for it at most this part of the hook's
+        // budget, as much again stays for what the hook came for, and it goes on without a note.
+        const share = budgetMs * 0.3;
+        if (owner !== null) {
+          await note({ root: context.paths.root, clock: runtime.clock,
+            deadlineAt: Math.min(Date.now() + share, deadline - share),
+            sessionId: owner.accSessionId, cwd: event.cwd, targets: event.targets, turnId: event.turnId, period,
+            openSessions: () => openBeside({ context, sessionId: owner.accSessionId }) }).catch(() => {});
+        }
+      }
       return appendToolOwner(appendStartOwner(result, { event, context, adapter }),
         { event, binding, context, adapter });
     };

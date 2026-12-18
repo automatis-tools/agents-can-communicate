@@ -3,7 +3,8 @@
 // the installer with it: modules a hook never runs, about a millisecond each on
 // windows-latest.
 export { resolveHookWorkspace } from "./hook-workspace.mjs";
-export { createGitProbe } from "./git-probe.mjs";
+export { createGitProbe, hermeticEnv, installedGit } from "./git-probe.mjs";
+export { enterLandingPeriod, landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "./landing-settings.mjs";
 export { platformDataHome, runtimePaths } from "./runtime-paths.mjs";
 export { clearPin, hookEntrypointFor, resolvePinnedGeneration, writePin }
   from "./managed-runtime/pins.mjs";

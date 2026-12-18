@@ -39,6 +39,16 @@ test("an end reason is carried when the client reports one, null otherwise", () 
     error => error.code === EXIT.DATA && /end reason/.test(error.message));
 });
 
+// Only this tells a message that joins the running turn from one that starts a turn.
+test("a turn id is carried when the client reports one, null otherwise", () => {
+  assert.equal(normalizedEvent(base).turnId, null);
+  assert.equal(normalizedEvent({ ...base, turnId: "turn-1" }).turnId, "turn-1");
+  for (const turnId of ["", 7]) {
+    assert.throws(() => normalizedEvent({ ...base, turnId }),
+      error => error.code === EXIT.DATA && /turn id/.test(error.message));
+  }
+});
+
 test("targets carry the paths a call would write, and nothing else", () => {
   // A resource identifier, not conversation content. Without it a guard has
   // nothing to compare against a claim, and `guards.beforeWrite` is decorative.

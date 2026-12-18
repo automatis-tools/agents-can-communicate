@@ -153,6 +153,8 @@ const NOT_AGENT_FACING = Object.freeze(["install", "uninstall", "doctor", "confi
   // Reclaiming acts on the workspace rather than as a participant in it, and
   // deciding what a workspace no longer needs is an operator's call.
   "prune",
+  // A person's choice for the workspace, so it takes no session either.
+  "landing",
   "attach", "heartbeat", "detach",
   // These answer about the program itself, so they need no session and must
   // work in a directory that is no workspace.

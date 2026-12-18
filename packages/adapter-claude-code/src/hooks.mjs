@@ -56,6 +56,9 @@ export function normalizeClaudeHook(payload) {
     // SessionEnd says why: "clear", "logout", "prompt_input_exit", "other".
     endReason: event === "SessionEnd" && typeof payload.reason === "string" && payload.reason !== ""
       ? payload.reason : null,
+    // Observed on 2.1.349: a queued message and the end of a background task that
+    // reach a running turn fire UserPromptSubmit with that turn's id.
+    turnId: typeof payload.prompt_id === "string" && payload.prompt_id !== "" ? payload.prompt_id : null,
   });
 }
 
@@ -110,6 +113,14 @@ export function injectResponse(context) {
 
 export function denyOutcome(reason) {
   return { stdout: `${JSON.stringify(denyResponse(reason))}\n`, stderr: "", exitCode: 0 };
+}
+
+/**
+ * Keep a turn open at its end: a Stop hook that answers `block` hands its reason
+ * to the model, which goes on working. Used only for landing.
+ */
+export function holdTurnOutcome({ reason }) {
+  return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, stderr: "", exitCode: 0 };
 }
 
 export function injectOutcome(context) {

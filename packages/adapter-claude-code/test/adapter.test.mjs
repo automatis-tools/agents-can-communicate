@@ -151,7 +151,7 @@ test("captured payloads normalise and drop conversation content", async () => {
     assert.equal(normalised.kind, kind, `${event} normalised wrongly`);
     assert.equal(normalised.sessionId, payload.session_id);
     assert.deepEqual(Object.keys(normalised).sort(),
-      ["cwd", "endReason", "kind", "model", "parentSessionId", "permissionMode", "sessionId", "targets", "tool"]);
+      ["cwd", "endReason", "kind", "model", "parentSessionId", "permissionMode", "sessionId", "targets", "tool", "turnId"]);
     // Every payload carries a transcript path, and some carry the prompt or the
     // model's last message. None of it may survive normalisation.
     assert.equal(JSON.stringify(normalised).includes("redacted"), false,
@@ -171,6 +171,15 @@ test("the hook's permission mode reaches the normalised event when Claude Code s
   assert.equal(normalizeClaudeHook(await captured("UserPromptSubmit")).permissionMode, "bypassPermissions");
   assert.equal(normalizeClaudeHook(await captured("PreToolUse-Edit")).permissionMode, "auto");
   assert.equal(normalizeClaudeHook(await captured("SessionStart")).permissionMode, null);
+});
+
+test("the id of the running turn reaches the normalised event when Claude Code sends one", async () => {
+  for (const name of ["UserPromptSubmit", "Stop"]) {
+    const payload = await captured(name);
+    assert.equal(typeof payload.prompt_id, "string");
+    assert.equal(normalizeClaudeHook(payload).turnId, payload.prompt_id);
+  }
+  assert.equal(normalizeClaudeHook(await captured("SessionStart")).turnId, null);
 });
 
 test("the guard sees this client's real tool names", async () => {
@@ -359,4 +368,10 @@ test("a reinstall keeps the version a running session marks in use", async t => 
   await createClaudeCodeAdapter().install({ ...context, keepPreviousVersion: null });
 
   assert.deepEqual((await readdir(cache)).sort(), ["0.0.2", version].sort());
+});
+
+test("a held turn is the Stop hook's block decision, and never an exit code", () => {
+  const held = createClaudeCodeAdapter().holdTurnOutcome({ reason: "merge first" });
+  assert.deepEqual(JSON.parse(held.stdout), { decision: "block", reason: "merge first" });
+  assert.deepEqual([held.stderr, held.exitCode], ["", 0]);
 });

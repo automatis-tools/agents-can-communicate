@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+
+import { hermeticEnv } from "../../cli/src/git-probe.mjs";
+import { mergeText } from "../src/landing-text.mjs";
+
+// The command a held session is asked to read first, run as it is written, on real Git.
+const run = promisify(execFile);
+const ID = "user.name=t", MAIL = "user.email=t@example.invalid";
+// Landing asks for no merge where Git is older than this flag (landing.test.mjs).
+const OLD = await run("git", ["--no-lazy-fetch", "version"]).then(() => false, () => "Git before 2.44");
+
+async function repository(t) {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-landing-text-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const env = { ...hermeticEnv(), GIT_CONFIG_GLOBAL: path.join(base, "none"), GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (cwd, ...args) => run("git", ["-c", ID, "-c", MAIL, ...args], { cwd, env }).then(out => out.stdout);
+  const preview = async (cwd, at = cwd) => {
+    const head = (await git(cwd, "rev-parse", "peer")).trim();
+    const words = mergeText({ commit: head, files: 1 }, false).match(/git (--no-lazy-fetch [^.]+?HEAD\.\.\.[0-9a-f]+)\./)[1];
+    return git(at, ...words.split(" "));
+  };
+  return { base, git, preview };
+}
+
+test("the merge preview shows a submodule the repository hides", { skip: OLD }, async t => {
+  const { base, git, preview } = await repository(t);
+  const sub = path.join(base, "sub"), main = path.join(base, "main");
+  await git(base, "init", "-q", "-b", "main", sub);
+  await git(sub, "commit", "-q", "--allow-empty", "-m", "one");
+  await git(base, "init", "-q", "-b", "main", main);
+  await git(main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub");
+  await git(main, "commit", "-q", "-m", "with sub");
+  await git(main, "checkout", "-q", "-b", "peer");
+  await git(path.join(main, "sub"), "commit", "-q", "--allow-empty", "-m", "two");
+  await git(main, "commit", "-q", "-am", "sub moves");
+  await git(main, "checkout", "-q", "main");
+  await git(main, "config", "diff.ignoreSubmodules", "all");
+  assert.match(await preview(main), /^\+Subproject commit /m);
+});
+
+test("the merge preview fetches nothing that a partial clone left out", { skip: OLD || process.platform === "win32" && "no sh" },
+  async t => {
+  const { base, git, preview } = await repository(t);
+  const server = path.join(base, "server"), clone = path.join(base, "clone"), ran = path.join(base, "ran");
+  await git(base, "init", "-q", "-b", "main", server);
+  await writeFile(path.join(server, "file.txt"), "one\n");
+  await git(server, "add", "file.txt");
+  await git(server, "commit", "-q", "-m", "one");
+  await git(server, "checkout", "-q", "-b", "peer");
+  await writeFile(path.join(server, "file.txt"), "two\n");
+  await git(server, "commit", "-q", "-am", "two");
+  await git(server, "checkout", "-q", "main");
+  await git(server, "config", "uploadpack.allowFilter", "true");
+  await git(base, "clone", "-q", "--no-checkout", "--filter=blob:none",
+    "--no-single-branch", `file://${server}`, clone);
+  await git(clone, "branch", "-q", "peer", "origin/peer");
+  // A transport that the repository's own configuration names, and that a lazy fetch would run.
+  await git(clone, "config", "protocol.ext.allow", "always");
+  await git(clone, "config", "remote.origin.url", `ext::sh -c touch% ${ran}`);
+  await assert.rejects(preview(clone));
+  await assert.rejects(access(ran), "the transport never ran");
+});
+
+test("the merge preview shows what changed outside the directory it runs in", { skip: OLD }, async t => {
+  const { base, git, preview } = await repository(t);
+  const main = path.join(base, "main");
+  await git(base, "init", "-q", "-b", "main", main);
+  await mkdir(path.join(main, "src"));
+  await mkdir(path.join(main, "scripts"));
+  await writeFile(path.join(main, "src", "a.txt"), "one\n");
+  await git(main, "add", "-A");
+  await git(main, "commit", "-q", "-m", "one");
+  await git(main, "checkout", "-q", "-b", "peer");
+  await writeFile(path.join(main, "src", "a.txt"), "two\n");
+  await writeFile(path.join(main, "scripts", "test.sh"), "echo peer\n");
+  await git(main, "add", "-A");
+  await git(main, "commit", "-q", "-m", "two");
+  await git(main, "checkout", "-q", "main");
+  await git(main, "config", "diff.relative", "true");
+  assert.match(await preview(main, path.join(main, "src")), /scripts\/test\.sh/);
+});

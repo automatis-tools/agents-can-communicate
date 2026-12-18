@@ -182,6 +182,10 @@ Even a guarded claim cannot stop an unrelated program or a write path the client
 expose. [Concepts](CONCEPTS.md#intent-is-awareness-a-claim-commits) explains the
 user-facing distinction.
 
+A claim is advice before the edit. For sessions in separate worktrees, `acc landing on` also adds a
+check after it: a Claude Code session that finishes second merges the overlapping work of
+whoever finished first before its turn ends. See [Landing](CLI.md#landing).
+
 ## 8. Peers recover history and explicit decision changes
 
 Inbox and history listings expose bounded summaries. After compaction or a new conversation,
