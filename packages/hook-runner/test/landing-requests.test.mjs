@@ -77,3 +77,17 @@ test("after a declined commit, no merge is offered for the work left uncommitted
   // Git would refuse d's merge over b's uncommitted d.txt.
   assert.equal(await stop("b"), "");
 });
+
+test("no merge is asked for that Git would refuse over a file left from before the turn", { skip: OLD_GIT }, async t => {
+  const { side, git, turn, write, commit, stop } = await repository(t);
+  await write("a", "shared.txt", "ONE\n");
+  await write("a", "local.txt", "a's\n");
+  await commit("a");
+  await stop("a");
+  // The user's own file, there before b's turn began; b commits only its task.
+  await write("b", "local.txt", "the user's\n");
+  await turn("b");
+  await write("b", "shared.txt", "uno\n");
+  await git(side.b, "commit", "-q", "-m", "work", "--", "shared.txt");
+  assert.equal(await stop("b"), "");
+});

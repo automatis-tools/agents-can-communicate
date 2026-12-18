@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 
-import { changedSince, contains, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork,
-  readLogEnd, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, showsWithoutFetching } from "./landing-git.mjs";
+import { changedSince, contains, countMissing, filesMerged, filesMissingFrom, isSharedBranch,
+  nearestCheckout, offersWork, readLogEnd, readOwnCommits, readShared, readUncommitted, readWorktree,
+  readWritten, showsWithoutFetching } from "./landing-git.mjs";
 import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
 import { realDir } from "./landing-writes.mjs";
 
@@ -154,7 +155,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
 export { noteTurnStart, noteToolCall };
 
 /** The landed commit to merge first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open, offered }) {
+async function mergeDue({ here, shared, own, uncommitted, kept, state, sessionId, open, offered }) {
   const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing })))
@@ -172,7 +173,8 @@ async function mergeDue({ here, shared, own, uncommitted, state, sessionId, open
       || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
-    if (!await offersWork(here, item)) continue;
+    // Git does not merge over a file left uncommitted.
+    if (!await offersWork(here, item) || (await filesMerged(here, item.commit)).some(file => kept.has(file))) continue;
     // What one side already merged from the other is no longer between them.
     const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
     const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
@@ -258,7 +260,8 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
   const wrote = withWritten(mine.wrote, written);
   const own = await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared);
-  const fresh = holds && turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, await readUncommitted(here)) : [];
+  const dirty = holds ? await readUncommitted(here) : {};
+  const fresh = turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, dirty) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, change: { wrote } };
   const open = await openOf();
   const peers = await readPeers({ here, state, open, deadlineAt });
@@ -271,11 +274,14 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
     // merge is offered for it: Git would not merge over it.
     const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
     const offered = turn.requests.flatMap(hold => hold.merge ?? []);
-    const due = await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], offered });
+    // Files the session is not asked to commit stay as they are: a merge over them is none to ask for.
+    const kept = dirty === null ? null : new Set(Object.keys(dirty).filter(file => !(commit && fresh.includes(file))));
+    const due = kept === null ? null
+      : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
     if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.
       return { text: due !== null ? mergeText(due, commit) : COMMIT_TEXT, lands: false, change: { turn: { ...turn,
-        requests: [...turn.requests, { commit, ...due !== null ? { merge: due.commit } : {} }] } } };
+        requests: [...turn.requests, { commit, merge: due?.commit }] } } };
     }
   }
   const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);

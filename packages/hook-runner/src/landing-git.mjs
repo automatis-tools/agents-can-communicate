@@ -188,6 +188,10 @@ async function filesOf(git, commits) {
     "--no-ext-diff", "--cc", ...commits)))];
 }
 
+/** The files a merge of `commit` changes here: all it brings since the two branches parted. */
+export const filesMerged = async ({ git, head }, commit) =>
+  names(await git("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", `${head}...${commit}`));
+
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {
   const lacking = new Set((await git("rev-list", tip, "--not", other)).split("\n"));
