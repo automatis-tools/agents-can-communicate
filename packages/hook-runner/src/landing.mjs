@@ -42,8 +42,10 @@ async function readState(root) {
 
 const visited = item => item?.turn ? { ...item, turn: { ...item.turn, visited: true } } : item;
 // A name that only begins like the home's is another directory.
-const within = (dir, home) => typeof dir === "string" && typeof home === "string"
-  && (dir === home || dir.startsWith(home.endsWith(path.sep) ? home : home + path.sep));
+// Windows names a place in any letter case.
+const fold = value => process.platform === "win32" ? value.toLowerCase() : value;
+const within = (dir, home) => typeof dir === "string" && typeof home === "string" && (fold(dir) === fold(home)
+  || fold(dir).startsWith(fold(home.endsWith(path.sep) ? home : home + path.sep)));
 const atHome = (dir, item) => within(dir, item?.home?.checkout);
 
 
@@ -127,7 +129,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
  * The places it writes away from home stay noted until its next call: a turn that starts there while
  * the write may still come is visited too. A place that cannot be told is away from every home.
  */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId, period }) {
+async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(path.resolve(dir, target))));
@@ -140,8 +142,8 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const visits = [dir, ...writes];
   await publish({ root, clock, deadlineAt, sessionId, visits,
     change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
-      // A call without an id belongs to the turn that runs, if it was noted while landing is on this time.
-      writingIn: turnId ?? (known?.turn?.period === period ? known.turn.id : null),
+      // A call without an id belongs to no turn that is known: the start of its own can have been missed.
+      writingIn: turnId,
       ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 

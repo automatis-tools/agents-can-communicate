@@ -5,12 +5,10 @@ import path from "node:path";
 // as a visit where it lands, from when the call is noted until the call is known to be over.
 
 // Where a write to `file` lands, also where it does not exist yet: found as the system finds it, one
-// name after another, each link read before it is followed and before a ".." that comes after it, and
-// each name that is there spelt as the system keeps it. Null after more links than any system
-// follows, and for a place on another machine, which is never opened, not even through a link: on
-// Windows, opening a share can hand the user's credentials to whoever serves it.
+// name after another, each link followed before a ".." that comes after it, and each name that is
+// there spelt as the system keeps it. Null after more links than any system follows.
 export async function realDir(file, platform = process.platform) {
-  if (remote(file, platform)) return null;
+  if (platform === "win32") return windowsPlace(file);
   const namesOf = value => value.split(path.sep).filter(name => name !== "" && name !== ".");
   let at = path.parse(file).root, links = 0;
   const names = namesOf(file.slice(at.length));
@@ -22,7 +20,7 @@ export async function realDir(file, platform = process.platform) {
       at = await realpath(path.join(at, name)).catch(() => path.join(at, name));
       continue;
     }
-    if (++links > LINKS || remote(target, platform)) return null;
+    if (++links > LINKS) return null;
     if (path.isAbsolute(target)) at = path.parse(target).root;
     names.unshift(...namesOf(path.isAbsolute(target) ? target.slice(at.length) : target));
   }
@@ -30,5 +28,11 @@ export async function realDir(file, platform = process.platform) {
 }
 const LINKS = 40;
 
-/** A UNC or device path on Windows: `\\server\share`, `\\?\…`, `\\.\…`, in either slash. */
-export const remote = (value, platform) => platform === "win32" && /^[\\/]{2}/.test(value);
+// On Windows a write target is read by its name alone, and nothing on the way is opened: a directory
+// there can become a link to another machine at any time, and opening a share can hand the user's
+// credentials to whoever serves it. So a link in the target is not followed. A local path in the
+// `\\?\C:\` or `\\.\C:\` form is that path; a share or a device is no place in any home.
+function windowsPlace(file) {
+  const local = /^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])/.test(file) ? file.slice(4) : file;
+  return /^[\\/]{2}/.test(local) ? null : path.win32.resolve(local);
+}

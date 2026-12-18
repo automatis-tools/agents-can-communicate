@@ -165,14 +165,13 @@ test("what an interrupted turn named stays past a start without an id, until the
   assert.match(await stop("a"), /Commit your work/);
 });
 
-test("a place on another machine is never opened on Windows, also through a link", async t => {
-  const { base } = await repository(t);
-  assert.equal(await realDir("\\\\attacker\\share\\x.txt", "win32"), null);
-  assert.equal(await realDir("//attacker/share/x.txt", "win32"), null);
-  if (process.platform === "win32") return;
-  await symlink("//attacker/share", path.join(base, "share"));
-  assert.equal(await realDir(path.join(base, "share", "x.txt"), "win32"), null);
-  assert.equal(await realDir(path.join(base, "plain.txt"), "win32"), path.join(base, "plain.txt"));
+test("on Windows a write target is read by its name alone, and a share is no place", async () => {
+  for (const share of ["\\\\attacker\\share\\x.txt", "//attacker/share/x.txt", "\\\\?\\UNC\\attacker\\share\\x.txt",
+    "\\\\.\\pipe\\x"]) assert.equal(await realDir(share, "win32"), null, share);
+  assert.equal(await realDir("\\\\?\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
+  assert.equal(await realDir("\\\\.\\C:\\work\\a\\x.txt", "win32"), "C:\\work\\a\\x.txt");
+  // Nothing is opened on the way, so a name before ".." is taken as it is written.
+  assert.equal(await realDir("C:\\work\\b\\link\\..\\x.txt", "win32"), "C:\\work\\b\\x.txt");
 });
 
 test("a start without an id leaves a write noted before it", async t => {
@@ -180,6 +179,17 @@ test("a start without an id leaves a write noted before it", async t => {
   await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "next" });
   await turn("b");
   // A late end of an earlier turn does not end "next".
+  await stop("b", { turnId: "first" });
+  await turn("a");
+  await write("a", "shared.txt", "b's, written late\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a write without an id is no earlier turn's, also when its own turn's start was missed", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  await turn("b", { turnId: "first" });
+  // The start of the next turn is missed; its call names no turn.
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
   await stop("b", { turnId: "first" });
   await turn("a");
   await write("a", "shared.txt", "b's, written late\n");
