@@ -262,3 +262,13 @@ test("a new file named with other letter case lands in the worktree the system f
   assert.equal(await stop("a"), "");
 });
 
+test("a guest's write is over when its turn ends, also a turn whose start was not noted", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  assert.equal(await stop("b"), "");
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")], turnId: "unnoted" });
+  await stop("b", { turnId: "unnoted" });
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+

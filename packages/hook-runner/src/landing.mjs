@@ -16,7 +16,7 @@ import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
 // stays at home is judged: one that works anywhere else asks for nothing and lands nothing, and neither
 // does a turn at a home where another session was when it began, or came during it. `where` is the
 // directory a session was last seen in, `writing` the places its last tool call named to write away
-// from its home, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
+// from its home, in the client's turn `writingIn`, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
 // says it is in.
 
 // One request may be repeated once, and all requests of one turn together end here.
@@ -133,16 +133,12 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // confirmed a home, the worktree Git finds around it is the home.
   if (worktree === null || worktree.worktree !== home.checkout
     && (home.commonDir !== undefined || !within(home.checkout, worktree.worktree))) return;
-  const confirmed = { checkout: worktree.worktree, commonDir: worktree.commonDir };
-  // Guests were looked for in a narrower home: this turn is not judged, and the next one begins in this.
-  if (worktree.worktree !== home.checkout) {
-    await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known
-      : { ...known, home: confirmed } });
-    return;
-  }
-  const start = { log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) };
-  await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known
-    : { ...known, home: confirmed, turn: { ...known.turn, start } } });
+  // Where Git widened the home, guests were looked for in less: this turn is not judged, and the next
+  // one begins in the whole worktree.
+  const start = worktree.worktree === home.checkout
+    ? { log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) } : undefined;
+  await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known : { ...known,
+    home: { checkout: worktree.worktree, commonDir: worktree.commonDir }, turn: { ...known.turn, start } } });
 }
 
 /**
@@ -151,7 +147,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
  * The places it writes away from home stay noted until its next call: a turn that starts there while
  * the write may still come is visited too. A place that cannot be told is away from every home.
  */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [] }) {
+async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(path.resolve(dir, target))));
@@ -163,7 +159,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const at = clock.now();
   const visits = [dir, ...writes];
   await publish({ root, clock, deadlineAt, sessionId, visits,
-    change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
+    change: known => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing, writingIn: turnId,
       ...(known?.turn && visits.some(place => !atHome(place, known)) ? { turn: { ...known.turn, away: true } } : {}) }) });
 }
 
@@ -231,12 +227,12 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
-    // At a turn's end its tool calls are over: what they named to write elsewhere is written. An end
-    // that comes late, after the next turn began, is not this turn's: what that one names is not.
-    const ending = attempt === 0 && isTurn(mine?.turn, { period, turnId }) ? mine.turn.at : undefined;
-    if (ending !== undefined && mine.writing?.length > 0) {
-      await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== ending ? known
-        : { ...known, writing: [] } });
+    // At a turn's end its tool calls are over: what they named to write elsewhere is written, also
+    // where the turn's start was not noted. What the client's next turn named is not.
+    const named = mine?.writingIn ?? null;
+    if (attempt === 0 && mine?.writing?.length > 0 && (turnId === null || named === null || named === turnId)) {
+      await publish({ root, clock, deadlineAt, sessionId, change: known => (known?.writingIn ?? null) !== named
+        || JSON.stringify(known.writing) !== JSON.stringify(mine.writing) ? known : { ...known, writing: [] } });
     }
     // Without a note of how this turn began at home, nothing here is known to be its work. A turn
     // that began since this end was first looked at is the next one: a hook can come without an id.
