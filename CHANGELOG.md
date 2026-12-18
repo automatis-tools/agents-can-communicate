@@ -7,12 +7,14 @@
   there too, and to merge a peer's landed commit when both changed the same file. A session takes
   part while it stays in its own worktree. It is on by default, `acc landing off` turns it off,
   and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
+- A held Claude Code turn shows as "Stop hook says:" and the request, instead of "Stop hook reported
+  a problem": landing now continues the turn with Stop's additional context.
 
 | Development artifact | Value |
 |---|---|
-| Built from | `b61e7a0688790fde33908019e6758474f80c60df` |
-| Tarball | `agents-can-communicate-0.17.0.tgz`, 738,455 bytes, 428 files |
-| sha256 | `5e4ffd34a4c3447c25181dadd1e491bad177ed572ed9c4a99bc271628b62c35e` |
+| Built from | `bfdeb50fd6a9494fdda725037b6b3c9603d55932` |
+| Tarball | `agents-can-communicate-0.17.0.tgz`, 738,631 bytes, 428 files |
+| sha256 | `b1e54b4e8bf06646e3fc15347183826a1affc092b79d331d932dcd66455c4456` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing.md) for the

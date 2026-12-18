@@ -265,6 +265,9 @@ where you do not accept the commits of every session you open in that workspace.
 A session is asked to merge only where Git is 2.44 or newer: the diff it is asked to read first must
 fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
 
+You see each request as the client shows it: Claude Code as "Stop hook says:" and the text, Codex
+as a hook that blocked the stop, with the text.
+
 One request is made once a turn, since a session that ends again without doing it decided so, and a
 turn is held at most four times; then the turn ends, as it does on an error or a slow Git. A held turn is another model call, so it uses the session's tokens.
 
