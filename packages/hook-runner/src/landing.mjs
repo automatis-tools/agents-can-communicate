@@ -96,7 +96,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
   const checkout = dir === null ? null : await nearestCheckout(dir);
   const home = mine?.home ?? { checkout };
   const away = !within(dir, home.checkout);
-  const open = new Set((await openSessions()).map(item => item.sessionId));
+  // Outside every checkout nobody is a guest at home, and no session needs to be listed.
+  const open = new Set(home.checkout == null ? [] : (await openSessions()).map(item => item.sessionId));
   const at = clock.now();
   // An open session last seen here, or last writing here, may still run a command here. Where the
   // others are is read under the lock, and the turn of another session at home here is visited, also
