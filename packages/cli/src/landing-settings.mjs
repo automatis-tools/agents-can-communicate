@@ -16,22 +16,39 @@ export async function writeLandingFile(file, value) {
 }
 
 /**
- * The id of the time landing is on, from one `on` to the next `off`; null while it is off.
- * On until someone turns it off: the sessions decide what to do with what it tells them. A choice
- * that cannot be read is no choice to turn it on, so it never holds a turn.
+ * The id of the time landing is on, from its start to the next `off`; null while it is off, and while
+ * no time has started yet. A choice that cannot be read is no choice to turn it on: it holds no turn.
  */
 export async function readLandingPeriod(root) {
+  const choice = await readChoice(root);
+  return choice === UNCHOSEN ? null : choice;
+}
+
+/**
+ * For a hook: the time landing is on. Landing is on until someone turns it off, and the sessions
+ * decide what to do with what it tells them. Where nothing is written yet, the first hook starts a
+ * time with an id of its own, kept in the file, so no turn of an earlier time is taken for this one.
+ */
+export async function enterLandingPeriod(root) {
+  if (await readChoice(root) !== UNCHOSEN) return readLandingPeriod(root);
+  await writeLandingEnabled(root, true);
+  return readLandingPeriod(root);
+}
+
+/** Whether landing is on, also where nobody has chosen yet. */
+export const isLandingOn = async root => await readChoice(root) !== null;
+
+const UNCHOSEN = Symbol("nothing written");
+async function readChoice(root) {
   let text;
   try { text = await readFile(settingsFile(root), "utf8"); } catch (error) {
-    return error?.code === "ENOENT" ? DEFAULT_PERIOD : null;
+    return error?.code === "ENOENT" ? UNCHOSEN : null;
   }
   try {
     const { enabled, period } = JSON.parse(text);
     return enabled === true && typeof period === "string" ? period : null;
   } catch { return null; }
 }
-/** The time landing is on before anyone has turned it off. */
-const DEFAULT_PERIOD = "default";
 
 /**
  * Turning on what is on already changes nothing: the turns that run stay known.

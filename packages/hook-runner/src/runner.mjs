@@ -12,7 +12,7 @@ import { loadOwnership, readInstalledLivePolicyState }
   from "@agents-can-communicate/installer/hook-support";
 import { AccError, createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
-import { clearPin, createGitProbe, readLandingPeriod, resolveHookWorkspace, platformDataHome,
+import { clearPin, createGitProbe, enterLandingPeriod, resolveHookWorkspace, platformDataHome,
   runtimePaths, writePin as writeRuntimePin }
   from "@agents-can-communicate/cli/hook-support";
 
@@ -518,7 +518,7 @@ async function openBeside({ context, sessionId }) {
 }
 
 /**
- * The end of a turn in a workspace where a person turned landing on: hold the
+ * The end of a turn in a workspace where landing is on: hold the
  * turn while this session still has to commit or merge (landing.mjs). A client
  * without `holdTurnOutcome` is never held; its commits still land for others.
  */
@@ -526,7 +526,7 @@ async function landAtTurnEnd({ binding, context, adapter, event, deadline }, per
   if (event.permissionMode === "plan") return {};
   const reason = await landTurn({ root: context.paths.root, clock: context.service.clock,
     deadlineAt: deadline, sessionId: binding.accSessionId, cwd: event.cwd, turnId: event.turnId, period,
-    openSessions: await openBeside({ context, sessionId: binding.accSessionId }),
+    openSessions: () => openBeside({ context, sessionId: binding.accSessionId }),
     canHold: typeof adapter.holdTurnOutcome === "function" });
   return reason === null ? {} : adapter.holdTurnOutcome({ reason });
 }
@@ -807,7 +807,7 @@ const HANDLERS = {
   async turnEnd(input) {
     const { binding, context, adapter, payload } = input;
     if (binding === null) return {};
-    const landing = await readLandingPeriod(context.paths.root);
+    const landing = await enterLandingPeriod(context.paths.root);
     if (typeof adapter.continueTurnOutcome !== "function" && landing === null) return {};
     if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input, landing);
     const current = await context.service.locateSession(binding.accSessionId);
@@ -994,7 +994,7 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
       const note = { beforeTurn: noteTurnStart, beforeTool: noteToolCall }[event.kind];
-      const period = note === undefined ? null : await readLandingPeriod(context.paths.root);
+      const period = note === undefined ? null : await enterLandingPeriod(context.paths.root);
       if (period !== null) {
         mark("noting where the session works");
         const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });

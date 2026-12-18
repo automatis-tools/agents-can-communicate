@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -151,15 +151,14 @@ test("a turn is not held after landing was turned off while its end was decided"
   const period = (await state()).sessions[a].turn.period, settings = path.join(root, "landing", "settings.json");
   await write("a", "shared.txt", "ONE\n");
   const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
-    period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
-  // Git was read with landing on, as it is until someone turns it off; it goes off before the decision
-  // is written.
-  assert.equal(existsSync(settings), false);
+    period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
+  const on = readFileSync(settings, "utf8");
+  // Git was read with landing on; it goes off before the decision is written.
   assert.equal(await end(() => {
     writeFileSync(settings, JSON.stringify({ enabled: false }));
     return new Date().toISOString();
   }), null);
-  rmSync(settings);
+  writeFileSync(settings, on);
   assert.match(await end(() => new Date().toISOString()), /Commit your work/);
 });
 
@@ -172,7 +171,7 @@ test("an end looked at again after the next turn began leaves that turn alone", 
   let next = null;
   // While the end of this turn is decided, a hook without an id starts the next turn.
   const text = await landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
-    period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now: () => {
+    period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now: () => {
       if (next === null) {
         const saved = JSON.parse(readFileSync(file, "utf8"));
         next = { ...saved.sessions[a].turn, at: new Date(Date.now() + 1000).toISOString(), requests: {} };
@@ -183,5 +182,18 @@ test("an end looked at again after the next turn began leaves that turn alone", 
     } } });
   assert.equal(text, null);
   assert.deepEqual((await state()).sessions[a].turn, next, "the next turn keeps where it began");
+});
+
+test("a turn of an earlier time is not judged after the choice was removed", async t => {
+  const { root, turn, write, stop } = await repository(t);
+  await turn("a");
+  await write("a", "shared.txt", "ONE\n");
+  await writeLandingEnabled(root, false);
+  // Removed by hand: landing is on again, as a time of its own.
+  rmSync(path.join(root, "landing", "settings.json"));
+  assert.equal(await stop("a"), "");
+  await turn("a");
+  await write("a", "shared.txt", "TWO\n");
+  assert.match(await stop("a"), /Commit your work/);
 });
 

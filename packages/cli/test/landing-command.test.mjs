@@ -24,6 +24,7 @@ test("landing is on until someone turns it off, and status changes nothing", asy
     .then(result => result.data.enabled);
   assert.equal(await landing("status"), true);
   assert.equal(await landing("status"), true);
+  await assert.rejects(readdir(landingDir(context.paths.root)), { code: "ENOENT" }, "status writes nothing");
   assert.equal(await landing("off"), false);
   assert.equal(await landing("status"), false);
   assert.equal(await landing("on"), true);

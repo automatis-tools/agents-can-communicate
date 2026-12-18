@@ -96,8 +96,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
   const checkout = dir === null ? null : await nearestCheckout(dir);
   const home = mine?.home ?? { checkout };
   const away = !within(dir, home.checkout);
-  // Outside every checkout nobody is a guest at home, and no session needs to be listed.
-  const open = new Set(home.checkout == null ? [] : (await openSessions()).map(item => item.sessionId));
+  // A turn away from home is not judged, so whether it is visited needs no list of sessions.
+  const open = new Set(away ? [] : (await openSessions()).map(item => item.sessionId));
   const at = clock.now();
   // An open session last seen here, or last writing here, may still run a command here. Where the
   // others are is read under the lock, and the turn of another session at home here is visited, also
@@ -207,8 +207,7 @@ async function readPeers({ here, state, open, deadlineAt }) {
  * turn; its commits still land.
  */
 export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
-  const open = new Map(openSessions.map(item => [item.sessionId, item.checkoutRoot]));
-  let began;
+  let began, open;
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
@@ -229,6 +228,8 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     // A turn that ends in another worktree, or outside Git, ends away from home.
     const here = await readWorktree(cwd, deadlineAt);
     if (here?.worktree !== mine.home.checkout) return null;
+    // Who else is open is asked only for a turn that is judged.
+    open ??= new Map((await openSessions()).map(item => [item.sessionId, item.checkoutRoot]));
     const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
     // allowed to end is over: a later end without a start of its own is not judged by it.

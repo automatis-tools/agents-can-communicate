@@ -78,7 +78,7 @@ const CHOICES = Object.freeze({
 });
 
 const NOTES = Object.freeze({
-  landing: ["Off by default, and a person's choice: an agent does not turn it on for itself.",
+  landing: ["On by default; off turns it off for the workspace, and on brings it back.",
     "With it on, a session that ends a turn is asked to commit while a peer works in another worktree of the repository, and to merge a commit a peer landed when both changed the same file.",
     "ACC itself never commits, merges or pushes. Claude Code turns can be held; Codex uses the same answer but is not yet observed; commits from every client land."],
   doctor: ["--repair completes recoverable writes without changing the store contract.",

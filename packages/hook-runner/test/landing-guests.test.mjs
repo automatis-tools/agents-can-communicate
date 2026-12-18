@@ -91,7 +91,7 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
   await write("a", "shared.txt", "a's\n");
   const file = path.join(root, "landing", "state.json");
   const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
-    period: Object.values(sessions)[0].turn.period, openSessions: [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
+    period: Object.values(sessions)[0].turn.period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
   const { sessions } = await state();
   const time = () => new Date().toISOString();
   // The state was read before the clock is, and Git is after it: b's hook runs in between.
