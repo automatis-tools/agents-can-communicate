@@ -808,7 +808,8 @@ const HANDLERS = {
     const { binding, context, adapter, payload } = input;
     if (binding === null) return {};
     // Landing is an aid: where it cannot start, the turn ends as it would without it.
-    const landing = await enterLandingPeriod(context.paths.root).catch(() => null);
+    const landing = await enterLandingPeriod(context.paths.root,
+      { deadlineAt: Date.now() + (input.deadline - Date.now()) * 0.3 }).catch(() => null);
     if (typeof adapter.continueTurnOutcome !== "function" && landing === null) return {};
     if (typeof adapter.continueTurnOutcome !== "function") return landAtTurnEnd(input, landing);
     const current = await context.service.locateSession(binding.accSessionId);
@@ -995,7 +996,8 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         binding, bindingKey, paths: context.paths, payload,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
       const note = { beforeTurn: noteTurnStart, beforeTool: noteToolCall }[event.kind];
-      const period = note === undefined ? null : await enterLandingPeriod(context.paths.root).catch(() => null);
+      const period = note === undefined ? null : await enterLandingPeriod(context.paths.root,
+        { deadlineAt: Math.min(Date.now() + budgetMs * 0.3, deadline - budgetMs * 0.3) }).catch(() => null);
       if (period !== null) {
         mark("noting where the session works");
         const owner = await loadSessionBinding({ runtimeDir: context.paths.root, harnessSessionId: bindingKey });

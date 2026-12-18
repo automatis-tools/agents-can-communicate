@@ -1,8 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
-import { landingDir, readLandingPeriod, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
-import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
+import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 
 import { changedSince, countMissing, filesMissingFrom, isSharedBranch, nearestCheckout, offersWork, readLogEnd,
   readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, showsWithoutFetching } from "./landing-git.mjs";
@@ -20,8 +19,9 @@ import { realDir } from "./landing-writes.mjs";
 // from its home, in the client's turn `writingIn`, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
 // says it is in.
 
-// One request may be repeated once, and all requests of one turn together end here.
-const SAME_REQUEST = 2;
+// A request is made once a turn: a session that ends again without doing it decided so. All
+// requests of one turn together end here.
+const SAME_REQUEST = 1;
 const REQUESTS_PER_TURN = 4;
 const BRANCHES_KEPT = 8;
 // As many as fit in one command line on Windows; a session's oldest ones leave first.
@@ -57,19 +57,18 @@ const atHome = (dir, item) => within(dir, item?.home?.checkout);
  * answer is null.
  */
 async function publish({ root, clock, deadlineAt, sessionId, change, visits = [], landing = false, decidedOn, period }) {
-  return withWriterMutex({ locks: path.join(landingDir(root), "locks") },
-    { root, clock, deadlineAt }, async () => {
-      const state = await readState(root);
-      const turnIn = ({ sessions }) => JSON.stringify(sessions[sessionId]?.turn);
-      if (decidedOn !== undefined && (state.landings !== decidedOn.landings || turnIn(state) !== turnIn(decidedOn)
-        || await readLandingPeriod(root) !== period)) return null;
-      const oldest = Date.parse(clock.now()) - KEEP_MS;
-      const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
-        .map(([id, item]) => [id, visits.some(dir => atHome(dir, item)) ? visited(item) : item]);
-      const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
-      await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
-      return sessions;
-    });
+  return withLandingWriter(root, async () => {
+    const state = await readState(root);
+    const turnIn = ({ sessions }) => JSON.stringify(sessions[sessionId]?.turn);
+    if (decidedOn !== undefined && (state.landings !== decidedOn.landings || turnIn(state) !== turnIn(decidedOn)
+      || await readLandingPeriod(root) !== period)) return null;
+    const oldest = Date.parse(clock.now()) - KEEP_MS;
+    const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
+      .map(([id, item]) => [id, visits.some(dir => atHome(dir, item)) ? visited(item) : item]);
+    const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
+    await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
+    return sessions;
+  }, { clock, deadlineAt });
 }
 
 // A start that was noted for another turn says nothing about this one. No start is noted
@@ -147,7 +146,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     change: (known, all) => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
       // A call without an id belongs to no turn that is known: the start of its own can have been missed.
       writingIn: turnId,
-      ...(known?.turn && visits.some(place => place === null || !atHome(place, known) && Object.entries(all)
+      ...(known?.turn && !known.turn.away && visits.some(place => place === null || !atHome(place, known) && Object.entries(all)
         .some(([id, item]) => id !== sessionId && atHome(place, item) || within(item?.home?.checkout, place)))
         ? { turn: { ...known.turn, away: true } } : {}) }) });
 }

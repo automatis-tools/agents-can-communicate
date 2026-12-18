@@ -109,3 +109,15 @@ test("a hook that found nothing chosen leaves an `off` written meanwhile", async
   assert.equal(await isLandingOn(root), false);
 });
 
+test("a hook waits for the choice no longer than it was given", async t => {
+  const { paths: { root } } = await workspace(t);
+  await withWriterMutex({ locks: path.join(landingDir(root), "locks") },
+    { root, clock: { now: () => new Date().toISOString() } }, async () => {
+      // Given no time, it does not wait out the lock's own 2.5 seconds.
+      const started = performance.now();
+      await assert.rejects(enterLandingPeriod(root, { deadlineAt: Date.now() - 1 }));
+      assert.ok(performance.now() - started < 2_500, "it gave up at its deadline");
+    });
+  assert.equal(typeof await enterLandingPeriod(root), "string");
+});
+

@@ -215,3 +215,13 @@ test("a write to a place that is nobody's home leaves the turn judged", async t 
   assert.match(await stop("a"), /Commit your work/);
 });
 
+test("a command run from a place apart from every home leaves the turn judged, as a write there does", async t => {
+  const { base, side, hook, turn, write, stop } = await repository(t);
+  await mkdir(path.join(base, "scratch"));
+  await turn("a");
+  await hook("beforeTool", "a", { cwd: path.join(base, "scratch"), tool: "Bash" });
+  await hook("beforeTool", "a", { cwd: side.a, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/);
+});
+

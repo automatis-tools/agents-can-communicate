@@ -71,14 +71,13 @@ test("a new file both sides created is a common file before it is committed", { 
   assert.match(await stop("b"), /You both changed one file.*git merge/s);
 });
 
-test("the same request is made twice, then the turn ends", { skip: OLD_GIT }, async t => {
+test("a request is made once a turn: a session that ends again without doing it decided so", { skip: OLD_GIT }, async t => {
   const { write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
   await commit("a");
   await stop("a");
   await write("b", "shared.txt", "uno\n");
   await commit("b");
-  assert.match(await stop("b"), /git merge/);
   assert.match(await stop("b"), /git merge/);
   assert.equal(await stop("b"), "");
 });
