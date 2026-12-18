@@ -9,7 +9,8 @@ import { withWriterMutex } from "@agents-can-communicate/storage-filesystem";
 
 import { parseArgs } from "../src/args.mjs";
 import { runLandingCommand } from "../src/landing-command.mjs";
-import { landingDir, readLandingPeriod, writeLandingEnabled, writeLandingFile } from "../src/landing-settings.mjs";
+import { enterLandingPeriod, isLandingOn, landingDir, readLandingPeriod, writeLandingEnabled, writeLandingFile }
+  from "../src/landing-settings.mjs";
 import { removeFixture } from "../../../tests/helpers/fixture-cleanup.mjs";
 
 async function workspace(t) {
@@ -91,3 +92,20 @@ test("landing needs to be told what to do", () => {
   assert.throws(() => parseArgs(["landing"]), /requires one of: on, off, status/);
   assert.equal(parseArgs(["landing", "on"]).options.subcommand, "on");
 });
+
+test("a hook that found nothing chosen leaves an `off` written meanwhile", async t => {
+  const { paths: { root } } = await workspace(t);
+  const locks = path.join(landingDir(root), "locks");
+  let entered;
+  await withWriterMutex({ locks }, { root, clock: { now: () => new Date().toISOString() } }, async () => {
+    let done = false;
+    entered = enterLandingPeriod(root).finally(() => { done = true; });
+    // It either queues behind this writer or, without the lock, is done already.
+    while (!done && (await readdir(locks)).length < 2) await setImmediate();
+    await writeLandingFile(path.join(landingDir(root), "settings.json"), { enabled: false });
+  });
+  assert.equal(await entered, null);
+  assert.equal(await readLandingPeriod(root), null);
+  assert.equal(await isLandingOn(root), false);
+});
+

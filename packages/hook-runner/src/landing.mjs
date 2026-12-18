@@ -208,6 +208,8 @@ async function readPeers({ here, state, open, deadlineAt }) {
  */
 export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
   let began, open;
+  // Who else is open is asked only when a decision needs it, and once.
+  const openOf = async () => open ??= new Map((await openSessions()).map(item => [item.sessionId, item.checkoutRoot]));
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const state = await readState(root);
     const mine = state.sessions[sessionId];
@@ -228,9 +230,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
     // A turn that ends in another worktree, or outside Git, ends away from home.
     const here = await readWorktree(cwd, deadlineAt);
     if (here?.worktree !== mine.home.checkout) return null;
-    // Who else is open is asked only for a turn that is judged.
-    open ??= new Map((await openSessions()).map(item => [item.sessionId, item.checkoutRoot]));
-    const { text, change, lands } = await decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at: clock.now() });
+    const { text, change, lands } = await decide({ here, state, mine, sessionId, openOf, canHold, deadlineAt, at: clock.now() });
     // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
     // allowed to end is over: a later end without a start of its own is not judged by it.
     if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedOn: state, period,
@@ -243,7 +243,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
 const NOTHING = { text: null, change: {}, lands: false };
 
 /** What the end of a turn asks for, if anything, and what to remember of it. */
-async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt, at }) {
+async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineAt, at }) {
   const { turn } = mine;
   // A detached HEAD has no branch to commit on or to offer. After a visit, a change here can be the guest's.
   if (here.branch === null || turn.visited) return NOTHING;
@@ -254,6 +254,7 @@ async function decide({ here, state, mine, sessionId, open, canHold, deadlineAt,
   const holds = canHold && !isSharedBranch(here.branch, shared);
   const fresh = holds && turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, await readUncommitted(here)) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, change: { wrote } };
+  const open = await openOf();
   const peers = await readPeers({ here, state, open, deadlineAt });
   // Two sessions at home in one worktree: neither one's work can be told from the other's.
   if (peers.inside) return NOTHING;

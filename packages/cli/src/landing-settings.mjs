@@ -30,8 +30,12 @@ export async function readLandingPeriod(root) {
  * time with an id of its own, kept in the file, so no turn of an earlier time is taken for this one.
  */
 export async function enterLandingPeriod(root) {
-  if (await readChoice(root) !== UNCHOSEN) return readLandingPeriod(root);
-  await writeLandingEnabled(root, true);
+  const choice = await readChoice(root);
+  if (choice !== UNCHOSEN) return choice;
+  // Under the lock again: an `off` written meanwhile is a choice, and only `on` replaces it.
+  await locked(root, async () => {
+    if (await readChoice(root) === UNCHOSEN) await writeLandingFile(settingsFile(root), { enabled: true, period: randomUUID() });
+  });
   return readLandingPeriod(root);
 }
 
@@ -55,9 +59,11 @@ async function readChoice(root) {
  * One writer at a time, so an `on` never brings back a time that an `off` ended.
  */
 export async function writeLandingEnabled(root, enabled) {
-  await withWriterMutex({ locks: path.join(landingDir(root), "locks") },
-    { root, clock: { now: () => new Date().toISOString() } }, async () => {
-      if (enabled && await readLandingPeriod(root) !== null) return;
-      await writeLandingFile(settingsFile(root), enabled ? { enabled, period: randomUUID() } : { enabled });
-    });
+  await locked(root, async () => {
+    if (enabled && await readLandingPeriod(root) !== null) return;
+    await writeLandingFile(settingsFile(root), enabled ? { enabled, period: randomUUID() } : { enabled });
+  });
 }
+
+const locked = (root, work) => withWriterMutex({ locks: path.join(landingDir(root), "locks") },
+  { root, clock: { now: () => new Date().toISOString() } }, work);

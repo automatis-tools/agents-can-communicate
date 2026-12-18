@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -195,5 +195,33 @@ test("a turn of an earlier time is not judged after the choice was removed", asy
   await turn("a");
   await write("a", "shared.txt", "TWO\n");
   assert.match(await stop("a"), /Commit your work/);
+});
+
+test("a hook goes on as it would without landing where landing cannot start", {
+  skip: (process.platform === "win32" || process.getuid?.() === 0) && "modes are not enforced here" }, async t => {
+  const { root, hook } = await repository(t);
+  const dir = path.join(root, "landing");
+  rmSync(path.join(dir, "settings.json"));
+  chmodSync(dir, 0o500);
+  // Given back before the fixture is removed.
+  try {
+    for (const kind of ["beforeTurn", "beforeTool", "turnEnd"]) {
+      const result = await hook(kind, "a");
+      assert.equal(result.failed, undefined, `${kind}: ${result.reason}`);
+    }
+  } finally { chmodSync(dir, 0o700); }
+  assert.equal(existsSync(path.join(dir, "settings.json")), false);
+});
+
+test("an end that is not judged asks nobody who else is open", async t => {
+  const { root, side, git, write, state } = await repository(t);
+  const { accSessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
+  const { period } = (await state()).sessions[accSessionId].turn;
+  await write("a", "shared.txt", "ONE\n");
+  await git(side.a, "checkout", "-q", "--detach");
+  let asked = 0;
+  assert.equal(await landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: accSessionId, cwd: side.a, canHold: true,
+    period, openSessions: async () => { asked += 1; return []; }, clock: { now: () => new Date().toISOString() } }), null);
+  assert.equal(asked, 0);
 });
 
