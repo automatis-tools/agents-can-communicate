@@ -2,10 +2,10 @@
 
 ## Development candidate
 
-- Source commit `22aaf812f7f7e8d6282f0a23a4b1737492ce3fea`, built from a clean worktree. This
+- Source commit `49d6e46e60cda6c3471661fb896be1158fe2e5ff`, built from a clean worktree. This
   development build carries the version number 0.17.0 and is not that release.
-- Archive `agents-can-communicate-0.17.0.tgz`, 736,537 bytes, 428 entries.
-- SHA-256 `e584fae11e1376d44d70095083223e0e92f4061787342229d4c4b8d6bdeda13d`.
+- Archive `agents-can-communicate-0.17.0.tgz`, 736,570 bytes, 428 entries.
+- SHA-256 `9ed02957aa93497794ff6f13019a2b2edfe404e8294d819f3471913eaa673cbe`.
 - The exact archive passed `scripts/verify-package.mjs` on macOS arm64.
 
 ## Claude Code
@@ -17,15 +17,15 @@ once to commit, and the second was asked once to merge that commit. Both did, an
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
 This archive judges only a session that stays in its own worktree. The same two pairs ran before it on
-nine earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
+ten earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
 that moved between worktrees, with the same requests and the same result. One more run is not counted:
 the check after the sessions could not read the new form of the state file, so its branches were not
 judged.
 
-The first run on this archive had the same requests and merges, and no conflict, but one test of a task
-failed: in the qutebrowser pair, session A's own patch joined the arguments of an error message with a
-comma where its test expects a space. Session B's commit changed only the installer and the desktop
-entry. A second run on the same archive passed the tests of both tasks in both pairs.
+On the archive before this one, a first run had the same requests and merges, and no conflict, but
+one test of a task failed: in the qutebrowser pair, session A's own patch joined the arguments of an
+error message with a comma where its test expects a space. Session B's commit changed only the
+installer and the desktop entry. A second run on that archive passed the tests of both tasks.
 
 Fifteen pairs ran the same way on an earlier archive, before the review changed how landing finds a
 session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec8e383d6b3`, SHA-256
