@@ -7,6 +7,8 @@
   there too, and to merge a peer's landed commit when both changed the same file. A session takes
   part while it stays in its own worktree. It is on by default, `acc landing off` turns it off,
   and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
+- A held Claude Code turn shows as "Stop hook says:" and the request, instead of "Stop hook reported
+  a problem": landing now continues the turn with Stop's additional context.
 
 | Development artifact | Value |
 |---|---|

@@ -116,11 +116,14 @@ export function denyOutcome(reason) {
 }
 
 /**
- * Keep a turn open at its end: a Stop hook that answers `block` hands its reason
- * to the model, which goes on working. Used only for landing.
+ * Keep a turn open at its end, for landing. Stop's `additionalContext` (from
+ * 2.1.163) hands the text to the model, which goes on working, and shows it to
+ * the person as "Stop hook says: ...". A `block` decision would do the same for
+ * the model, but 2.1.352 shows every block as "Stop hook reported a problem".
  */
 export function holdTurnOutcome({ reason }) {
-  return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, stderr: "", exitCode: 0 };
+  const answer = { hookSpecificOutput: { hookEventName: "Stop", additionalContext: reason } };
+  return { stdout: `${JSON.stringify(answer)}\n`, stderr: "", exitCode: 0 };
 }
 
 export function injectOutcome(context) {
