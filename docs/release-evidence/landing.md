@@ -16,10 +16,16 @@ about ACC or the other session in either task. In both pairs the first session t
 once to commit, and the second was asked once to merge that commit. Both did, and the branches
 merged afterwards with plain `git merge` and no conflict. The tests of both tasks passed on the result.
 
-This archive judges only a session that stays in its own worktree. The same two pairs ran on twenty-six
-archives of the wider version and nine of this one before it, which also followed sessions that moved between worktrees, with
-the same requests and the same result. One more run is not counted: the check after the sessions could not read the new
-form of the state file, so its branches were not judged.
+This archive judges only a session that stays in its own worktree. The same two pairs ran before it on
+nine earlier archives of this version, and on twenty-six of the wider one, which also followed sessions
+that moved between worktrees, with the same requests and the same result. One more run is not counted:
+the check after the sessions could not read the new form of the state file, so its branches were not
+judged.
+
+The first run on this archive had the same requests and merges, and no conflict, but one test of a task
+failed: in the qutebrowser pair, session A's own patch joined the arguments of an error message with a
+comma where its test expects a space. Session B's commit changed only the installer and the desktop
+entry. A second run on the same archive passed the tests of both tasks in both pairs.
 
 Fifteen pairs ran the same way on an earlier archive, before the review changed how landing finds a
 session's own work and how it reads Git: commit `acb156c37aa77627812191bc40116ec8e383d6b3`, SHA-256
