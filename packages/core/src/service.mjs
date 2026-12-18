@@ -9,7 +9,7 @@ import { assertPorts } from "./ports.mjs";
 import { createPruneService } from "./prune.mjs";
 import { createReceiptService } from "./receipts.mjs";
 import { createSessionService } from "./sessions.mjs";
-import { createGuardStateService, createStatusService } from "./status.mjs";
+import { createGuardStateService, createPresentSessionsService, createStatusService } from "./status.mjs";
 import { createSyncService } from "./sync.mjs";
 import { createWithdrawalService } from "./withdrawals.mjs";
 
@@ -72,5 +72,6 @@ export function createCoordinationService({ store, clock, ids,
     ...status,
     ...prune,
     guardState,
+    presentSessions: createPresentSessionsService(ports),
   });
 }

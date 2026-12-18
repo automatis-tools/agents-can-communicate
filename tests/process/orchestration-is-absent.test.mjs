@@ -82,8 +82,10 @@ test("packed public commands are communication and lifecycle only", () => {
   // itself. Maintaining what a workspace keeps is not orchestrating who does
   // what in it, which is the creep this list exists to catch. `withdraw` takes
   // back the caller's own question, which is communication about its own message.
+  // `landing` is a person's switch for the whole workspace: it names no order, no
+  // owner and no lead, and each session decides from Git at the end of its turn.
   assert.deepEqual(Object.keys(packed.commands).sort(), ["ack", "attach", "claim", "config",
-    "detach", "doctor", "finish", "heartbeat", "help", "inbox", "install", "message",
+    "detach", "doctor", "finish", "heartbeat", "help", "inbox", "install", "landing", "message",
     "prune", "release", "reply", "request", "status", "sync", "uninstall", "update",
     "version", "withdraw", "work"]);
 });

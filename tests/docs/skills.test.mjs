@@ -112,7 +112,9 @@ test("the taught set stays honest about what the CLI offers", async () => {
     // Decides what a workspace no longer needs, and removes it. That is an
     // operator's call about their own machine, and the one command whose
     // mistakes cannot be undone - so no skill teaches an agent to reach for it.
-    "prune"]);
+    "prune",
+    // A person turns landing on; the text that holds a turn says all a session needs.
+    "landing"]);
   const unclassified = Object.keys(COMMANDS).filter(command => !known.has(command));
 
   assert.deepEqual(unclassified, [],
