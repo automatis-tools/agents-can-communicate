@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 
 import { gitProvenance } from "./git-provenance.mjs";
 import { verifyCertificationFixtureAllowlist } from "./package-certification.mjs";
+import { withoutClients } from "./client-free-path.mjs";
 import { snapshotDifferences, treeSnapshot } from "./tree-snapshot.mjs";
 import { runtimeWorkersQuiet } from "../tests/helpers/runtime-workers.mjs";
 
@@ -99,11 +100,16 @@ async function main() {
   const consumer = path.join(workspace, "consumer");
   const project = path.join(workspace, "project");
   const dataHome = path.join(workspace, "data");
+  // ACC asks the clients on this machine for their versions, and a client can unpack a cache or
+  // start its updater then, which writes later. They run in `runHome` only. Install and uninstall
+  // run without them, and must change nothing in `fallbackHome`, the HOME they inherit.
+  const runHome = path.join(workspace, "run-home");
+  const fallbackHome = path.join(workspace, "fallback-home");
   const clientHome = path.join(workspace, "home");
   // Node's own mkdir rather than the shell's. `mkdir -p` is a cmd builtin on
   // Windows, not an executable execFile can find, so spawning it fails there -
   // and CI runs this matrix on windows-latest.
-  for (const dir of [consumer, project, dataHome, clientHome]) {
+  for (const dir of [consumer, project, dataHome, runHome, fallbackHome, clientHome]) {
     await mkdir(dir, { recursive: true });
   }
 
@@ -224,7 +230,7 @@ async function main() {
     const bin = path.join(consumer, "node_modules", ".bin");
     ok((await readdir(bin)).join(", "));
 
-    const env = { ...process.env, ACC_DATA_HOME: dataHome, HOME: clientHome,
+    const env = { ...process.env, ACC_DATA_HOME: dataHome, HOME: runHome, USERPROFILE: runHome,
       GIT_DIR: "", GIT_WORK_TREE: "" };
     // What a user runs: the `acc` npm links, which on Windows is `acc.cmd` and
     // starts only through cmd.exe.
@@ -236,7 +242,7 @@ async function main() {
 
     step("doctor");
     const doctor = JSON.parse((await acc("doctor", "--cwd", project,
-      "--home", clientHome)).stdout);
+      "--home", runHome)).stdout);
     if (doctor.ok !== true) fail("doctor reported a problem", JSON.stringify(doctor.error));
     ok(`${doctor.data.adapters.length} adapter(s) reported`);
 
@@ -257,6 +263,14 @@ async function main() {
     ok("nothing written into the project");
 
     step("install and uninstall");
+    // Windows finds the home in USERPROFILE.
+    Object.assign(env, withoutClients({ ...env, HOME: fallbackHome, USERPROFILE: fallbackHome },
+      { links: path.join(workspace, "links") }));
+    const fallbackBefore = await treeSnapshot(fallbackHome);
+    const unchangedOutside = async command => {
+      const outside = snapshotDifferences(fallbackBefore, await treeSnapshot(fallbackHome));
+      if (outside.length > 0) fail(`${command} wrote outside the home it was given`, outside.join("\n"));
+    };
     const kimiHome = path.join(clientHome, ".kimi-code");
     await mkdir(kimiHome, { recursive: true });
     await writeFile(path.join(kimiHome, "config.toml"), 'default_model = "k3"\n');
@@ -274,6 +288,7 @@ async function main() {
     if (JSON.stringify(await treeSnapshot(clientHome)) === JSON.stringify(before)) {
       fail("install did not change the client-home topology");
     }
+    await unchangedOutside("install");
     const installedKimi = JSON.parse(await readFile(path.join(kimiHome, "plugins", "managed",
       "agents-can-communicate", ".kimi-plugin", "plugin.json"), "utf8"));
     if (installedKimi.version !== intendedVersion) {
@@ -292,6 +307,7 @@ async function main() {
     if (restored.length > 0) {
       fail("uninstall did not restore client-home topology and bytes", restored.join("\n"));
     }
+    await unchangedOutside("uninstall");
 
     const repeated = JSON.parse((await acc("uninstall", "--adapter", "kimi",
       "--home", clientHome)).stdout).data;
