@@ -51,6 +51,28 @@ flowchart TB
     linkStyle 3,4,5,6,7 stroke:#385cde,stroke-width:2px
 ```
 
+## New: parallel agents, branches that merge
+
+Give two agents their own worktrees of one repository and their own tasks. With landing, the
+one that finishes second merges what the other committed and runs the tests before its turn
+ends, while it still knows its own task. The agents make every commit and merge; ACC only asks,
+at the end of a turn. It is on by default, and `acc landing off` turns it off for a workspace.
+
+Two Claude Code sessions (Opus 5.5) on 50 pairs of tasks that change the same code, then a
+plain `git merge` and the tests of both tasks:
+
+| How the sessions worked | Both tasks pass | Merge conflicts |
+|---|---|---|
+| Not aware of each other | 5 of 50 | 42 |
+| ACC 0.16.1: messages and file claims | 8 of 50 | 38 |
+| ParallACT's message channel and its sync prompt | 20 of 50 | 23 |
+| **ACC with landing** | **42 of 50** | **0** |
+| One agent with both tasks, as a ceiling | 42 of 50 | 0 |
+
+[Read the benchmark](https://getacc.dev/reports/parallel-ai-coding-agents-merge-conflicts/?utm_source=github&utm_medium=referral&utm_campaign=readme_landing)
+· [Data and scripts](https://github.com/automatis-tools/acc-parallact-bench)
+· [How landing works](docs/CLI.md#landing)
+
 ## When ACC helps
 
 - **Run parallel work across clients.** Start each task in whichever client has limit left,

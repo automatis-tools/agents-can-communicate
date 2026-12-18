@@ -1,24 +1,31 @@
 # Changelog
 
-## Unreleased — landing
+## 0.18.0 — release candidate
 
-- Landing makes sessions in separate worktrees of one repository finish with branches that
-  merge. When a Claude Code session ends a turn, ACC asks it to commit its work while a peer works
-  there too, and to merge a peer's landed commit when both changed the same file. A session takes
-  part while it stays in its own worktree. It is on by default, `acc landing off` turns it off,
-  and ACC itself never commits, merges or pushes. See [Landing](docs/CLI.md#landing).
-- A held Claude Code turn shows as "Stop hook says:" and the request, instead of "Stop hook reported
-  a problem": landing now continues the turn with Stop's additional context.
+This release carries the work merged to main after 0.17.0: #476, #479, #480, #481 and #482. It
+keeps store contract 8, adds no data migration, and Codex keeps trusting ACC's hooks across it.
+See [Upgrading](docs/UPGRADING.md#from-0170-to-0180).
 
-| Development artifact | Value |
+- **Parallel sessions finish with branches that merge.** When a Claude Code or Codex session in
+  its own worktree ends a turn, landing asks it to commit its work while a peer works in the
+  repository, and to merge a peer's landed commit when both changed the same file, while it still
+  knows its own task. On 50 task pairs from the ParallACT benchmark, two Claude Code sessions with
+  landing left no merge conflicts and both tasks worked in 42 pairs, the same as one session with
+  both tasks. Landing is on by default, `acc landing off` turns it off, and ACC itself never
+  commits, merges or pushes. See [Landing](docs/CLI.md#landing) (#481).
+- **A held Claude Code turn reads as a request, not a problem.** Claude Code shows it as
+  "Stop hook says:" and the request (#482).
+
+| Candidate artifact | Value |
 |---|---|
-| Built from | `bfdeb50fd6a9494fdda725037b6b3c9603d55932` |
-| Tarball | `agents-can-communicate-0.17.0.tgz`, 738,631 bytes, 428 files |
-| sha256 | `b1e54b4e8bf06646e3fc15347183826a1affc092b79d331d932dcd66455c4456` |
+| Built from | `f14dcb2a7f69532259d7bdd18abcd633bc042171` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 739,349 bytes, 428 files |
+| sha256 | `f0e48baf61813a4def7c3e06a0ed64b0ed0b817dd2e826fb4c0a66d2fd9de6e3` |
 
-The exact archive passed package verification. See
-[development evidence](docs/release-evidence/landing.md) for the
-real-client observations and their limits.
+The exact archive passed package verification, the managed-update checks, the upgrade from
+published 0.17.0 and an interactive run of real Claude Code and Codex. See
+[release evidence](docs/release-evidence/v0.18.0.md) and the
+[development evidence for landing](docs/release-evidence/landing.md).
 
 ## 0.17.0 — release candidate
 
