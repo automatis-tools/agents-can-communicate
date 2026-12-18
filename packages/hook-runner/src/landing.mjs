@@ -119,7 +119,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // Where Git widened the home, guests were looked for in less: this turn is not judged, and the next
   // one begins in the whole worktree.
   const start = worktree.worktree === home.checkout
-    ? { log: await readLogEnd(worktree), uncommitted: await readUncommitted(worktree) } : undefined;
+    ? { log: await readLogEnd(worktree), uncommitted: (await readUncommitted(worktree))?.marks ?? null } : undefined;
   await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known : { ...known,
     home: { checkout: worktree.worktree, commonDir: worktree.commonDir }, turn: { ...known.turn, start } } });
 }
@@ -261,7 +261,7 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
   const own = await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared);
   const dirty = holds ? await readUncommitted(here) : null;
-  const fresh = turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, dirty) : [];
+  const fresh = turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, dirty?.marks ?? null) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, change: { wrote } };
   const open = await openOf();
   const peers = await readPeers({ here, state, open, deadlineAt });
@@ -274,9 +274,9 @@ async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineA
     const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
     const offered = turn.requests.flatMap(hold => hold.merge ?? []);
     // Files the session is not asked to commit stay as they are.
-    const kept = dirty === null ? null
-      : { kept: new Set(Object.keys(dirty).filter(file => !(commit && fresh.includes(file)))), staged: dirty.staged };
-    const due = kept === null ? null
+    const kept = dirty === null ? null : new Set(Object.keys(dirty.marks).filter(file => !(commit && fresh.includes(file))));
+    // Git starts no merge while anything stays staged.
+    const due = kept === null || dirty.staged.some(file => kept.has(file)) ? null
       : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
     if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.

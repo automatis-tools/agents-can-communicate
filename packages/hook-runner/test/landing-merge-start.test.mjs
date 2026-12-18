@@ -108,3 +108,12 @@ test("a user's edit that only became staged during the turn is not the turn's wo
   await git(side.b, "add", "other.txt");
   assert.equal(await stop("b"), "");
 });
+
+test("an untouched edit to a file named like a field of the status is not the turn's work", { skip: OLD_GIT }, async t => {
+  const { side, git, turn, write, commit, stop } = await repository(t);
+  await write("b", "staged", "tracked\n");
+  await commit("b");
+  await write("b", "staged", "the user's edit\n");
+  await turn("b");
+  assert.equal(await stop("b"), "");
+});

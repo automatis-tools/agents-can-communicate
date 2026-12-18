@@ -120,10 +120,9 @@ async function withoutOwnFilters(git) {
 }
 
 /**
- * Uncommitted files, each with a mark that changes when the file does: what was
- * already there when a turn began is not that turn's work. Null when there are
- * too many to compare. `staged` names those whose change is in the index; staging
- * alone does not change a mark.
+ * Uncommitted files: `marks` gives each a mark that changes when the file does (what was already
+ * there when a turn began is not that turn's work), and `staged` names those whose change is in
+ * the index, which no mark shows. Null when there are too many to compare.
  */
 export async function readUncommitted({ git, worktree, deadlineAt }) {
   const status = await gitIn(worktree, deadlineAt, await withoutOwnFilters(git));
@@ -134,8 +133,7 @@ export async function readUncommitted({ git, worktree, deadlineAt }) {
     const info = await lstat(path.join(worktree, entry.slice(3))).catch(() => null);
     return [entry.slice(3), info === null ? "gone" : `${info.mtimeMs}:${info.size}`];
   })));
-  return Object.defineProperty(marks, "staged", { value: new Set(files.filter(entry => !" ?!".includes(entry[0]))
-    .map(entry => entry.slice(3))) });
+  return { marks, staged: files.filter(entry => !" ?!".includes(entry[0])).map(entry => entry.slice(3)) };
 }
 
 /** Files uncommitted now that were not in the same state before. */
@@ -197,14 +195,13 @@ async function filesOf(git, commits) {
 const ancestors = file => file.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
 
 /**
- * Whether Git starts a merge of `commit` here while the files `kept` stay uncommitted, of which
- * `staged` are in the index. It does not while anything is staged, without a common ancestor, or
- * where the merge would change a file left in the worktree or put a file in place of its
- * directory. Git's own check still decides: one through a rename or a name that differs only in
- * case is not foreseen here, and then Git refuses the merge and changes nothing.
+ * Whether Git starts a merge of `commit` here while the files `kept`, none of them staged, stay
+ * uncommitted. It does not without a common ancestor, or where the merge would change a file left
+ * in the worktree or put a file in place of its directory. Git's own check still decides: one
+ * through a rename or a name that differs only in case is not foreseen here, and then Git refuses
+ * the merge and changes nothing.
  */
-export async function mergeCanStart({ git, head }, commit, { kept, staged }) {
-  if ([...kept].some(file => staged.has(file))) return false;
+export async function mergeCanStart({ git, head }, commit, kept) {
   const base = line(await git.attempt("merge-base", head, commit));
   if (base === null) return false;
   if (kept.size === 0) return true;
