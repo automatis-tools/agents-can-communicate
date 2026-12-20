@@ -375,6 +375,30 @@ test("a measured place worked in under an empty .git is worked in", async t => {
   asksCommit(await stop("x"), at("repo", "x"));
 });
 
+test("a measured place reached under an empty .git needs only its files read", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, commitIn, stop, turn, idOf, root } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  const nested = path.join(at("repo", "x"), "pkg");
+  await mkdir(path.join(nested, ".git"), { recursive: true });
+  // Its log, read at the turn's start, is a pipe nobody writes to while the call comes there.
+  const log = (await promisify(execFile)("git", ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"],
+    { cwd: at("repo", "x") })).stdout.trim();
+  const kept = await readFile(log);
+  await rm(log);
+  await promisify(execFile)("mkfifo", [log]);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: nested, deadlineAt: Date.now() + 4_000, openSessions: async () => [] }).catch(() => {});
+  await rm(log);
+  await writeFile(log, kept);
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
 test("a place Git did not answer for is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
   const { at, add, edit, stop, idOf, root, base, hook } = await folder(t);
   for (const name of ["x", "y", "z"]) await add("repo", name);

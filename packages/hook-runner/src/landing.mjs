@@ -201,7 +201,10 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     if (!samePlace(real.worktree, place.worktree)) await note(named, (entry, all) => !ofTurn(entry)
       || placeIn(entry.turn.places, real.worktree) ? entry : { ...entry, turn: { ...entry.turn, places: [...entry.turn.places,
         { ...keptOf(real), visited: hasGuest(all, sessionId, open, real.worktree), start: null, pending: true }] } });
-    const here = await hereOf(real), start = here && await startOf(here).catch(() => null);
+    // One the turn only measured, with a log from its start, needs its files alone.
+    const prior = samePlace(real.worktree, place.worktree) ? undefined : placeIn(current.places, real.worktree);
+    const here = await hereOf(real), start = here && await (prior?.measured && prior.start
+      ? marksOf(here).then(marks => ({ ...prior.start, uncommitted: marks })) : startOf(here)).catch(() => null);
     return { place, real: keptOf(real), start };
   }));
   // The arrivals are awaited with the lookups: a failed note there is the call's error at once.
@@ -223,14 +226,13 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       if (noted === undefined || noted.pending !== true) continue;
       if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
       if (real === null) continue;
-      // In the worktree Git found, noted above unless the turn had it: the start goes there. A place
-      // still without a start stays to be measured at the next call there.
+      // The start goes to the worktree Git found; one the turn only measured keeps its log from the turn's
+      // start. A place still without a start is measured at the next call there.
       const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
-      // One the turn only measured is worked in now: its log stays from the turn's start.
       const into = other === undefined ? noted : other.pending || other.measured && start?.uncommitted ? other : null;
       turnPlaces = turnPlaces.flatMap(item => item === noted && into !== noted ? [] : item !== into ? [item] : [{ ...real,
         visited: noted.visited || into.visited || hasGuest(all, sessionId, open, real.worktree),
-        start: into.measured ? { ...into.start ?? start, uncommitted: start.uncommitted } : start, ...start === null && { pending: true } }]);
+        start: into.measured && into.start ? { ...into.start, uncommitted: start.uncommitted } : start, ...start === null && { pending: true } }]);
     }
     return { ...entry, places: recent, home: homeOf(entry, recent), turn: { ...entry.turn, places: turnPlaces } };
   });
