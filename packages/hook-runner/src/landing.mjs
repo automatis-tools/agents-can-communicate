@@ -112,7 +112,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // Until Git said where it is, the start directory is in the worktree its nearest `.git` names.
   const first = checkout === null ? null : keptOf(known ?? { worktree: checkout, commonDir: null });
   const measured = recent.filter(place => place !== known).map(keptOf);
-  const open = new Set((await openSessions()).map(item => item.sessionId));
+  // A turn with no place to judge needs no list of sessions.
+  const open = new Set(first === null && measured.length === 0 ? [] : (await openSessions()).map(item => item.sessionId));
   const at = clock.now();
   // Another open session that works in a place makes it visited, also when it comes later. Only the
   // start worktree is where this session works now: the turn of a peer there is visited.
