@@ -157,12 +157,15 @@ in ACC's own words:
    say so;
 3. create a temporary worktree with a detached HEAD at your branch's head, in a new temporary directory
    outside the repository, merge the peer's commit there, resolve every conflict so that both tasks fully
-   hold, and run the relevant tests;
+   hold, and run the relevant tests, each test command starting inside that temporary worktree in the
+   same command (`cd <dir> && ...`): a shell that returns to its start folder after each call, or a
+   tool or test runner bound to the usual checkout, would test the branch instead;
 4. change your own branch, in your own worktree, so that it merges cleanly with the peer's commit and
    both tasks keep working; commit only your own changes there, never the merge and never the peer's
    commits. Your branch must also keep working without the peer's commit. Check the result with a trial
    merge in each order, each in a new temporary worktree: one at your branch's new head that merges the
-   peer's commit, one at the peer's commit that merges your branch's new head; run the tests in both;
+   peer's commit, one at the peer's commit that merges your branch's new head; run the tests in both,
+   each starting inside its temporary worktree in the same command;
 5. remove the temporary worktrees;
 6. if your branch can only work together with the peer's changes, say so in your answer and in your
    pull request: which commit must be merged before yours;

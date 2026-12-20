@@ -19,13 +19,16 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "Otherwise try the merge apart from your branch: create a temporary worktree with a detached HEAD at your "
     + "branch's head, in a new temporary directory outside the repository, and run "
     + `git merge ${commit} there. Resolve any conflict so that both tasks fully hold, keeping the behaviour, the names `
-    + "and the signatures each task asked for, and run the relevant tests there. Then change your own branch, "
+    + "and the signatures each task asked for, and run the relevant tests there, each test command starting inside "
+    + "that temporary worktree in the same command (cd <dir> && ...): a tool or test runner bound to your usual "
+    + "checkout tests the wrong files. Then change your own branch, "
     + `in that worktree, so that it merges with ${commit} without conflict and both tasks keep working, while `
     + "your branch also keeps working without that commit. Commit only your own changes on your branch: never the "
     + "merge and never the other session's commits. Check the result with a trial merge in each order, each in a "
     + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "
     + `${commit}, and one with a detached HEAD at ${commit} that merges your branch's new head. Run the relevant `
-    + "tests in both, then remove the temporary worktrees. If your branch can only work together with that commit, "
+    + "tests in both, each test command starting inside that temporary worktree in the same command (cd <dir> && ...), "
+    + "then remove the temporary worktrees. If your branch can only work together with that commit, "
     + "say so in your answer and in "
     + `your pull request: ${commit} must be merged before your branch. Do not push or change another branch for this.`;
 }

@@ -101,6 +101,11 @@ test("the trial request keeps the branch apart and names where it is", () => {
   assert.match(text, /never the merge and never the other session's commits/);
   assert.match(text, new RegExp(`${commit} must be merged before your branch`));
   assert.doesNotMatch(text, /run: git merge/, "the first version merged into the branch itself");
+  // A shell that returns to its start folder, or a runner bound to the checkout, would test the branch instead.
+  const inside = "each test command starting inside that temporary worktree in the same command (cd <dir> && ...)";
+  assert.ok(text.includes(`run the relevant tests there, ${inside}`), text);
+  assert.ok(text.includes(`Run the relevant tests in both, ${inside}`), text);
+  assert.match(text, /a tool or test runner bound to your usual checkout tests the wrong files/);
   assert.ok(commitText(worktree).includes(`${whereText(worktree)},`));
 });
 
