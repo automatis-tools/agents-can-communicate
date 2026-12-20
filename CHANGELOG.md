@@ -10,14 +10,14 @@
 - **The second session keeps its branch apart.** It tries the merge with the peer's commit in a
   temporary worktree and changes its own branch until both merge cleanly and both tasks work, so each
   pull request merges in either order. Where its branch needs the peer's commit, it says which one to
-  merge first. A checked pair of commits is not asked about again while later commits leave the common
-  files alone. See [Landing](docs/CLI.md#landing).
+  merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
+  asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
 
 | Development artifact | Value |
 |---|---|
-| Built from | `acc14f236da824d9125e66e37bf97420daeafa1e` |
-| Tarball | `agents-can-communicate-0.18.0.tgz`, 744,745 bytes, 430 files |
-| sha256 | `520b9ba78ec02f1705a94ac5290557b7291faa7bcf3e4adb0e27fe1f373cffb8` |
+| Built from | `a6a49bbf3b114aa2a5842447bd65c62794a2d204` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 745,697 bytes, 430 files |
+| sha256 | `23d08d10d5ea933c980000f23d748d8aa0548ed347b2a415eb1458731c4d5530` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
