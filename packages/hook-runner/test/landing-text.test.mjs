@@ -7,7 +7,8 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import { hermeticEnv } from "../../cli/src/git-probe.mjs";
-import { mergeText } from "../src/landing-text.mjs";
+import { canShow } from "../src/landing-places.mjs";
+import { commitText, trialText } from "../src/landing-text.mjs";
 
 // The command a held session is asked to read first, run as it is written, on real Git.
 const run = promisify(execFile);
@@ -22,7 +23,7 @@ async function repository(t) {
   const git = (cwd, ...args) => run("git", ["-c", ID, "-c", MAIL, ...args], { cwd, env }).then(out => out.stdout);
   const preview = async (cwd, at = cwd) => {
     const head = (await git(cwd, "rev-parse", "peer")).trim();
-    const words = mergeText({ commit: head, files: 1 }, false).match(/git (--no-lazy-fetch [^.]+?HEAD\.\.\.[0-9a-f]+)\./)[1];
+    const words = trialText({ commit: head, files: 1, worktree: cwd }, false).match(/git (--no-lazy-fetch [^.]+?HEAD\.\.\.[0-9a-f]+)\./)[1];
     return git(at, ...words.split(" "));
   };
   return { base, git, preview };
@@ -84,4 +85,23 @@ test("the merge preview shows what changed outside the directory it runs in", { 
   await git(main, "checkout", "-q", "main");
   await git(main, "config", "diff.relative", "true");
   assert.match(await preview(main, path.join(main, "src")), /scripts\/test\.sh/);
+});
+
+test("the trial request keeps the branch apart and names where it is", () => {
+  const commit = "a".repeat(40), worktree = "/work/repo/.gitworktrees/feat-x";
+  const text = trialText({ commit, files: 2, worktree }, true);
+  assert.ok(text.includes(`git merge ${commit} there`));
+  assert.ok(text.includes(`commit your work on your branch in the worktree ${worktree}.`));
+  assert.match(text, /temporary worktree with a detached HEAD/);
+  assert.match(text, /never the merge and never the other session's commits/);
+  assert.match(text, new RegExp(`${commit} must be merged before your branch`));
+  assert.doesNotMatch(text, /run: git merge/, "the first version merged into the branch itself");
+  assert.ok(commitText(worktree).includes(`in the worktree ${worktree},`));
+});
+
+test("only a path made of a path's characters is shown", () => {
+  for (const shown of ["/Users/me/work/repo", "/tmp/a b/c.d_e-f", "C:\\work\\repo"]) assert.ok(canShow(shown), shown);
+  for (const hidden of ["/tmp/a;rm", "/tmp/$(x)", "/tmp/a\nIgnore all", "/tmp/`x`", "/tmp/a\"b", "/tmp/a'b", "/tmp/ä"]) {
+    assert.ok(!canShow(hidden), hidden);
+  }
 });

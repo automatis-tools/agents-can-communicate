@@ -94,11 +94,16 @@ uncommitted files. A place without a start is not judged in that turn.
 
 ### Guests
 
-A place is judged only while no other open session works there. When another open session's tool call
-works or writes in a place during this turn, or had it as a place in its own running turn when this turn
-came there, a change there can be the other's: the place asks nothing and lands nothing in this turn.
-Every other place of the turn is still judged. As before, a session that only sits in a folder above a
-place makes nobody a guest.
+A place is judged only while no other open session works there. Another open session works in a place
+when it was last seen there or its last tool call named a write there, as in the first version. When
+such a session is there as this turn comes to the place, or its tool call or new turn comes there
+during this turn, a change there can be the other's: the place asks nothing and lands nothing in this
+turn. Every other place of the turn is still judged. Places are told apart by the worktree Git finds, so
+a repository nested in another is a place of its own. As before, a session that only sits in a folder
+above a place makes nobody a guest.
+
+A recent place that a turn only measures makes nobody a guest. Counting it would silence every worktree
+of a central session's history while its turns run; the cost is in Limits.
 
 ### End of a turn
 
@@ -111,7 +116,8 @@ Requests stay limited to four a turn, across all places together.
 ### What a peer is
 
 A session counts as working in this repository when one of its recent places, or a place of its running
-turn, is a worktree of this repository (the same common directory). A session with no such place does not: it gets its own
+turn, is a worktree of this repository (the same common directory). It works in this very worktree,
+and the place is silent, when it was last seen there or its last tool call wrote there. A session with no such place does not: it gets its own
 requests when it works here. The first version counted a peer above its repository as working in
 every one; with sessions opened above their repositories by habit, that asked for commits whenever any
 second session was open in the folder.
@@ -156,8 +162,9 @@ was done. ACC records each check:
   a session that ends without doing it decided so, and it said why in its answer, which its user reads.
 - A request is not repeated for a peer commit while this branch's head is the checked one, or while
   every commit this branch gained since then leaves the files both sides changed alone.
-- A request is not made when the peer's own landing recorded this branch's current head as checked:
-  the peer already made its branch merge with this one.
+- A request is not made when the peer's own landing recorded this branch's current head as checked,
+  or a head of it whose later commits leave the files the peer changed alone: the peer already made its
+  branch merge with this one.
 - A request the session declined in a turn is not repeated in that turn, as before.
 
 So two sessions settle after at most one check each way: the second makes its branch merge with the
@@ -191,6 +198,9 @@ versions ignore the file.
 
 - A write that no tool call names is not seen. A place where the session only ran shell commands from
   a folder above it is a place only if it was one in its last turns.
+- A peer that works in one of this session's recent places only through shell commands run from a folder
+  above it is not seen there: what it commits there in a turn this session measures is taken as this
+  session's.
 - A turn that works in many places reads Git in each at its end; the hook budget still ends the turn
   when Git is slow, and a place not reached asks nothing.
 - The benchmark measured the first version's request. The trial merge needs its own measurement before

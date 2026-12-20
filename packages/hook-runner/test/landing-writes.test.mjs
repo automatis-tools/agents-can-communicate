@@ -16,7 +16,8 @@ test("a guest that writes a file here by its path counts, from wherever it runs"
   await write("a", "shared.txt", "b's\n");
   assert.equal(await stop("a"), "");
   await write("b", "shared.txt", "b's own\n");
-  assert.equal(await stop("b"), "", "its own turn went away from home");
+  assert.match(await stop("b"), /Commit your work on your current branch in the worktree [^ ]+\/b,/,
+    "its own place is still judged");
 });
 
 test("a guest already away from home that writes here counts", async t => {

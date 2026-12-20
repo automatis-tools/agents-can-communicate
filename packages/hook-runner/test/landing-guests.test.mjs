@@ -97,7 +97,7 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
   // The state was read before the clock is, and Git is after it: b's hook runs in between.
   assert.equal(await end(() => {
     const now = JSON.parse(readFileSync(file, "utf8"));
-    now.sessions[a].turn.visited = true;
+    now.sessions[a].turn.places = now.sessions[a].turn.places.map(place => ({ ...place, visited: true }));
     writeFileSync(file, JSON.stringify(now));
     return time();
   }), null);
@@ -126,19 +126,15 @@ for (const [what, come] of [["a tool call", (hook, cwd) => hook("beforeTool", "b
   });
 }
 
-test("a peer whose new place could not be read is not said to work where it was opened", async t => {
+test("a peer whose new place could not be read still works in its recent places", async t => {
   const { base, root, side, hook, turn, write, stop } = await repository(t);
   const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
   await hook("beforeTool", "b", { cwd: side.a });
   await noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId,
     period: "any", deadlineAt: Date.now() + 60_000, cwd: path.join(base, "gone"), openSessions: async () => [] });
   await turn("a");
-  await write("a", "shared.txt", "perhaps b's\n");
-  assert.equal(await stop("a"), "");
-  await hook("beforeTool", "b");
-  await turn("a");
-  await write("a", "other.txt", "a's\n");
-  assert.match(await stop("a"), /Commit your work/, "now it is known to work elsewhere");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/, "b left, and its own worktree is in this repository");
 });
 
 test("a peer is known to be here also when Git did not answer it", async t => {

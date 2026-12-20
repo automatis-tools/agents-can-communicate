@@ -6,7 +6,7 @@ import test from "node:test";
 import { noteTurnStart } from "../src/landing.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
-// Where a session works: only a turn at home, the checkout of the session's first turn, is judged.
+// Where a session works: each worktree a turn works in is judged, wherever the session was opened.
 async function room(t) {
   const fixture = await repository(t);
   const { base, repo, git, hook, turn } = fixture;
@@ -21,19 +21,20 @@ async function room(t) {
     stop: name => fixture.stop(name, { cwd: at(name) }) };
 }
 
-test("sessions opened above the repository are never held, and land nothing", async t => {
+test("sessions opened above the repository are judged in the worktrees they work in", { skip: OLD_GIT }, async t => {
   const { git, at, add, tool, write, stop, state } = await room(t);
   for (const name of ["x", "y"]) {
     await add(name);
     await tool(name);
     await write(name);
   }
-  assert.equal(await stop("x"), "");
+  assert.match(await stop("x"), /Commit your work on your current branch in the worktree [^ ]+added-x,/);
   await git(at("x"), "commit", "-q", "-a", "-m", "x");
   assert.equal(await stop("x"), "");
   await git(at("y"), "commit", "-q", "-a", "-m", "y");
-  assert.equal(await stop("y"), "");
-  assert.deepEqual(landings(await state()), []);
+  const landed = await git(at("x"), "rev-parse", "HEAD");
+  assert.ok((await stop("y")).includes(`git merge ${landed} there`));
+  assert.deepEqual(landings(await state()).map(item => item.commit), [landed]);
 });
 
 test("a peer last seen above the repository may work in it", async t => {
@@ -43,32 +44,28 @@ test("a peer last seen above the repository may work in it", async t => {
   assert.match(await stop("a"), /Commit your work/);
 });
 
-test("a turn that works away from home asks for nothing and lands nothing", async t => {
-  const { base, hook, turn, write, commit, stop, state } = await repository(t);
+test("a tool call above the repository leaves the turn's place judged", async t => {
+  const { base, hook, write, commit, stop, state } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
-  await commit("a");
+  const head = await commit("a");
   await hook("beforeTool", "a", { cwd: base });
   await write("a", "other.txt", "a's\n");
-  assert.equal(await stop("a"), "");
-  assert.deepEqual(landings(await state()), []);
-  // The next turn at home is judged again; what the turn away left is not its work.
-  await turn("a");
-  assert.equal(await stop("a"), "");
-  await turn("a");
-  await write("a", "shared.txt", "uno\n");
   assert.match(await stop("a"), /Commit your work/);
+  assert.deepEqual(landings(await state()), []);
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => item.commit), [head]);
 });
 
-test("a turn that ends away from home asks for nothing", async t => {
+test("a turn that ends above its place is judged there", async t => {
   const { base, write, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
-  assert.equal(await stop("a", { cwd: base }), "");
+  assert.match(await stop("a", { cwd: base }), /Commit your work/);
 });
 
 test("a turn that starts where no directory is any more is not judged by the one before", async t => {
   const { base, root, write, stop, state, turn } = await repository(t);
   const [sessionId, { turn: { period } }] = Object.entries((await state()).sessions)
-    .find(([, item]) => item.home?.checkout?.endsWith("a"));
+    .find(([, item]) => item.places?.[0]?.worktree?.endsWith("a"));
   await write("a", "shared.txt", "the user's edit between two turns\n");
   await noteTurnStart({ root, clock: { now: () => new Date().toISOString(), monotonic: () => performance.now() },
     sessionId, period, deadlineAt: Date.now() + 60_000, cwd: path.join(base, "gone"), openSessions: async () => [] });

@@ -262,3 +262,11 @@ export async function countMissing({ git, head }, commit, files, shared) {
   }
   return theirs.filter(change => last.get(change.split("\n", 1)[0]) !== change).length;
 }
+
+/** The files that differ between two commits, as one side's own changes since a check: null when Git cannot say. */
+export async function changedBetween({ git }, from, to) {
+  if (!COMMIT_ID.test(from) || !COMMIT_ID.test(to)) return null;
+  const text = await git.attempt("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+    from, to);
+  return text === null ? null : names(text);
+}

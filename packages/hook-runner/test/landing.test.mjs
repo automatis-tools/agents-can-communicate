@@ -6,7 +6,7 @@ import test from "node:test";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Who is asked to commit or merge at the end of a turn, and who is left alone.
-test("the second session to finish is held until it merged the first one's commit", { skip: OLD_GIT }, async t => {
+test("the second session to finish is held until its branch merges with the first one's commit", { skip: OLD_GIT }, async t => {
   const { side, git, write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\ntwo\nthree\n");
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
@@ -17,19 +17,23 @@ test("the second session to finish is held until it merged the first one's commi
 
   const held = await stop("b");
   // A shortened id could also be the name of a fetched tag.
-  for (const command of ["--no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative --submodule=short --ignore-submodules=none HEAD...",
-    "merge "]) assert.ok(held.includes(`git ${command}${landed}.`), held);
+  assert.ok(held.includes("git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative "
+    + `--submodule=short --ignore-submodules=none HEAD...${landed}.`), held);
+  assert.ok(held.includes(`git merge ${landed} there`), held);
+  assert.ok(held.includes(`in the worktree ${side.b}`), held);
   assert.match(held, /commit your work on your branch/);
-  assert.match(held, /You both changed one file\./);
+  assert.match(held, /You both changed one file in the worktree /);
+  assert.match(held, /never the merge and never the other session's commits/);
 
   await commit("b");
-  await assert.rejects(git(side.b, "merge", landed), "the fixture must really conflict");
-  await write("b", "shared.txt", "ONE uno\ntwo\nthree\n");
-  await commit("b", "merge");
+  await assert.rejects(git(side.b, "merge-tree", "--write-tree", "side-b", landed), "the fixture must really conflict");
+  // What the agent is asked for: its own branch changed so that it merges, without the other commit.
+  await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
+  await commit("b", "keep apart");
   assert.equal(await stop("b"), "");
-  // The first branch is contained in the second, so it has nothing to do again.
+  await git(side.b, "merge-tree", "--write-tree", "side-b", landed);
+  await assert.rejects(git(side.b, "merge-base", "--is-ancestor", landed, "side-b"));
   assert.equal(await stop("a"), "");
-  await git(side.a, "merge", "--ff-only", "side-b");
 });
 
 test("a session that read something after its commit is held as well", { skip: OLD_GIT }, async t => {
