@@ -33,7 +33,8 @@ export function placeAt(checkout, seen, deadlineAt) {
 }
 
 /** Where a place stands now: the end of HEAD's log and the marks of uncommitted files. */
-export const startOf = async here => ({ log: await readLogEnd(here), uncommitted: await marksOf(here) });
+export const startOf = async (here, { files = true } = {}) => ({ log: await readLogEnd(here),
+  uncommitted: files ? await marksOf(here) : null });
 
 /** The marks of a place's uncommitted files now; null when Git cannot say. */
 export const marksOf = async here => (await readUncommitted(here))?.marks ?? null;
@@ -115,8 +116,7 @@ export const measure = (places, seen, deadlineAt, { files = true } = {}) => Prom
   if (real === null || !samePlace(real.worktree, place.worktree)) {
     return { place, real: real && keptOf(real), start: null, gone: real === null && await isGone(place) };
   }
-  const start = files ? startOf(real.here) : readLogEnd(real.here).then(log => ({ log, uncommitted: null }));
-  return { place, real: keptOf(real), start: await start.catch(() => null) };
+  return { place, real: keptOf(real), start: await startOf(real.here, { files }).catch(() => null) };
 }));
 
 export const unique = places => places.reduce((all, place) => placeIn(all, place.worktree) === undefined ? [...all, place] : all, []);

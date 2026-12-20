@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -248,32 +248,45 @@ export async function changedBetween({ git }, from, to) {
   return text === null ? null : names(text);
 }
 
+// Settings that change what a merge finds: a driver, renames, renormalizing, attributes from elsewhere.
+const MERGE_SETTINGS = "^(merge\\.(renormalize|renames|directoryrenames|renamelimit)|merge\\..+\\.(driver|recursive)"
+  + "|core\\.attributesfile|diff\\.(renames|renamelimit))$";
+
 /**
- * Whether the commits `ours` and `theirs` merge without a conflict, as Git's own merge finds: null
- * when that is not known. Git runs in a temporary repository of ACC's own, which borrows the
- * repository's objects and is removed after: the repository gets no object, and its configuration,
- * which can name a merge driver or a filter, is never read. Neither is the user's or the system's.
- * Attributes come from `ours`, so a file committed as binary still merges as one; a driver they
- * name that this Git does not know merges as text.
+ * Whether the commits `ours` and `theirs` merge without a conflict in both orders, as Git in the
+ * repository finds: null when that is not known. Git runs in a temporary repository of ACC's own, which
+ * borrows the repository's objects, its shallow boundary and its own attributes file, and is removed
+ * after: the repository gets no object, and no configuration is read, so no driver or filter it names
+ * runs. Where a setting would change what the merge finds, nothing is known. Each order takes the
+ * attributes of the commit it starts at.
  */
 export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, theirs) {
-  if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs)) return null;
+  if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs) || ours.length !== theirs.length) return null;
   let dir = null;
   try {
-    const format = line(await (await gitIn(worktree, deadlineAt)).attempt("rev-parse", "--show-object-format"));
-    if (!/^(?:sha1|sha256)$/.test(format ?? "")) return null;
+    // Exit code 1: none of them is set.
+    if (await (await gitIn(worktree, deadlineAt)).ask("config", "--get-regexp", MERGE_SETTINGS) !== null) return null;
     dir = await mkdtemp(path.join(tmpdir(), "acc-landing-trial-"));
     await mkdir(path.join(dir, "objects", "info"), { recursive: true });
     await mkdir(path.join(dir, "refs"));
+    await mkdir(path.join(dir, "info"));
     await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
-    await writeFile(path.join(dir, "config"),
-      `[core]\n\trepositoryformatversion = 1\n\tbare = true\n[extensions]\n\tobjectFormat = ${format}\n`);
+    await writeFile(path.join(dir, "config"), "[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
+      + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
     // One quoted line: a path can hold the list separator, and in a file also a line end.
     await writeFile(path.join(dir, "objects", "info", "alternates"), `${quoted(path.join(commonDir, "objects"))}\n`);
-    const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_SOURCE: ours });
-    // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
-    return await git.ask("merge-tree", "--write-tree", "--no-messages", ours, theirs) !== null;
+    for (const file of [["info", "attributes"], ["shallow"]]) {
+      await copyFile(path.join(commonDir, ...file), path.join(dir, ...file)).catch(error => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+    const clean = async (from, to) => {
+      const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_SOURCE: from });
+      // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
+      return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
+    };
+    return await clean(ours, theirs) && await clean(theirs, ours);
   } catch {
     return null;
   } finally {

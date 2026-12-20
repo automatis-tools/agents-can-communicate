@@ -224,8 +224,10 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     });
     for (const { place, real, start, none } of arrivals) {
       const noted = placeIn(turnPlaces, place.worktree);
+      // Another call can have measured it first: its start stays.
+      if (noted === undefined || noted.pending !== true) continue;
       if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
-      if (noted === undefined || real === null) continue;
+      if (real === null) continue;
       // Git can find a directory in another worktree than its nearest `.git` names: that is where it works.
       const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
       turnPlaces = turnPlaces.flatMap(item => item !== noted ? [item] : other !== undefined ? [] : [{ ...real,

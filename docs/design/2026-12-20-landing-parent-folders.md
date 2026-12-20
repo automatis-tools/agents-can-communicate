@@ -179,10 +179,13 @@ was done. ACC records each check:
   this branch's head and the peer's commit now merge without a conflict. Only then is the pair recorded
   as **checked**. A declined trial leaves the branches as they were and records nothing, so either side
   is asked again later. Git's `merge-tree` runs in a temporary repository of ACC's own: its objects
-  directory borrows the repository's objects through one quoted alternates line, its configuration is
-  ACC's, and Git reads no configuration of the repository, the user or the system. The repository gets
-  no object, and no merge driver or filter that configuration names runs. Attributes come from the
-  branch's commit, so a file committed as binary merges as one; a driver they name merges as text.
+  directory borrows the repository's objects through one quoted alternates line, it takes the
+  repository's shallow boundary and `info/attributes`, its configuration is ACC's, and Git reads no
+  configuration of the repository, the user or the system. The repository gets no object, and no merge
+  driver or filter runs. The pair merges only if it merges in both orders, each with the attributes of
+  the commit it starts at. A repository whose configuration sets a merge driver, rename or
+  renormalize setting, or an attributes file elsewhere gets no check: the temporary repository could
+  not merge as it would.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since
   leave the files the peer changed alone, and the commits the peer gained since leave the files this
   branch changed alone. No request is made while one holds.

@@ -287,8 +287,9 @@ One request is made once a turn, since a session that ends again without doing i
 worktree of a turn holds it at most four times; then that worktree asks nothing more in that turn, as on
 an error or a slow Git. A held turn is another model call, so it uses the session's tokens. When the turn
 ends, ACC asks Git, in a temporary repository of its own that reads none of the repository's
-configuration, whether the branch and the peer's commit now merge without a conflict; only then is
-the pair recorded as checked. A checked branch is not asked about that commit again while its new
+configuration, whether the branch and the peer's commit now merge without a conflict in both orders;
+only then is the pair recorded as checked. A repository whose configuration sets a merge driver or
+another merge setting gets no such check. A checked branch is not asked about that commit again while its new
 commits leave the files both changed alone, and neither is the peer's branch that the check was made
 against. A declined trial records nothing, and either side is asked again later.
 

@@ -269,3 +269,27 @@ test("a place Git did not answer for is measured at the next tool call there", {
   await writeFile(path.join(at("repo", "z"), "shared.txt"), "x's\n");
   asksCommit(await stop("x"), at("repo", "z"));
 });
+
+test("a second call that read a place as not yet measured keeps the start another call took", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, stop, idOf, root, base, hook } = await folder(t);
+  for (const name of ["x", "y", "z", "w"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  const link = path.join(at("repo", "z"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  const call = (cwd, extra) => noteToolCall({ root, clock: { now: () => new Date().toISOString() }, cwd,
+    sessionId: undefined, deadlineAt: Date.now() + 1_500, openSessions: async () => [], ...extra });
+  await call(at("repo", "z"), { sessionId: await idOf("x") }).catch(() => {});
+  await writeFile(link, kept);
+  // Two calls at once: the second read the place as not yet measured; the first measured it and its
+  // tool changed a file there before the second measured it.
+  await call(at("repo", "z"), { sessionId: await idOf("x"), deadlineAt: Date.now() + 60_000,
+    targets: [path.join(at("repo", "w"), "new.txt")], openSessions: async () => {
+      await hook("beforeTool", "x", { cwd: at("repo", "z"), tool: "Edit", targets: [path.join(at("repo", "z"), "shared.txt")] });
+      await writeFile(path.join(at("repo", "z"), "shared.txt"), "x's\n");
+      return [];
+    } });
+  asksCommit(await stop("x"), at("repo", "z"));
+});

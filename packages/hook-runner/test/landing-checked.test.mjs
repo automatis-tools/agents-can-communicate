@@ -90,7 +90,7 @@ test("checking a pair writes no object to the repository", { skip: OLD_GIT }, as
   assert.ok(Object.values((await state()).sessions).some(item => item.checked.some(pair => pair.head === kept)));
 });
 
-test("the check of a merge runs no program the repository configures", { skip: OLD_GIT }, async t => {
+test("a repository with merge settings of its own runs none of them and records no check", { skip: OLD_GIT }, async t => {
   const { repo, base, git, write, commit, stop, state } = await trial(t);
   const marker = path.join(base, "driver-ran");
   await git(repo, "config", "merge.mark.driver", `touch '${marker}'; false`);
@@ -99,8 +99,48 @@ test("the check of a merge runs no program the repository configures", { skip: O
   await commit("b", "keep apart");
   assert.equal(await stop("b"), "");
   assert.equal(existsSync(marker), false, "Git reads none of the repository's configuration for it");
-  assert.ok(Object.values((await state()).sessions).some(item => item.checked.length === 1),
-    "a driver Git does not know merges as text");
+  assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0),
+    "a merge the check cannot make as the repository would is no check");
+});
+
+test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {
+  const { repo, write, commit, stop, state } = await trial(t);
+  await writeFile(path.join(repo, ".git", "info", "attributes"), "shared.txt -merge\n");
+  await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
+  await commit("b", "keep apart");
+  assert.equal(await stop("b"), "");
+  assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0),
+    "a file marked not to merge conflicts as Git in the repository finds");
+});
+
+test("a pair merges only if it merges in both orders, each with its own attributes", { skip: OLD_GIT }, async t => {
+  const { repo, side, git, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  // Only the peer's commit marks the file as one not to merge line by line.
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  await write("b", ".gitattributes", "shared.txt -merge\n");
+  const theirs = await commit("b");
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), false);
+  assert.ok(git);
+});
+
+test("a shallow clone's branches are checked from where its history ends", { skip: OLD_GIT }, async t => {
+  const { base, repo, gitWith } = await repository(t);
+  const git = gitWith({});
+  const clone = path.join(base, "shallow");
+  // A history longer than the clone keeps: the parent of where it ends is missing there.
+  await git(repo, "commit", "-q", "--allow-empty", "-m", "more history");
+  await git(base, "clone", "-q", "--depth", "1", `file://${repo}`, clone);
+  for (const [branch, text] of [["x", "X\ntwo\nthree\n"], ["y", "one\ntwo\nY\n"]]) {
+    await git(clone, "checkout", "-q", "-b", branch, "main");
+    await writeFile(path.join(clone, "shared.txt"), text);
+    await git(clone, "commit", "-q", "-am", branch);
+  }
+  const [x, y] = await Promise.all(["x", "y"].map(branch => git(clone, "rev-parse", branch)));
+  const here = { worktree: clone, commonDir: path.join(clone, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, x, y), true);
 });
 
 test("a repository whose path holds a list separator or a line end is checked too", { skip: OLD_GIT || process.platform === "win32" }, async t => {
