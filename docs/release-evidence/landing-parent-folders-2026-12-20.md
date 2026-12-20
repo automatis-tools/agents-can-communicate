@@ -16,8 +16,9 @@ is in [docs/design/2026-12-20-landing-parent-folders.md](../design/2026-12-20-la
   merge in a temporary detached worktree and changes its own branch until both merge cleanly in
   either order. Where its branch needs the peer's commit, it says which one must be merged first.
 - A pair of commits counts as checked only when Git finds that the two merge without a conflict once
-  the turn ends. Git runs that check in a temporary repository of ACC's own that borrows the
-  repository's objects and reads no configuration of the repository, the user or the system. A checked pair, recorded by either session, is not asked about again
+  the turn ends. Git runs that check, in both orders, in a temporary repository of ACC's own that
+  borrows the repository's objects and shallow boundary and reads no configuration of the repository,
+  the user or the system; a repository with merge settings of its own gets no check. A checked pair, recorded by either session, is not asked about again
   while later commits on each side leave the other side's files alone. A declined trial records nothing.
 - The agent checks its final branch with a trial merge in each order. Each worktree of a turn has its
   own four requests. The path in the text is marked as only a directory name.
@@ -26,9 +27,9 @@ is in [docs/design/2026-12-20-landing-parent-folders.md](../design/2026-12-20-la
 
 ## Development candidate
 
-- Source: clean commit `96a2f0ee528c09de4be261eb6e1bf4f204e87caa`.
-- `agents-can-communicate-0.18.0.tgz`, 746,240 bytes, 430 files.
-- SHA-256: `8e022a80c5990694acbddd0e19942409105ae29b5efba6825bb5a05bc0d2c987`.
+- Source: clean commit `b6bbeb19ea662c6f6ce832e01591ec5d08ebec1f`.
+- `agents-can-communicate-0.18.0.tgz`, 746,523 bytes, 430 files.
+- SHA-256: `4b1fdf1d6f83beee085f5797db2ac79bcc0c2b71df8a59e0cdb3905ebc1bedd1`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS with Node 24.22.2.
@@ -50,8 +51,9 @@ Codex was not run end to end: its hook trust needs an interactive confirmation.
   worked and measured places.
 - `packages/hook-runner/test/landing-checked.test.mjs`: checked pairs from either side and later
   commits on other files, a declined trial, no object written to the repository (also for a
-  criss-cross merge, where Git makes a merge base of its own), no merge driver run, and a repository
-  path with a list separator and a line end.
+  criss-cross merge, where Git makes a merge base of its own), no merge driver run and no check where
+  one is set, attributes outside the commits, one-sided attributes in the reverse order, a shallow
+  clone, and a repository path with a list separator and a line end.
 - `packages/hook-runner/test/landing-state.test.mjs`: the first version's state, recent places
   and kept landings.
 - Updated landing, guest, place, write and text tests for the trial merge and the stricter path
