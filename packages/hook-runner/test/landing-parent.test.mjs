@@ -251,6 +251,48 @@ test("a second tool call that read a place as measured keeps the first one's sta
   assert.ok(base);
 });
 
+test("a measured place worked in is measured while Git looks elsewhere for a place that does not answer", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, commitIn, stop, turn, idOf, root, base } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  const link = path.join(at("repo", "z"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "x"), targets: [path.join(at("repo", "z"), "new.txt")], deadlineAt: Date.now() + 6_000,
+    openSessions: async () => [] }).catch(() => {});
+  await writeFile(link, kept);
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
+test("a measured place whose files were not read is measured at the next call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, commitIn, stop, turn, hook, idOf, root, base } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  const link = path.join(at("repo", "x"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "x"), deadlineAt: Date.now() + 6_000, openSessions: async () => [] }).catch(() => {});
+  await writeFile(link, kept);
+  await hook("beforeTool", "x", { cwd: at("repo", "x"), tool: "Bash" });
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
 test("a place Git did not answer for is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
   const { at, add, edit, stop, idOf, root, base, hook } = await folder(t);
   for (const name of ["x", "y", "z"]) await add("repo", name);

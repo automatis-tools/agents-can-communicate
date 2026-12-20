@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -126,6 +126,31 @@ test("an attributes file that is a pipe leaves the merge unknown and the check o
   const outcome = await Promise.race([mergesCleanly(here, ours, theirs),
     new Promise(resolve => setTimeout(resolve, 10_000, "stuck").unref())]);
   assert.equal(outcome, null);
+});
+
+test("a repository that merges only by fast-forward records no check", { skip: OLD_GIT }, async t => {
+  const { repo, git, write, commit, stop, state } = await trial(t);
+  await git(repo, "config", "merge.ff", "only");
+  await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
+  await commit("b", "keep apart");
+  assert.equal(await stop("b"), "");
+  assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0));
+});
+
+test("an attributes file larger than one a person keeps leaves the merge unknown", { skip: OLD_GIT }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  const attributes = path.join(repo, ".git", "info", "attributes");
+  await mkdir(path.dirname(attributes), { recursive: true });
+  await writeFile(attributes, "");
+  await truncate(attributes, 2 << 20);
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), null);
+  await truncate(attributes, 0);
+  assert.equal(await mergesCleanly(here, ours, theirs), true);
 });
 
 test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {

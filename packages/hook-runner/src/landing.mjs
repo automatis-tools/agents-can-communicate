@@ -138,7 +138,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
     const moved = found.real === null || samePlace(found.real.worktree, first.worktree) ? [] : [found.real.worktree];
     await settle([found], moved, found.real);
   }
-  // A place the turn only measures needs its log alone: its files are read when the turn comes there.
+  // A place the turn only measures needs its log alone; its files are read when the turn comes there.
   if (measured.length > 0) await settle(await measure(measured, seen, shareOf(deadlineAt), { files: false }));
 }
 
@@ -189,15 +189,22 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       ({ worktree: place.worktree, commonDir: place.commonDir, visited: hasGuest(all, sessionId, open, place.worktree),
         start: null, pending: true }))] } });
   const seen = {};
-  // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
   const share = shareOf(deadlineAt);
+  const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
+  // A measured place worked in now has its files read beside Git's lookups; unread, the next call retries.
+  const promoted = current === null ? [] : unique(named.filter(place => place !== null && !place.asked
+    && placeIn(current.places, place.worktree)?.measured));
+  const measuring = Promise.all(promoted.map(async place => {
+    const here = await hereOf(place), { start } = placeIn(current.places, place.worktree);
+    const marks = here === null ? null : await marksOf(here).catch(() => null);
+    return marks === null ? null : { worktree: place.worktree, start: start && { ...start, uncommitted: marks } };
+  }));
+  // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
   const found = await Promise.all(named.map(place => place?.asked
     ? placeAt(place.worktree, seen, share).catch(() => place) : place));
   const places = unique(found.filter(place => place && !place.asked));
-  const promoted = current === null ? [] : places.filter(place => placeIn(current.places, place.worktree)?.measured);
   const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
   if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
-  const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
   // A place the turn comes to now is measured from before the tool's change, where Git found it.
   const arrivals = await Promise.all(coming.map(async place => {
     const real = found[named.indexOf(place)];
@@ -207,24 +214,17 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     const here = await hereOf(real);
     return { place, real: keptOf(real), start: here === null ? null : await startOf(here).catch(() => null) };
   }));
-  // Its log stays measured from the turn's start: a commit the turn wrote from the shell is still its own.
-  const now = await Promise.all(promoted.map(async place => {
-    const here = await hereOf(place);
-    const noted = placeIn(current.places, place.worktree);
-    const marks = here === null ? null : await marksOf(here).catch(() => null);
-    return { worktree: place.worktree, start: noted.start ? { ...noted.start, uncommitted: marks } : null };
-  }));
+  const now = (await measuring).filter(Boolean);
   await note(found, (entry, all) => {
     const recent = places.reduceRight(rememberPlace, entry.places);
     if (!ofTurn(entry)) return { ...entry, places: recent, home: homeOf(entry, recent) };
     let turnPlaces = entry.turn.places.map(item => {
       const fresh = now.find(other => samePlace(other.worktree, item.worktree));
-      // Another call can have come there first: its start stays.
       return fresh === undefined || !item.measured ? item : { ...item, measured: false, start: fresh.start };
     });
     for (const { place, real, start, none } of arrivals) {
       const noted = placeIn(turnPlaces, place.worktree);
-      // Another call can have measured it first: its start stays.
+      // Another call can have measured it first, as here or above: its start stays.
       if (noted === undefined || noted.pending !== true) continue;
       if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
       if (real === null) continue;

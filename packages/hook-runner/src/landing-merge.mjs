@@ -8,12 +8,14 @@ import { COMMIT_ID, gitIn, NO_PROGRAMS } from "./landing-git.mjs";
 // Whether a branch and a commit merge, as Git in the repository finds. Like every other read of
 // landing, it writes no object to the repository and runs none of its programs.
 
-// Settings that change what a merge finds: a driver, the default one, renames, renormalizing,
-// attributes from elsewhere.
-const MERGE_SETTINGS = "^(merge\\.(default|renormalize|renames|directoryrenames|renamelimit)"
+// Settings that change what a merge finds or whether it runs: a driver, the default one, renames,
+// renormalizing, fast-forward only, attributes from elsewhere.
+const MERGE_SETTINGS = "^(merge\\.(default|ff|renormalize|renames|directoryrenames|renamelimit)"
   + "|merge\\..+\\.(driver|recursive)|core\\.attributesfile|diff\\.(renames|renamelimit))$";
 // A pipe is opened without waiting for a writer, and a link is not followed.
 const AT_ONCE = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+// More than this of a file is no attributes file or shallow boundary a person keeps.
+const FILE_BYTES = 1 << 20;
 
 /**
  * Whether the commits `ours` and `theirs` merge without a conflict in both orders, as Git in the
@@ -53,7 +55,8 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
   }
 }
 
-// A file of the repository's own, copied if it is there: false for anything but a plain file.
+// A file of the repository's own, copied if it is there: false for anything but a plain file of
+// at most FILE_BYTES, counted as it is read.
 async function copyPlain(from, to) {
   const file = await open(from, AT_ONCE).catch(error => {
     if (error.code === "ENOENT") return undefined;
@@ -63,7 +66,13 @@ async function copyPlain(from, to) {
   if (file === null) return false;
   try {
     if (!(await file.stat()).isFile()) return false;
-    await writeFile(to, await file.readFile());
+    const buffer = Buffer.alloc(FILE_BYTES + 1);
+    let length = 0;
+    for (let read = -1; read !== 0 && length <= FILE_BYTES; length += read) {
+      ({ bytesRead: read } = await file.read(buffer, length, buffer.length - length, length));
+    }
+    if (length > FILE_BYTES) return false;
+    await writeFile(to, buffer.subarray(0, length));
     return true;
   } finally {
     await file.close();
