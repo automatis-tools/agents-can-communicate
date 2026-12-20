@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { devNull, tmpdir } from "node:os";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { runExecutable } from "@agents-can-communicate/adapter-sdk";
@@ -15,20 +14,20 @@ const FILES_COMPARED = 2_000;
 // More common files than this are not looked up one by one in the branch's history.
 const FILES_LOOKED_UP = 50;
 // Only this goes back to Git as an argument.
-const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // The entries HEAD's log gets when somebody writes a commit here. A checkout, a
 // reset, a pull and a fast-forward move HEAD to commits made elsewhere.
 const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
 
 // A repository's own configuration can name programs that reading commands start, and a file
 // that diffs open (which can be a network share).
-const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
+export const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
 
 /**
  * Git in one directory: its output. A failure is an error, never an empty answer. `ask` gives
  * null where Git says no, which is exit code 1, and `attempt` gives null for every failure.
  */
-async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS, extra = {}) {
+export async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS, extra = {}) {
   const file = await installedGit();
   // No transport is allowed, so even a Git that fetches lazily (before 2.44) starts none that a
   // partial clone's configuration names.
@@ -247,53 +246,3 @@ export async function changedBetween({ git }, from, to) {
     from, to);
   return text === null ? null : names(text);
 }
-
-// Settings that change what a merge finds: a driver, renames, renormalizing, attributes from elsewhere.
-const MERGE_SETTINGS = "^(merge\\.(renormalize|renames|directoryrenames|renamelimit)|merge\\..+\\.(driver|recursive)"
-  + "|core\\.attributesfile|diff\\.(renames|renamelimit))$";
-
-/**
- * Whether the commits `ours` and `theirs` merge without a conflict in both orders, as Git in the
- * repository finds: null when that is not known. Git runs in a temporary repository of ACC's own, which
- * borrows the repository's objects, its shallow boundary and its own attributes file, and is removed
- * after: the repository gets no object, and no configuration is read, so no driver or filter it names
- * runs. Where a setting would change what the merge finds, nothing is known. Each order takes the
- * attributes of the commit it starts at.
- */
-export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, theirs) {
-  if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs) || ours.length !== theirs.length) return null;
-  let dir = null;
-  try {
-    // Exit code 1: none of them is set.
-    if (await (await gitIn(worktree, deadlineAt)).ask("config", "--get-regexp", MERGE_SETTINGS) !== null) return null;
-    dir = await mkdtemp(path.join(tmpdir(), "acc-landing-trial-"));
-    await mkdir(path.join(dir, "objects", "info"), { recursive: true });
-    await mkdir(path.join(dir, "refs"));
-    await mkdir(path.join(dir, "info"));
-    await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
-    await writeFile(path.join(dir, "config"), "[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
-      + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
-    // One quoted line: a path can hold the list separator, and in a file also a line end.
-    await writeFile(path.join(dir, "objects", "info", "alternates"), `${quoted(path.join(commonDir, "objects"))}\n`);
-    for (const file of [["info", "attributes"], ["shallow"]]) {
-      await copyFile(path.join(commonDir, ...file), path.join(dir, ...file)).catch(error => {
-        if (error.code !== "ENOENT") throw error;
-      });
-    }
-    const clean = async (from, to) => {
-      const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_SOURCE: from });
-      // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
-      return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
-    };
-    return await clean(ours, theirs) && await clean(theirs, ours);
-  } catch {
-    return null;
-  } finally {
-    if (dir !== null) await rm(dir, { recursive: true, force: true });
-  }
-}
-
-// A path as Git reads a C-quoted one.
-const quoted = value => `"${value.replace(/[\\"]/g, char => `\\${char}`).replace(/\n/g, "\\n").replace(/\t/g, "\\t")
-  .replace(/\r/g, "\\r")}"`;

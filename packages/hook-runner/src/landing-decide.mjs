@@ -1,6 +1,7 @@
 import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isSharedBranch,
-  mergesCleanly, offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
+  offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
   showsWithoutFetching } from "./landing-git.mjs";
+import { mergesCleanly } from "./landing-merge.mjs";
 import { canShow, isIn, samePlace } from "./landing-places.mjs";
 import { commitText, trialText } from "./landing-text.mjs";
 

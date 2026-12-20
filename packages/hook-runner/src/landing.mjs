@@ -189,14 +189,14 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       ({ worktree: place.worktree, commonDir: place.commonDir, visited: hasGuest(all, sessionId, open, place.worktree),
         start: null, pending: true }))] } });
   const seen = {};
-  // Where Git does not answer, the session is still known to be where the nearest `.git` is.
+  // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
+  const share = shareOf(deadlineAt);
   const found = await Promise.all(named.map(place => place?.asked
-    ? placeAt(place.worktree, seen, deadlineAt).catch(() => place) : place));
+    ? placeAt(place.worktree, seen, share).catch(() => place) : place));
   const places = unique(found.filter(place => place && !place.asked));
   const promoted = current === null ? [] : places.filter(place => placeIn(current.places, place.worktree)?.measured);
   const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
   if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
-  const share = shareOf(deadlineAt);
   const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
   // A place the turn comes to now is measured from before the tool's change, where Git found it.
   const arrivals = await Promise.all(coming.map(async place => {
@@ -228,10 +228,11 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       if (noted === undefined || noted.pending !== true) continue;
       if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
       if (real === null) continue;
-      // Git can find a directory in another worktree than its nearest `.git` names: that is where it works.
+      // Git can find a directory in another worktree than its nearest `.git` names: that is where it
+      // works. A place still without a start stays to be measured at the next call there.
       const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
       turnPlaces = turnPlaces.flatMap(item => item !== noted ? [item] : other !== undefined ? [] : [{ ...real,
-        visited: noted.visited || hasGuest(all, sessionId, open, real.worktree), start }]);
+        visited: noted.visited || hasGuest(all, sessionId, open, real.worktree), start, ...start === null && { pending: true } }]);
     }
     return { ...entry, places: recent, home: homeOf(entry, recent), turn: { ...entry.turn, places: turnPlaces } };
   });

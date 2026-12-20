@@ -1,0 +1,75 @@
+import { constants } from "node:fs";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { devNull, tmpdir } from "node:os";
+import path from "node:path";
+
+import { COMMIT_ID, gitIn, NO_PROGRAMS } from "./landing-git.mjs";
+
+// Whether a branch and a commit merge, as Git in the repository finds. Like every other read of
+// landing, it writes no object to the repository and runs none of its programs.
+
+// Settings that change what a merge finds: a driver, the default one, renames, renormalizing,
+// attributes from elsewhere.
+const MERGE_SETTINGS = "^(merge\\.(default|renormalize|renames|directoryrenames|renamelimit)"
+  + "|merge\\..+\\.(driver|recursive)|core\\.attributesfile|diff\\.(renames|renamelimit))$";
+// A pipe is opened without waiting for a writer, and a link is not followed.
+const AT_ONCE = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+
+/**
+ * Whether the commits `ours` and `theirs` merge without a conflict in both orders, as Git in the
+ * repository finds: null when that is not known. Git runs in a temporary repository of ACC's own, which
+ * borrows the repository's objects, its shallow boundary and its own attributes file, and is removed
+ * after: the repository gets no object, and no configuration is read, so no driver or filter it names
+ * runs. Where a setting would change what the merge finds, nothing is known. Each order takes the
+ * attributes of the commit it starts at.
+ */
+export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, theirs) {
+  if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs) || ours.length !== theirs.length) return null;
+  let dir = null;
+  try {
+    // Exit code 1: none of them is set.
+    if (await (await gitIn(worktree, deadlineAt)).ask("config", "--get-regexp", MERGE_SETTINGS) !== null) return null;
+    dir = await mkdtemp(path.join(tmpdir(), "acc-landing-trial-"));
+    for (const sub of ["objects", "refs", "info"]) await mkdir(path.join(dir, sub));
+    await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
+    await writeFile(path.join(dir, "config"), "[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
+      + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
+    for (const file of [["info", "attributes"], ["shallow"]]) {
+      if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
+    }
+    const clean = async (from, to) => {
+      // Quoted, a path can hold the list separator and a line end.
+      const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_SOURCE: from,
+        GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
+      // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
+      return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
+    };
+    return await clean(ours, theirs) && await clean(theirs, ours);
+  } catch {
+    return null;
+  } finally {
+    if (dir !== null) await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// A file of the repository's own, copied if it is there: false for anything but a plain file.
+async function copyPlain(from, to) {
+  const file = await open(from, AT_ONCE).catch(error => {
+    if (error.code === "ENOENT") return undefined;
+    return null;
+  });
+  if (file === undefined) return true;
+  if (file === null) return false;
+  try {
+    if (!(await file.stat()).isFile()) return false;
+    await writeFile(to, await file.readFile());
+    return true;
+  } finally {
+    await file.close();
+  }
+}
+
+// A path as Git reads a C-quoted one.
+const quoted = value => `"${value.replace(/[\\"]/g, char => `\\${char}`).replace(/\n/g, "\\n").replace(/\t/g, "\\t")
+  .replace(/\r/g, "\\r")}"`;

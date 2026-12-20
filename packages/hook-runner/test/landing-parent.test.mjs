@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
@@ -265,6 +265,27 @@ test("a place Git did not answer for is measured at the next tool call there", {
     cwd: at("repo", "z"), deadlineAt: Date.now() + 1_500, openSessions: async () => [] }).catch(() => {});
   await writeFile(link, kept);
   // The same directory again, writing nowhere: no call is taken for one already noted.
+  await hook("beforeTool", "x", { cwd: at("repo", "z"), tool: "Bash" });
+  await writeFile(path.join(at("repo", "z"), "shared.txt"), "x's\n");
+  asksCommit(await stop("x"), at("repo", "z"));
+});
+
+test("a place whose log Git did not read is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, stop, idOf, root, hook, mine } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  // Git finds the worktree and its branch, then waits for ever on a log that is a pipe nobody writes to.
+  const log = (await promisify(execFile)("git", ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"],
+    { cwd: at("repo", "z") })).stdout.trim();
+  const kept = await readFile(log);
+  await rm(log);
+  await promisify(execFile)("mkfifo", [log]);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "z"), deadlineAt: Date.now() + 6_000, openSessions: async () => [] }).catch(() => {});
+  const noted = (await mine("x")).turn.places.find(place => place.worktree.endsWith("repo-z"));
+  assert.ok(noted.commonDir !== null && noted.pending, "what Git found is published while the log waits");
+  await rm(log);
+  await writeFile(log, kept);
   await hook("beforeTool", "x", { cwd: at("repo", "z"), tool: "Bash" });
   await writeFile(path.join(at("repo", "z"), "shared.txt"), "x's\n");
   asksCommit(await stop("x"), at("repo", "z"));

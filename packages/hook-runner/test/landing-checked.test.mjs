@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
-import { mergesCleanly } from "../src/landing-git.mjs";
+import { mergesCleanly } from "../src/landing-merge.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // After a trial merge the branch never holds the other's commit: what was checked is remembered.
@@ -101,6 +103,29 @@ test("a repository with merge settings of its own runs none of them and records 
   assert.equal(existsSync(marker), false, "Git reads none of the repository's configuration for it");
   assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0),
     "a merge the check cannot make as the repository would is no check");
+});
+
+test("a repository whose default merge is binary records no check", { skip: OLD_GIT }, async t => {
+  const { repo, git, write, commit, stop, state } = await trial(t);
+  await git(repo, "config", "merge.default", "binary");
+  await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
+  await commit("b", "keep apart");
+  assert.equal(await stop("b"), "");
+  assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0));
+});
+
+test("an attributes file that is a pipe leaves the merge unknown and the check on time", { skip: OLD_GIT || process.platform === "win32" }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  await mkdir(path.join(repo, ".git", "info"), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(repo, ".git", "info", "attributes")]);
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 3_000 };
+  const outcome = await Promise.race([mergesCleanly(here, ours, theirs),
+    new Promise(resolve => setTimeout(resolve, 10_000, "stuck").unref())]);
+  assert.equal(outcome, null);
 });
 
 test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {

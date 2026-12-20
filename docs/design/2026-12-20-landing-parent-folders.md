@@ -97,7 +97,8 @@ leave one. The turn's own places are judged first, and the measured ones after t
 worktree is measured on its own, first, so a slow recent place loses only its own start. Where a tool
 call is goes into the state before Git is asked anything, as the nearest `.git` names it, and so does
 each place the turn comes to, without a start: a peer there while Git is asked makes it visited. Where
-Git does not answer, the place stays without a start, and the next call there measures it. A
+Git does not answer, the place stays without a start, and the next call there measures it; Git has a
+share of the call's time, so what it found is still published. A
 session of the first version names only directories; it is present in each worktree that holds one.
 A place a tool call returns to becomes the session's newest recent place again.
 
@@ -179,12 +180,13 @@ was done. ACC records each check:
   this branch's head and the peer's commit now merge without a conflict. Only then is the pair recorded
   as **checked**. A declined trial leaves the branches as they were and records nothing, so either side
   is asked again later. Git's `merge-tree` runs in a temporary repository of ACC's own: its objects
-  directory borrows the repository's objects through one quoted alternates line, it takes the
-  repository's shallow boundary and `info/attributes`, its configuration is ACC's, and Git reads no
+  directory borrows the repository's objects through one quoted alternates entry, it takes the
+  repository's shallow boundary and `info/attributes` (only plain files: a pipe or a link leaves the
+  merge unknown), its configuration is ACC's, and Git reads no
   configuration of the repository, the user or the system. The repository gets no object, and no merge
   driver or filter runs. The pair merges only if it merges in both orders, each with the attributes of
-  the commit it starts at. A repository whose configuration sets a merge driver, rename or
-  renormalize setting, or an attributes file elsewhere gets no check: the temporary repository could
+  the commit it starts at. A repository whose configuration sets a merge driver, the default
+  driver, a rename or renormalize setting, or an attributes file elsewhere gets no check: the temporary repository could
   not merge as it would.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since
   leave the files the peer changed alone, and the commits the peer gained since leave the files this
