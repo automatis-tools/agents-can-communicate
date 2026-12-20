@@ -153,7 +153,24 @@ test("an attributes file larger than one a person keeps leaves the merge unknown
   assert.equal(await mergesCleanly(here, ours, theirs), true);
 });
 
-test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {
+test("the check reads none of the person's own Git settings", { skip: OLD_GIT }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  // A value Git refuses to read: a check that read this file would end in an error.
+  const home = path.join(repo, "..", "home");
+  await mkdir(home, { recursive: true });
+  await writeFile(path.join(home, ".gitconfig"), "[core]\n\tabbrev = nonsense\n");
+  const before = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { if (before === undefined) delete process.env.HOME; else process.env.HOME = before; });
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), true);
+});
+
+test("attributes the repository keeps outside its commits still hold in the check",{ skip: OLD_GIT }, async t => {
   const { repo, write, commit, stop, state } = await trial(t);
   await writeFile(path.join(repo, ".git", "info", "attributes"), "shared.txt -merge\n");
   await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
