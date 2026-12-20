@@ -36,6 +36,17 @@ export function placeAt(checkout, seen, deadlineAt) {
 export const startOf = async (here, { files = true } = {}) => ({ log: await readLogEnd(here),
   uncommitted: files ? await marksOf(here) : null });
 
+// The turn of a session that works in one of `visits` is visited there. A turn of the first version,
+// noted at its home, is visited as a whole.
+const isVisit = (visits, worktree) => visits.some(dir => samePlace(dir, worktree));
+export function visitedIn(item, visits) {
+  if (!item?.turn) return item;
+  const old = item.turn.start !== undefined && isVisit(visits, item.home?.checkout);
+  if (!old && !item.turn.places.some(place => isVisit(visits, place.worktree))) return item;
+  return { ...item, turn: { ...item.turn, ...old ? { visited: true } : {},
+    places: item.turn.places.map(place => isVisit(visits, place.worktree) ? { ...place, visited: true } : place) } };
+}
+
 /** The marks of a place's uncommitted files now; null when Git cannot say. */
 export const marksOf = async here => (await readUncommitted(here))?.marks ?? null;
 

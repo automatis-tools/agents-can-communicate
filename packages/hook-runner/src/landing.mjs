@@ -6,6 +6,7 @@ import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } fr
 import { checksOf, decide } from "./landing-decide.mjs";
 import { nearestCheckout, readWorktree } from "./landing-git.mjs";
 import { CHECKED_KEPT, entryOf, homeOf, isIn, keepLandings, keptOf, marksOf, measure, placeAt, placeIn, rememberPlace,
+  visitedIn,
   sameOrder, shareOf, unique,
   samePlace, startOf } from "./landing-places.mjs";
 import { realDir } from "./landing-writes.mjs";
@@ -35,17 +36,6 @@ async function readState(root) {
     sessions: Object.fromEntries(Object.entries(sessions).map(([id, item]) => [id, entryOf(item)])) };
 }
 
-// The turn of a session that works in one of `visits` is visited there. A turn of the first version,
-// noted at its home, is visited as a whole.
-const isVisit = (visits, worktree) => visits.some(dir => samePlace(dir, worktree));
-function visited(item, visits) {
-  if (!item?.turn) return item;
-  const old = item.turn.start !== undefined && isVisit(visits, item.home?.checkout);
-  if (!old && !item.turn.places.some(place => isVisit(visits, place.worktree))) return item;
-  return { ...item, turn: { ...item.turn, ...old ? { visited: true } : {},
-    places: item.turn.places.map(place => isVisit(visits, place.worktree) ? { ...place, visited: true } : place) } };
-}
-
 /**
  * Publish one session's entry, made by `change` from the current one and all others, and return all
  * entries. `visits` are the places this session works in: every other session's turn is visited there.
@@ -60,7 +50,7 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
       || await readLandingPeriod(root) !== period)) return null;
     const oldest = Date.parse(clock.now()) - KEEP_MS;
     const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
-      .map(([id, item]) => [id, visited(item, visits)]);
+      .map(([id, item]) => [id, visitedIn(item, visits)]);
     const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
     await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
     return sessions;
@@ -200,17 +190,21 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     return fresh && { worktree: place.worktree, start: fresh };
   }));
   // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
-  const lookups = named.map(place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place);
+  const lookup = async place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place;
   // A place the turn comes to is measured before the tool's change, where Git found it, once found.
   const arriving = Promise.all(coming.map(async place => {
-    const real = await lookups[named.indexOf(place)];
+    const real = await lookup(place);
     // Git that does not answer leaves the place without a start; Git that finds no branch there, no place.
     if (real === null) return { place, real: null, none: true };
     if (real === place && place.asked) return { place, real: null, start: null };
+    // Git can find it in another worktree than its nearest `.git` names: that one is noted first, for visits.
+    if (!samePlace(real.worktree, place.worktree)) await note(named, (entry, all) => !ofTurn(entry)
+      || placeIn(entry.turn.places, real.worktree) ? entry : { ...entry, turn: { ...entry.turn, places: [...entry.turn.places,
+        { ...keptOf(real), visited: hasGuest(all, sessionId, open, real.worktree), start: null, pending: true }] } });
     const here = await hereOf(real), start = here && await startOf(here).catch(() => null);
     return { place, real: keptOf(real), start };
   }));
-  const found = await Promise.all(lookups);
+  const found = await Promise.all(named.map(lookup));
   const places = unique(found.filter(place => place && !place.asked));
   const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
   if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
@@ -228,11 +222,13 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       if (noted === undefined || noted.pending !== true) continue;
       if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
       if (real === null) continue;
-      // Git can find a directory in another worktree than its nearest `.git` names: that is where it
-      // works. A place still without a start stays to be measured at the next call there.
+      // In the worktree Git found, noted above unless the turn had it: the start goes there. A place
+      // still without a start stays to be measured at the next call there.
       const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
-      turnPlaces = turnPlaces.flatMap(item => item !== noted ? [item] : other !== undefined ? [] : [{ ...real,
-        visited: noted.visited || hasGuest(all, sessionId, open, real.worktree), start, ...start === null && { pending: true } }]);
+      const into = other === undefined ? noted : other.pending ? other : null;
+      turnPlaces = turnPlaces.flatMap(item => item === noted && into !== noted ? [] : item !== into ? [item] : [{ ...real,
+        visited: noted.visited || into.visited || hasGuest(all, sessionId, open, real.worktree), start,
+        ...start === null && { pending: true } }]);
     }
     return { ...entry, places: recent, home: homeOf(entry, recent), turn: { ...entry.turn, places: turnPlaces } };
   });

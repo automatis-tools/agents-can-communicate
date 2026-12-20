@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
@@ -331,6 +332,32 @@ test("a place a call comes to is measured while Git looks elsewhere for a place 
   await writeFile(link, kept);
   await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's\n");
   asksCommit(await stop("x"), at("repo", "x"));
+});
+
+test("a worktree Git finds around an empty .git is noted before it is measured, so a peer there visits it", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, hook, idOf, root, base, mine } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  const nested = path.join(at("repo", "x"), "pkg");
+  await mkdir(path.join(nested, ".git"), { recursive: true });
+  const link = path.join(at("repo", "z"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  const placeX = async () => (await mine("x")).turn.places.find(place => place.worktree === at("repo", "x"));
+  const call = noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: nested, targets: [path.join(at("repo", "z"), "new.txt")], deadlineAt: Date.now() + 6_000,
+    openSessions: async () => [] }).catch(() => {});
+  for (const until = Date.now() + 2_000; await placeX() === undefined && Date.now() < until;) await delay(50);
+  // A peer comes to the worktree while this call still waits for Git elsewhere.
+  await hook("beforeTool", "y", { cwd: at("repo", "x"), tool: "Edit" });
+  await call;
+  await writeFile(link, kept);
+  const noted = await placeX();
+  assert.equal(noted?.visited, true);
+  assert.ok(noted.start && !noted.pending, "the start Git read goes to the worktree it found");
+  assert.equal((await mine("x")).turn.places.some(place => place.worktree === nested), false);
 });
 
 test("a place Git did not answer for is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {

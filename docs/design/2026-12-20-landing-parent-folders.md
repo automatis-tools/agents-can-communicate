@@ -101,7 +101,9 @@ Git does not answer, the place stays without a start, and the next call there me
 share of the call's time, so what it found is still published. A measured place a call works in has
 its files read beside Git's lookups elsewhere (and, where its log was not read at the turn's start,
 its log too), and stays measured, for the next call, where they are not read. A place a call comes to
-is measured as soon as Git found it, without waiting for its lookups of other places. A
+is measured as soon as Git found it, without waiting for its lookups of other places; where Git finds
+it in another worktree than its nearest `.git` names, that worktree is noted first, so a peer that
+comes there meanwhile visits it. A
 session of the first version names only directories; it is present in each worktree that holds one.
 A place a tool call returns to becomes the session's newest recent place again.
 
