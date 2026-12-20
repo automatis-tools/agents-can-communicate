@@ -189,9 +189,9 @@ was done. ACC records each check:
   directory borrows the repository's objects through one quoted alternates entry, it takes the
   repository's shallow boundary and `info/attributes` (only plain files of at most 1 MiB: a pipe, a
   link or a larger file leaves the merge unknown), its configuration is ACC's, and Git reads no
-  configuration of the repository, the user or the system, and no attributes of the user or the system. The repository gets no object, and no merge
+  configuration of the repository, the user or the system. The repository gets no object, and no merge
   driver or filter runs. The pair merges only if it merges in both orders, each with the attributes of
-  the commit it starts at. A repository whose configuration sets a merge driver, the default
+  the commit it starts at, and both with and without the user's and the system's attributes. A repository whose configuration sets a merge driver, the default
   driver, fast-forward only, a rename or renormalize setting, or an attributes file elsewhere gets no check: the temporary repository could
   not merge as it would.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since

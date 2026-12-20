@@ -23,7 +23,7 @@ const FILE_BYTES = 1 << 20;
  * borrows the repository's objects, its shallow boundary and its own attributes file, and is removed
  * after: the repository gets no object, and no configuration is read, so no driver or filter it names
  * runs. Where a setting would change what the merge finds, nothing is known. Each order takes the
- * attributes of the commit it starts at.
+ * attributes of the commit it starts at, and merges both with and without the person's and the system's.
  */
 export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, theirs) {
   if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs) || ours.length !== theirs.length) return null;
@@ -36,22 +36,25 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
     await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
     await writeFile(path.join(dir, "config"), "[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
       + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
-    // An empty file of its own stands for the person's settings and attributes: Git for Windows cannot
-    // open os.devNull (\\.\nul). Every session then checks a pair alike.
-    const empty = path.join(dir, "empty");
-    await writeFile(empty, "");
+    // A path with no file stands for the person's settings, and for their attributes in one check: Git
+    // skips a missing file, while Git for Windows cannot open os.devNull (\\.\nul).
+    const none = path.join(dir, "none");
     for (const file of [["info", "attributes"], ["shallow"]]) {
       if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
     }
-    const clean = async (from, to) => {
+    const clean = async (from, to, theirAttributes) => {
       // Quoted, a path can hold the list separator and a line end.
-      const git = await gitIn(dir, deadlineAt, [...NO_PROGRAMS, ["core.attributesFile", empty]], { GIT_DIR: dir,
-        GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: empty, GIT_ATTR_NOSYSTEM: "1", GIT_ATTR_SOURCE: from,
-        GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
+      const git = await gitIn(dir, deadlineAt, theirAttributes ? NO_PROGRAMS : [...NO_PROGRAMS, ["core.attributesFile", none]], {
+        GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: none, ...!theirAttributes && { GIT_ATTR_NOSYSTEM: "1" },
+        GIT_ATTR_SOURCE: from, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
       // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
       return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
     };
-    return await clean(ours, theirs) && await clean(theirs, ours);
+    // A pair merges for every session only if it merges with the person's own attributes and without them.
+    for (const theirAttributes of [false, true]) {
+      if (!await clean(ours, theirs, theirAttributes) || !await clean(theirs, ours, theirAttributes)) return false;
+    }
+    return true;
   } catch {
     return null;
   } finally {

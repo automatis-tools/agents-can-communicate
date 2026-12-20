@@ -202,7 +202,8 @@ longer than 240 characters, is never
 written into the text: that worktree asks nothing. To check whether a branch and a peer's commit merge,
 ACC runs `git merge-tree` in a temporary repository of its own that borrows the repository's objects and
 is removed after. The repository gets no object, and Git reads neither its configuration nor the user's
-or the system's, nor their attributes, so no merge driver or filter they name runs and every session checks a pair alike. Where the repository's configuration sets
+or the system's, so no merge driver or filter it names runs. A pair counts as merging only if it merges both
+with and without the user's and the system's attributes, so every session finds it alike. Where the repository's configuration sets
 a merge driver or another setting that changes what a merge finds, nothing is checked or recorded.
 The repository files the check copies, its attributes file and shallow boundary, are opened without
 waiting and taken only as plain files of at most 1 MiB, counted as they are read, so a pipe or a

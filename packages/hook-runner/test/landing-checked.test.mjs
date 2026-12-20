@@ -190,6 +190,26 @@ test("the person's own attributes make no conflicting pair clean", { skip: OLD_G
   assert.equal(await mergesCleanly(here, ours, theirs), false);
 });
 
+test("a pair the person's own attributes keep from merging is not clean", { skip: OLD_GIT }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  // As text the two edits join; the person's Git merges this file as a whole and stops.
+  const home = path.join(repo, "..", "home");
+  await mkdir(path.join(home, ".config", "git"), { recursive: true });
+  await writeFile(path.join(home, ".config", "git", "attributes"), "shared.txt -merge\n");
+  const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = home;
+  delete process.env.XDG_CONFIG_HOME;
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), false);
+});
+
 test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {
   const { repo, write, commit, stop, state } = await trial(t);
   await writeFile(path.join(repo, ".git", "info", "attributes"), "shared.txt -merge\n");
