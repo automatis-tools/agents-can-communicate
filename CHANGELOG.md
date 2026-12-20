@@ -13,6 +13,15 @@
   merge first. A checked pair of commits is not asked about again while later commits leave the common
   files alone. See [Landing](docs/CLI.md#landing).
 
+| Development artifact | Value |
+|---|---|
+| Built from | `acc14f236da824d9125e66e37bf97420daeafa1e` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 744,745 bytes, 430 files |
+| sha256 | `520b9ba78ec02f1705a94ac5290557b7291faa7bcf3e4adb0e27fe1f373cffb8` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
+
 ## 0.18.0 — release candidate
 
 This release carries the work merged to main after 0.17.0: #476, #479, #480, #481 and #482. It
