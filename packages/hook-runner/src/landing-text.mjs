@@ -2,16 +2,16 @@
 
 const ON = "ACC landing is on for this repository: sessions that work on it at the same time finish "
   + "with branches that merge in any order. ";
-const where = worktree => `in the worktree ${worktree}`;
-
 // No file name is repeated here: a repository chooses its own, and this text is ACC's. The worktree
-// is named only when its path holds nothing but a path's characters (landing-places.mjs).
+// is named only when its path holds nothing but a path's characters (landing-places.mjs), and then as
+// a name a directory was given: whoever made the directory chose its words.
+export const whereText = worktree => `in your worktree at \`${worktree}\` (only a directory name)`;
 export function trialText({ commit, files, worktree }, uncommitted) {
   // The whole id: a fetched tag can have a shortened one as its name.
   return `${ON}Another session finished a different task in this repository and committed it as ${commit}. `
-    + `You both changed ${files === 1 ? "one file" : `${files} files`} ${where(worktree)}. Your branch stays yours: `
+    + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Your branch stays yours: `
     + "its pull request must not carry that session's commits. Before you finish: "
-    + `${uncommitted ? `commit your work on your branch ${where(worktree)}. ` : ""}`
+    + `${uncommitted ? "commit your work on your branch in that worktree. " : ""}`
     + "Read first all that this commit would bring, which can be more than that commit, from your worktree: "
     + "git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative "
     + `--submodule=short --ignore-submodules=none HEAD...${commit}. `
@@ -20,14 +20,17 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "branch's head, in a new temporary directory outside the repository, and run "
     + `git merge ${commit} there. Resolve any conflict so that both tasks fully hold, keeping the behaviour, the names `
     + "and the signatures each task asked for, and run the relevant tests there. Then change your own branch, "
-    + `${where(worktree)}, so that it merges with ${commit} without conflict and both tasks keep working, while `
+    + `in that worktree, so that it merges with ${commit} without conflict and both tasks keep working, while `
     + "your branch also keeps working without that commit. Commit only your own changes on your branch: never the "
-    + "merge and never the other session's commits. Check the result with one more trial merge, then remove the "
-    + "temporary worktree. If your branch can only work together with that commit, say so in your answer and in "
+    + "merge and never the other session's commits. Check the result with a trial merge in each order, each in a "
+    + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "
+    + `${commit}, and one with a detached HEAD at ${commit} that merges your branch's new head. Run the relevant `
+    + "tests in both, then remove the temporary worktrees. If your branch can only work together with that commit, "
+    + "say so in your answer and in "
     + `your pull request: ${commit} must be merged before your branch. Do not push or change another branch for this.`;
 }
 
 export const commitText = worktree => `${ON}Before you finish: other sessions work in this repository on their own `
-  + `tasks and will build on your result. Commit your work on your current branch ${where(worktree)}, without files `
+  + `tasks and will build on your result. Commit your work on your current branch ${whereText(worktree)}, without files `
   + "that do not belong to it. In the commit message say what your task required, including names and signatures "
   + "others must keep. Then finish.";

@@ -1,19 +1,19 @@
-import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, isSharedBranch, mergeCanStart,
-  offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
+import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isSharedBranch,
+  mergesCleanly, offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
   showsWithoutFetching } from "./landing-git.mjs";
 import { canShow, isIn, samePlace } from "./landing-places.mjs";
 import { commitText, trialText } from "./landing-text.mjs";
 
 // What the end of a turn asks for in one of its places (landing.mjs).
 
-// A request is made once a turn: a session that ends again without doing it decided so. All
-// requests of one turn together end here, whatever places they were made in.
-export const REQUESTS_PER_TURN = 4;
+// A request is made once a turn: a session that ends again without doing it decided so. Each
+// worktree of a turn gets this many, so one place never uses up another's.
+const REQUESTS_PER_PLACE = 4;
 // As many as fit in one command line on Windows; a session's oldest ones leave first.
 const COMMITS_KEPT = 500;
 const someOf = async (items, test) => { for (const item of items) if (await test(item)) return true; return false; };
 
-export const withWritten = (wrote, written) => written.length === 0 ? wrote
+const withWritten = (wrote, written) => written.length === 0 ? wrote
   : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
 
 /**
@@ -39,7 +39,7 @@ async function alreadyTried(here, item, { mine, theirs, changed }) {
 }
 
 /** The landed commit to try a merge with first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, kept, state, mine, sessionId, open, offered }) {
+async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId, open, offered }) {
   const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing, checked: item.checked ?? [] })))
@@ -58,8 +58,8 @@ async function mergeDue({ here, shared, own, uncommitted, kept, state, mine, ses
     if (await alreadyTried(here, item, { mine: mine.checked ?? [], theirs: item.checked, changed })) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
-    // A merge Git would refuse over what stays uncommitted is none to ask for.
-    if (!await offersWork(here, item) || !await mergeCanStart(here, item.commit, kept)) continue;
+    // Without a common ancestor, Git merges nothing.
+    if (!await offersWork(here, item) || !await hasBase(here, item.commit)) continue;
     // What one side already merged from the other is no longer between them.
     const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
     const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
@@ -106,8 +106,8 @@ const NOTHING = { text: null, wrote: null, landing: null };
  */
 export async function decide({ place, here, state, mine, sessionId, openOf, canHold, deadlineAt, at }) {
   const { turn } = mine;
-  // A detached HEAD has no branch to commit on or to offer. After a visit, a change here can be the guest's.
-  if (here.branch === null || place.visited) return NOTHING;
+  // A detached HEAD has no branch to commit on or to offer.
+  if (here.branch === null) return NOTHING;
   const written = await readWritten(here, place.start.log);
   // A place the turn only measured has nothing new without a commit written there: what is uncommitted
   // there can be anybody's, so it is never asked for.
@@ -126,15 +126,12 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   if (peers.inside) return NOTHING;
 
   const asked = turn.requests.filter(hold => samePlace(hold.worktree, here.worktree));
-  if (holds && (fresh.length > 0 || written.length > 0) && turn.requests.length < REQUESTS_PER_TURN) {
+  if (holds && (fresh.length > 0 || written.length > 0) && asked.length < REQUESTS_PER_PLACE) {
     // What is still uncommitted after the commit ACC asked for was left out on purpose.
     const commit = fresh.length > 0 && !asked.some(hold => hold.commit);
     const offered = asked.flatMap(hold => hold.merge ?? []);
-    // Files the session is not asked to commit stay as they are.
-    const kept = dirty === null ? null : new Set(Object.keys(dirty.marks).filter(file => !(commit && fresh.includes(file))));
-    // Git starts no merge while anything stays staged.
-    const due = kept === null || dirty.staged.some(file => kept.has(file)) ? null
-      : await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
+    // The trial runs in a worktree of its own: nothing left in this one keeps it out.
+    const due = await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], offered });
     if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.
       return { text: due !== null ? trialText({ ...due, worktree: here.worktree }, commit) : commitText(here.worktree),
@@ -142,7 +139,25 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
     }
   }
   const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
-  return { text: null, wrote, head: here.head,
+  return { text: null, wrote,
     landing: lands ? { commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch,
       commonDir: here.commonDir } : null };
+}
+
+/**
+ * The pairs a turn's trial merges checked: each peer commit asked about, with the head of the branch
+ * asked, where the two now merge without a conflict. A trial the session declined leaves them as they
+ * were, and then nothing is recorded.
+ */
+export async function checksOf(requests, places, deadlineAt) {
+  const pairs = [];
+  // A request of the first version names no worktree.
+  for (const { worktree, merge } of requests) {
+    if (typeof merge !== "string" || typeof worktree !== "string") continue;
+    const here = places.get(worktree) ?? await readWorktree(worktree, deadlineAt).catch(() => null);
+    if (here !== null && await mergesCleanly(here, here.head, merge)) {
+      pairs.push({ commit: merge, head: here.head, commonDir: here.commonDir });
+    }
+  }
+  return pairs;
 }

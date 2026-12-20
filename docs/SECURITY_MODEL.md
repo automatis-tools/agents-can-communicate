@@ -191,13 +191,18 @@ wrapper rule does, so that client runs it without a prompt. `acc landing off` en
 whole workspace, and `acc landing on` brings it back.
 
 ACC only reads Git for this. Its commands run without the programs a repository's own configuration
-names when ACC reads it and without its diff order file, write no object and fetch nothing. Git reads that configuration again in each
+names when ACC reads it and without its diff order file, write no object to the repository and fetch
+nothing. Git reads that configuration again in each
 command: a clean filter added between two of them runs. Whoever can change `.git/config` can already
 run programs as this user. The text a session receives holds a commit id, a
-number of files and the path of the session's own worktree, and no other name a repository chose. A
+number of files and the path of the session's own worktree, and no other name a repository chose. The
+path is quoted and marked as only a directory name, since whoever made the directory chose its words. A
 worktree path with any character beyond letters, digits, `.`, `_`, `-` and separators, a space included, or
 longer than 240 characters, is never
-written into the text: that worktree asks nothing.
+written into the text: that worktree asks nothing. To check whether a branch and a peer's commit merge,
+ACC runs `git merge-tree` with its objects in a temporary directory, so the repository gets none, without
+renormalizing files through their filters, and not at all where the repository configures a merge driver,
+which is a program.
 
 ## Filesystem and installation
 

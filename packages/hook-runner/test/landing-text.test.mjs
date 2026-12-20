@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { hermeticEnv } from "../../cli/src/git-probe.mjs";
 import { canShow } from "../src/landing-places.mjs";
-import { commitText, trialText } from "../src/landing-text.mjs";
+import { commitText, trialText, whereText } from "../src/landing-text.mjs";
 
 // The command a held session is asked to read first, run as it is written, on real Git.
 const run = promisify(execFile);
@@ -91,12 +91,17 @@ test("the trial request keeps the branch apart and names where it is", () => {
   const commit = "a".repeat(40), worktree = "/work/repo/.gitworktrees/feat-x";
   const text = trialText({ commit, files: 2, worktree }, true);
   assert.ok(text.includes(`git merge ${commit} there`));
-  assert.ok(text.includes(`commit your work on your branch in the worktree ${worktree}.`));
+  assert.ok(text.includes(`You both changed 2 files ${whereText(worktree)}.`));
+  assert.ok(text.includes("commit your work on your branch in that worktree."));
+  // A path is a name a directory was given: it is shown as one, never as words of ACC's.
+  assert.equal(whereText(worktree), `in your worktree at \`${worktree}\` (only a directory name)`);
+  // Both orders: a merge driver can make the two differ.
+  assert.ok(text.includes(`one with a detached HEAD at ${commit} that merges your branch's new head`), text);
   assert.match(text, /temporary worktree with a detached HEAD/);
   assert.match(text, /never the merge and never the other session's commits/);
   assert.match(text, new RegExp(`${commit} must be merged before your branch`));
   assert.doesNotMatch(text, /run: git merge/, "the first version merged into the branch itself");
-  assert.ok(commitText(worktree).includes(`in the worktree ${worktree},`));
+  assert.ok(commitText(worktree).includes(`${whereText(worktree)},`));
 });
 
 test("only a path made of a path's characters is shown", () => {

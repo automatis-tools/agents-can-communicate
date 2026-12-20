@@ -89,12 +89,15 @@ What a turn did in a place is measured from where that place stood when the turn
 - otherwise, before the first tool call of the turn that works or writes there. The hook runs before
   the tool, so the place's start comes before the turn's change there.
 
-A recent place that the turn does not otherwise come to is only **measured**: a commit written there
+A recent place that the turn does not otherwise come to is only **measured** (until a tool call comes
+there, which takes its uncommitted files anew and keeps its log from the turn's start): a commit written there
 counts as the turn's, an uncommitted change does not, since a person's editor or another program can
 leave one. The turn's own places are judged first, and the measured ones after them. The start
 worktree is measured on its own, first, so a slow recent place loses only its own start. Where a tool
-call is goes into the state before Git is asked anything, as the nearest `.git` names it, so a peer
-there is visited even when Git is slow.
+call is goes into the state before Git is asked anything, as the nearest `.git` names it, and so does
+each place the turn comes to, without a start: a peer there while Git is asked makes it visited. A
+session of the first version names only directories; it is present in each worktree that holds one.
+A place a tool call returns to becomes the session's newest recent place again.
 
 A start holds the same facts as the first version's: the last reflog entry of HEAD and the marks of
 uncommitted files. A place without a start is not judged in that turn.
@@ -118,7 +121,7 @@ At the end of a turn, ACC judges each of the turn's places, in the order the tur
 Each judgment is the first version's, in that place's worktree: Git is read from the worktree's top,
 and the default branch, a detached HEAD and plan mode ask nothing. The first place that has something
 to ask holds the turn with that one request. Every place whose turn may end records its landing.
-Requests stay limited to four a turn, across all places together.
+Requests stay limited to four a turn in each worktree, so one place never uses up another's.
 
 ### What a peer is
 
@@ -148,15 +151,20 @@ in ACC's own words:
    hold, and run the relevant tests;
 4. change your own branch, in your own worktree, so that it merges cleanly with the peer's commit and
    both tasks keep working; commit only your own changes there, never the merge and never the peer's
-   commits. Your branch must also keep working without the peer's commit. Check the result with one more
-   trial merge in the temporary worktree;
-5. remove the temporary worktree;
+   commits. Your branch must also keep working without the peer's commit. Check the result with a trial
+   merge in each order, each in a new temporary worktree: one at your branch's new head that merges the
+   peer's commit, one at the peer's commit that merges your branch's new head; run the tests in both;
+5. remove the temporary worktrees;
 6. if your branch can only work together with the peer's changes, say so in your answer and in your
    pull request: which commit must be merged before yours;
 7. do not push, and do not change another branch for this.
 
-The request names the worktree by its absolute path when every name in the path is made of letters,
-digits, `.`, `_` and `-`, and the path is at most 240 characters; otherwise that place asks nothing. A
+The request names the worktree by its absolute path, quoted and marked as only a directory name, when
+every name in the path is made of letters, digits, `.`, `_` and `-`, and the path is at most 240
+characters; otherwise that place asks nothing. Whoever made the directory chose its words: the mark keeps
+them a name, as ACC keeps a peer's message marked as a peer's. The trial runs in a worktree of its own,
+so what the session leaves uncommitted or staged keeps no trial out; only a peer commit without a common
+ancestor does. A
 space is left out on purpose: with spaces, a path can read as a sentence. It names the peer's commit by
 its full id. As before, it copies no file name, branch name or commit message.
 
@@ -165,13 +173,18 @@ its full id. As before, it copies no file name, branch name or commit message.
 The second session's branch never contains the peer's commit, so Git's history no longer says the work
 was done. ACC records each check:
 
-- When a turn that was asked to make a branch merge with a peer's commit ends, ACC records the pair
-  (the peer's commit, this branch's head) as **checked**, whatever the agent did: as with every request,
-  a session that ends without doing it decided so, and it said why in its answer, which its user reads.
+- When a turn that was asked to make a branch merge with a peer's commit ends, ACC asks Git whether
+  this branch's head and the peer's commit now merge without a conflict. Only then is the pair recorded
+  as **checked**. A declined trial leaves the branches as they were and records nothing, so either side
+  is asked again later. Git's `merge-tree` makes the objects of that merge; they go to a temporary
+  object directory that is removed after, so the repository gets none. A repository that configures a
+  merge driver of its own gets no such check, since a driver is a program, and nothing is recorded there.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since
   leave the files the peer changed alone, and the commits the peer gained since leave the files this
   branch changed alone. No request is made while one holds.
 - A request the session declined in a turn is not repeated in that turn, as before.
+- Git 2.56 crashes in `merge-tree --quiet` where two merge bases need a merge base of their own, so the
+  check runs without `--quiet`.
 
 So two sessions settle after at most one check each way: the second makes its branch merge with the
 first, and the first, when it ends a turn again, finds that its head is already checked by the second.

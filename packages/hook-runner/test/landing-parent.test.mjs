@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
+import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // Sessions opened in a folder that holds several repositories, each working in worktrees of its own.
@@ -39,15 +40,17 @@ async function folder(t) {
     stop: name => fixture.stop(name, { cwd: base }) };
 }
 
-const commitAsked = worktree => new RegExp(`Commit your work on your current branch in the worktree ${worktree},`);
+// A literal match: a Windows path is no pattern.
+const commitAsked = worktree => text => text.includes(`Commit your work on your current branch ${whereText(worktree)},`);
+const asksCommit = (text, worktree) => assert.ok(commitAsked(worktree)(text), text);
 
 test("a turn in two repositories asks once at each end and lands in both", async t => {
   const { at, add, edit, commitIn, stop, mine } = await folder(t);
   for (const repo of ["repo", "other"]) for (const name of ["x", "y"]) await add(repo, name);
   for (const name of ["y", "x"]) for (const repo of ["repo", "other"]) await edit(name, at(repo, name));
-  assert.match(await stop("x"), commitAsked(at("repo", "x")));
+  asksCommit(await stop("x"), at("repo", "x"));
   const first = await commitIn(at("repo", "x"));
-  assert.match(await stop("x"), commitAsked(at("other", "x")));
+  asksCommit(await stop("x"), at("other", "x"));
   const second = await commitIn(at("other", "x"));
   assert.equal(await stop("x"), "");
   assert.deepEqual((await mine("x")).landed.map(item => item.commit), [first, second]);
@@ -87,7 +90,7 @@ test("a guest in one place leaves the turn's other place judged", async t => {
   for (const repo of ["repo", "other"]) await edit("x", at(repo, "x"));
   // The guest leaves; what it may have changed stays.
   await hook("beforeTool", "y", { cwd: at("repo", "y") });
-  assert.match(await stop("x"), commitAsked(at("repo", "x")));
+  asksCommit(await stop("x"), at("repo", "x"));
   const head = await commitIn(at("repo", "x"));
   await commitIn(at("other", "x"));
   assert.equal(await stop("x"), "");
@@ -166,6 +169,44 @@ test("the places a turn worked in are judged before those it only measures", { s
   await writeFile(path.join(at("repo", "x"), "shared.txt"), "x again\n");
   await commitIn(at("repo", "x"));
   await edit("x", at("other", "x"));
-  assert.match(await stop("x"), commitAsked(at("other", "x")));
+  asksCommit(await stop("x"), at("other", "x"));
   assert.ok((await stop("x")).includes(`git merge ${landed} there`));
+});
+
+test("a place the turn only measured is judged from its first tool call on", async t => {
+  const { at, add, edit, commitIn, stop, turn, hook, base } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  // The person edits a file there after the turn began; the turn then only reads there.
+  await writeFile(path.join(at("repo", "x"), "notes.txt"), "the person's\n");
+  await hook("beforeTool", "x", { cwd: at("repo", "x"), tool: "Read" });
+  assert.equal(await stop("x"), "", "the edit came before the turn came there");
+  assert.ok(base);
+});
+
+test("each worktree of a turn has requests of its own", async t => {
+  const { at, add, edit, commitIn, stop } = await folder(t);
+  const names = ["x1", "x2", "x3", "x4", "x5"];
+  for (const name of [...names, "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  for (const name of names) await edit("x", at("repo", name));
+  for (const name of names) {
+    asksCommit(await stop("x"), at("repo", name));
+    await commitIn(at("repo", name));
+  }
+  assert.equal(await stop("x"), "");
+});
+
+test("a place the turn comes back to is the newest of the session's places again", async t => {
+  const { at, add, hook, mine } = await folder(t);
+  const names = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
+  for (const name of names) await add("repo", name);
+  for (const name of [...names.slice(0, 8), "p1", "p9"]) await hook("beforeTool", "x", { cwd: at("repo", name), tool: "Read" });
+  const kept = (await mine("x")).places.map(place => place.worktree);
+  assert.ok(kept.includes(at("repo", "p1")), "p1 was just used");
+  assert.ok(!kept.includes(at("repo", "p2")), "p2 is the oldest");
 });

@@ -30,7 +30,7 @@ test("sessions opened above the repository are judged in the worktrees they work
     await tool(name);
     await write(name);
   }
-  assert.match(await stop("x"), /Commit your work on your current branch in the worktree [^ ]+added-x,/);
+  assert.match(await stop("x"), /Commit your work on your current branch in your worktree at `[^`]+added-x` \(only a directory name\),/);
   await git(at("x"), "commit", "-q", "-a", "-m", "x");
   assert.equal(await stop("x"), "");
   await git(at("y"), "commit", "-q", "-a", "-m", "y");

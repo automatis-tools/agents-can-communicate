@@ -275,16 +275,21 @@ which commit to merge first.
 A session is asked for a trial merge only where Git is 2.44 or newer: the diff it is asked to read first
 must fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
 
-You see each request as the client shows it: Claude Code as "Stop hook says:" and the text, Codex
-as a hook that blocked the stop, with the text. The request names the worktree; a worktree whose path
-is not an absolute path made only of letters, digits, `.`, `_`, `-` and separators, or is longer than 240
-characters, asks nothing.
+The trial runs in a worktree of its own, so files the session leaves uncommitted or staged in its own
+worktree keep no trial out. The agent checks its final branch with a trial merge in each order.
 
-One request is made once a turn, since a session that ends again without doing it decided so, and a
-turn is held at most four times, across all its worktrees; then the turn ends, as it does on an error or
-a slow Git. A held turn is another model call, so it uses the session's tokens. A branch checked against
-a peer's commit is not asked about it again while its new commits leave the files both changed alone,
-and neither is the peer's branch that the check was made against.
+You see each request as the client shows it: Claude Code as "Stop hook says:" and the text, Codex
+as a hook that blocked the stop, with the text. The request names the worktree, marked as only a
+directory name; a worktree whose path is not an absolute path made only of letters, digits, `.`, `_`, `-`
+and separators, or is longer than 240 characters, asks nothing.
+
+One request is made once a turn, since a session that ends again without doing it decided so, and each
+worktree of a turn holds it at most four times; then that worktree asks nothing more in that turn, as on
+an error or a slow Git. A held turn is another model call, so it uses the session's tokens. When the turn
+ends, ACC asks Git whether the branch and the peer's commit now merge without a conflict; only then is
+the pair recorded as checked. A checked branch is not asked about that commit again while its new
+commits leave the files both changed alone, and neither is the peer's branch that the check was made
+against. A declined trial records nothing, and either side is asked again later.
 
 Claude Code and Codex turns can be held. An agent can decline a request that contradicts its own task;
 it says so, and the branches stay as they are. Commits from every client land. If a client that cannot

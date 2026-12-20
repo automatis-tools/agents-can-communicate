@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
 // Who is asked to commit or merge at the end of a turn, and who is left alone.
@@ -20,9 +21,9 @@ test("the second session to finish is held until its branch merges with the firs
   assert.ok(held.includes("git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative "
     + `--submodule=short --ignore-submodules=none HEAD...${landed}.`), held);
   assert.ok(held.includes(`git merge ${landed} there`), held);
-  assert.ok(held.includes(`in the worktree ${side.b}`), held);
+  assert.ok(held.includes(whereText(side.b)), held);
   assert.match(held, /commit your work on your branch/);
-  assert.match(held, /You both changed one file in the worktree /);
+  assert.match(held, /You both changed one file in your worktree at /);
   assert.match(held, /never the merge and never the other session's commits/);
 
   await commit("b");

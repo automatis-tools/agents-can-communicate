@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { writeLandingEnabled } from "../../cli/src/landing-settings.mjs";
+import { whereText } from "../src/landing-text.mjs";
 import { realDir } from "../src/landing-writes.mjs";
 import { repository } from "./landing-fixture.mjs";
 
@@ -16,7 +17,7 @@ test("a guest that writes a file here by its path counts, from wherever it runs"
   await write("a", "shared.txt", "b's\n");
   assert.equal(await stop("a"), "");
   await write("b", "shared.txt", "b's own\n");
-  assert.match(await stop("b"), /Commit your work on your current branch in the worktree [^ ]+\/b,/,
+  assert.ok((await stop("b")).includes(`Commit your work on your current branch ${whereText(side.b)},`),
     "its own place is still judged");
 });
 

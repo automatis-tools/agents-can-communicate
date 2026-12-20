@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
-import { landTurn, noteTurnStart } from "../src/landing.mjs";
+import { landTurn, noteToolCall, noteTurnStart } from "../src/landing.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // One session comes into the worktree another one works in: whose a change is, nothing there tells.
@@ -204,4 +206,40 @@ test("a session of the first version keeps its home, and its turn is visited", a
   const after = (await state()).sessions[id];
   assert.deepEqual(after.home, { checkout: side.b, commonDir: item.places[0].commonDir });
   assert.equal(after.turn.visited, true);
+});
+
+test("a session of the first version in this worktree keeps its work from being asked for", async t => {
+  const { root, side, write, stop, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  // The shape 0.18.0 writes: no worktree of presence, only the directory it was last seen in.
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.a, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false,
+      start: item.turn.places[0].start } };
+  await writeFile(file, JSON.stringify(now));
+  await write("a", "shared.txt", "both of them\n");
+  assert.equal(await stop("a"), "", "the older session works in a's worktree now");
+});
+
+test("a place a turn comes to is noted before Git answers, so a guest there meanwhile counts", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { base, root, side, state } = await repository(t);
+  // Git waits for ever on a HEAD that is a pipe nobody writes to.
+  const slow = path.join(base, "slow"), gitdir = path.join(base, "slow-git");
+  await mkdir(slow);
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await writeFile(path.join(slow, ".git"), `gitdir: ${gitdir}\n`);
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  const now = await state();
+  const id = worktree => Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === worktree)[0];
+  const call = (sessionId, cwd) => noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId, cwd,
+    deadlineAt: Date.now() + 1_500, openSessions: async () => [] })
+    // Git does not answer before the deadline, and the hook fails open, as every landing error does.
+    .catch(() => {});
+  await call(id(side.a), slow);
+  await call(id(side.b), slow);
+  const place = (await state()).sessions[id(side.a)].turn.places.find(item => item.worktree === slow);
+  assert.equal(place?.visited, true, "b came while a's Git was still asked");
+  assert.equal(place.start, null, "and it is not judged without a start");
 });
