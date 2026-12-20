@@ -200,9 +200,10 @@ path is quoted and marked as only a directory name, since whoever made the direc
 worktree path with any character beyond letters, digits, `.`, `_`, `-` and separators, a space included, or
 longer than 240 characters, is never
 written into the text: that worktree asks nothing. To check whether a branch and a peer's commit merge,
-ACC runs `git merge-tree` with its objects in a temporary directory, so the repository gets none, without
-renormalizing files through their filters, and not at all where the repository configures a merge driver,
-which is a program.
+ACC runs `git merge-tree` in a temporary repository of its own that borrows the repository's objects and
+is removed after. The repository gets no object, and Git reads neither its configuration nor the user's
+or the system's, so no merge driver or filter it names runs. Attributes come from the branch's commit; a
+merge driver they name merges as text.
 
 ## Filesystem and installation
 

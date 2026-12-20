@@ -89,13 +89,15 @@ What a turn did in a place is measured from where that place stood when the turn
 - otherwise, before the first tool call of the turn that works or writes there. The hook runs before
   the tool, so the place's start comes before the turn's change there.
 
-A recent place that the turn does not otherwise come to is only **measured** (until a tool call comes
-there, which takes its uncommitted files anew and keeps its log from the turn's start): a commit written there
+A recent place that the turn does not otherwise come to is only **measured**, by its log alone, until a
+tool call comes there, which reads its uncommitted files and keeps its log from the turn's start; a call
+that finds it already worked in keeps the start it has. A commit written there
 counts as the turn's, an uncommitted change does not, since a person's editor or another program can
 leave one. The turn's own places are judged first, and the measured ones after them. The start
 worktree is measured on its own, first, so a slow recent place loses only its own start. Where a tool
 call is goes into the state before Git is asked anything, as the nearest `.git` names it, and so does
-each place the turn comes to, without a start: a peer there while Git is asked makes it visited. A
+each place the turn comes to, without a start: a peer there while Git is asked makes it visited. Where
+Git does not answer, the place stays without a start, and the next call there measures it. A
 session of the first version names only directories; it is present in each worktree that holds one.
 A place a tool call returns to becomes the session's newest recent place again.
 
@@ -176,9 +178,11 @@ was done. ACC records each check:
 - When a turn that was asked to make a branch merge with a peer's commit ends, ACC asks Git whether
   this branch's head and the peer's commit now merge without a conflict. Only then is the pair recorded
   as **checked**. A declined trial leaves the branches as they were and records nothing, so either side
-  is asked again later. Git's `merge-tree` makes the objects of that merge; they go to a temporary
-  object directory that is removed after, so the repository gets none. A repository that configures a
-  merge driver of its own gets no such check, since a driver is a program, and nothing is recorded there.
+  is asked again later. Git's `merge-tree` runs in a temporary repository of ACC's own: its objects
+  directory borrows the repository's objects through one quoted alternates line, its configuration is
+  ACC's, and Git reads no configuration of the repository, the user or the system. The repository gets
+  no object, and no merge driver or filter that configuration names runs. Attributes come from the
+  branch's commit, so a file committed as binary merges as one; a driver they name merges as text.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since
   leave the files the peer changed alone, and the commits the peer gained since leave the files this
   branch changed alone. No request is made while one holds.

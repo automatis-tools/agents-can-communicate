@@ -138,7 +138,8 @@ async function noteTurnStart({ turnId = null, ...note }) {
     const moved = found.real === null || samePlace(found.real.worktree, first.worktree) ? [] : [found.real.worktree];
     await settle([found], moved, found.real);
   }
-  if (measured.length > 0) await settle(await measure(measured, seen, shareOf(deadlineAt)));
+  // A place the turn only measures needs its log alone: its files are read when the turn comes there.
+  if (measured.length > 0) await settle(await measure(measured, seen, shareOf(deadlineAt), { files: false }));
 }
 
 /**
@@ -156,7 +157,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));
   const mine = sessions[sessionId];
   const current = mine?.turn ?? null;
-  const worked = worktree => { const place = placeIn(current?.places, worktree); return place !== undefined && !place.measured; };
+  const worked = worktree => { const place = placeIn(current?.places, worktree); return place !== undefined && !place.measured && !place.pending; };
   // Seen here already, writing nowhere: nothing new to note.
   if (mine !== undefined && mine.where === dir && writes.length === 0 && !mine.writing?.length
     && (current === null || mine.whereIn === null || worked(mine.whereIn))) return;
@@ -168,7 +169,11 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     return match === undefined ? { worktree: checkout, commonDir: null, asked: true } : keptOf(match);
   }));
   const ofTurn = entry => entry?.turn != null && current !== null && entry.turn.at === current.at;
-  const coming = unique(named.filter(place => place !== null && current !== null && !placeIn(current.places, place.worktree)));
+  // A place noted while Git did not answer is measured again at the next call there.
+  const coming = unique(named.filter(place => {
+    const noted = place === null || current === null ? null : placeIn(current.places, place.worktree);
+    return noted !== null && (noted === undefined || noted.pending === true);
+  }));
   const open = coming.length === 0 ? new Set() : new Set((await openSessions?.() ?? []).map(item => item.sessionId));
   const note = (places, change) => publish({ root, clock, deadlineAt, sessionId,
     visits: places.filter(Boolean).map(place => place.worktree), change: (entry, all) => {
@@ -182,7 +187,7 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   await note(named, (entry, all) => !ofTurn(entry) ? entry : { ...entry, turn: { ...entry.turn, places: [
     ...entry.turn.places, ...coming.filter(place => !placeIn(entry.turn.places, place.worktree)).map(place =>
       ({ worktree: place.worktree, commonDir: place.commonDir, visited: hasGuest(all, sessionId, open, place.worktree),
-        start: null }))] } });
+        start: null, pending: true }))] } });
   const seen = {};
   // Where Git does not answer, the session is still known to be where the nearest `.git` is.
   const found = await Promise.all(named.map(place => place?.asked
@@ -214,7 +219,8 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     if (!ofTurn(entry)) return { ...entry, places: recent, home: homeOf(entry, recent) };
     let turnPlaces = entry.turn.places.map(item => {
       const fresh = now.find(other => samePlace(other.worktree, item.worktree));
-      return fresh === undefined ? item : { ...item, measured: false, start: fresh.start };
+      // Another call can have come there first: its start stays.
+      return fresh === undefined || !item.measured ? item : { ...item, measured: false, start: fresh.start };
     });
     for (const { place, real, start, none } of arrivals) {
       const noted = placeIn(turnPlaces, place.worktree);

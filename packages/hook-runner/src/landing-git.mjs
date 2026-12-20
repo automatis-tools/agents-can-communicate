@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { devNull, tmpdir } from "node:os";
 import path from "node:path";
 
@@ -250,25 +250,37 @@ export async function changedBetween({ git }, from, to) {
 
 /**
  * Whether the commits `ours` and `theirs` merge without a conflict, as Git's own merge finds: null
- * when that is not known. The objects the merge makes go to a directory of its own, which is removed
- * after: the repository gets none. A merge driver the repository configures is a program, so with one
- * nothing is tried; nor is a file renormalized through its filters.
+ * when that is not known. Git runs in a temporary repository of ACC's own, which borrows the
+ * repository's objects and is removed after: the repository gets no object, and its configuration,
+ * which can name a merge driver or a filter, is never read. Neither is the user's or the system's.
+ * Attributes come from `ours`, so a file committed as binary still merges as one; a driver they
+ * name that this Git does not know merges as text.
  */
 export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, theirs) {
   if (!COMMIT_ID.test(ours) || !COMMIT_ID.test(theirs)) return null;
-  let objects = null;
+  let dir = null;
   try {
-    // Exit code 1: no such setting.
-    if (await (await gitIn(worktree, deadlineAt)).ask("config", "--get-regexp", "^merge\\..*\\.driver$") !== null) return null;
-    objects = await mkdtemp(path.join(tmpdir(), "acc-landing-trial-"));
-    const git = await gitIn(worktree, deadlineAt, [...NO_PROGRAMS, ["merge.renormalize", "false"],
-      ["core.attributesFile", devNull]], { GIT_OBJECT_DIRECTORY: objects,
-      GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(commonDir, "objects") });
+    const format = line(await (await gitIn(worktree, deadlineAt)).attempt("rev-parse", "--show-object-format"));
+    if (!/^(?:sha1|sha256)$/.test(format ?? "")) return null;
+    dir = await mkdtemp(path.join(tmpdir(), "acc-landing-trial-"));
+    await mkdir(path.join(dir, "objects", "info"), { recursive: true });
+    await mkdir(path.join(dir, "refs"));
+    await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
+    await writeFile(path.join(dir, "config"),
+      `[core]\n\trepositoryformatversion = 1\n\tbare = true\n[extensions]\n\tobjectFormat = ${format}\n`);
+    // One quoted line: a path can hold the list separator, and in a file also a line end.
+    await writeFile(path.join(dir, "objects", "info", "alternates"), `${quoted(path.join(commonDir, "objects"))}\n`);
+    const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: devNull, GIT_ATTR_SOURCE: ours });
     // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
     return await git.ask("merge-tree", "--write-tree", "--no-messages", ours, theirs) !== null;
   } catch {
     return null;
   } finally {
-    if (objects !== null) await rm(objects, { recursive: true, force: true });
+    if (dir !== null) await rm(dir, { recursive: true, force: true });
   }
 }
+
+// A path as Git reads a C-quoted one.
+const quoted = value => `"${value.replace(/[\\"]/g, char => `\\${char}`).replace(/\n/g, "\\n").replace(/\t/g, "\\t")
+  .replace(/\r/g, "\\r")}"`;

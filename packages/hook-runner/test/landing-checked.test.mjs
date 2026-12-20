@@ -90,7 +90,7 @@ test("checking a pair writes no object to the repository", { skip: OLD_GIT }, as
   assert.ok(Object.values((await state()).sessions).some(item => item.checked.some(pair => pair.head === kept)));
 });
 
-test("a repository with a merge driver of its own records no check: the driver is a program", { skip: OLD_GIT }, async t => {
+test("the check of a merge runs no program the repository configures", { skip: OLD_GIT }, async t => {
   const { repo, base, git, write, commit, stop, state } = await trial(t);
   const marker = path.join(base, "driver-ran");
   await git(repo, "config", "merge.mark.driver", `touch '${marker}'; false`);
@@ -98,8 +98,27 @@ test("a repository with a merge driver of its own records no check: the driver i
   await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
   await commit("b", "keep apart");
   assert.equal(await stop("b"), "");
-  assert.equal(existsSync(marker), false);
-  assert.ok(Object.values((await state()).sessions).every(item => item.checked.length === 0));
+  assert.equal(existsSync(marker), false, "Git reads none of the repository's configuration for it");
+  assert.ok(Object.values((await state()).sessions).some(item => item.checked.length === 1),
+    "a driver Git does not know merges as text");
+});
+
+test("a repository whose path holds a list separator or a line end is checked too", { skip: OLD_GIT || process.platform === "win32" }, async t => {
+  const { base, gitWith } = await repository(t);
+  const git = gitWith({});
+  const repo = path.join(base, "pro:ject\nnext");
+  await git(base, "init", "-q", "-b", "main", repo);
+  await writeFile(path.join(repo, "f.txt"), "1\n2\n3\n4\n5\n");
+  await git(repo, "add", "-A");
+  await git(repo, "commit", "-q", "-m", "base");
+  await git(repo, "checkout", "-q", "-b", "x");
+  await writeFile(path.join(repo, "f.txt"), "1\nX\n3\n4\n5\n");
+  const x = (await git(repo, "commit", "-q", "-am", "x"), await git(repo, "rev-parse", "HEAD"));
+  await git(repo, "checkout", "-q", "main");
+  await writeFile(path.join(repo, "f.txt"), "1\n2\n3\n4\nM\n");
+  const main = (await git(repo, "commit", "-q", "-am", "m"), await git(repo, "rev-parse", "HEAD"));
+  const here = { worktree: repo, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, main, x), true);
 });
 
 test("a merge that needs a merge base of its own writes its objects outside the repository", { skip: OLD_GIT }, async t => {

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
+
+import { noteToolCall } from "../src/landing.mjs";
 
 import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
@@ -36,7 +40,9 @@ async function folder(t) {
   const state = async () => JSON.parse(await readFile(path.join(root, "landing", "state.json"), "utf8"));
   const mine = async name => (await state()).sessions[(await loadSessionBinding({ runtimeDir: root,
     harnessSessionId: `native-${name}` })).accSessionId];
-  return { ...fixture, other, at, add, edit, commitIn, state, mine, turn: name => turn(name, { cwd: base }),
+  const idOf = async name => (await loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` })).accSessionId;
+  // The folder's sessions are in the folder's own workspace.
+  return { ...fixture, root, other, at, add, edit, commitIn, state, mine, idOf, turn: name => turn(name, { cwd: base }),
     stop: name => fixture.stop(name, { cwd: base }) };
 }
 
@@ -209,4 +215,57 @@ test("a place the turn comes back to is the newest of the session's places again
   const kept = (await mine("x")).places.map(place => place.worktree);
   assert.ok(kept.includes(at("repo", "p1")), "p1 was just used");
   assert.ok(!kept.includes(at("repo", "p2")), "p2 is the oldest");
+});
+
+test("a place the turn only measures is measured by its log alone", async t => {
+  const { at, add, edit, commitIn, stop, turn, mine } = await folder(t);
+  await add("repo", "x");
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  const place = (await mine("x")).turn.places.find(item => item.worktree === at("repo", "x"));
+  assert.equal(place.measured, true);
+  assert.ok(place.start.log, "its log is measured");
+  assert.equal(place.start.uncommitted, null, "its files are read when the turn comes there");
+});
+
+test("a second tool call that read a place as measured keeps the first one's start", async t => {
+  const { at, add, edit, commitIn, stop, turn, hook, idOf, root, base } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  // Two calls of one turn at once: the second read the place as only measured, then the first came
+  // there and its tool changed a file before the second measured it.
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "x"), targets: [path.join(at("repo", "z"), "new.txt")], deadlineAt: Date.now() + 60_000,
+    openSessions: async () => {
+      await hook("beforeTool", "x", { cwd: at("repo", "x"), tool: "Edit" });
+      await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+      return [];
+    } });
+  asksCommit(await stop("x"), at("repo", "x"));
+  assert.ok(base);
+});
+
+test("a place Git did not answer for is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, stop, idOf, root, base, hook } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  // Git waits for ever on a HEAD that is a pipe nobody writes to; then the worktree is itself again.
+  const link = path.join(at("repo", "z"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "z"), deadlineAt: Date.now() + 1_500, openSessions: async () => [] }).catch(() => {});
+  await writeFile(link, kept);
+  // The same directory again, writing nowhere: no call is taken for one already noted.
+  await hook("beforeTool", "x", { cwd: at("repo", "z"), tool: "Bash" });
+  await writeFile(path.join(at("repo", "z"), "shared.txt"), "x's\n");
+  asksCommit(await stop("x"), at("repo", "z"));
 });

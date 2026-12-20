@@ -109,13 +109,14 @@ const MEASURE_SHARE = 0.6;
 export const shareOf = deadlineAt => Date.now() + Math.floor(Math.max(0, deadlineAt - Date.now()) * MEASURE_SHARE);
 
 /** Where each place of `places` stands now, as `{ place, real, start, gone }`; Git is asked until `deadlineAt`. */
-export const measure = (places, seen, deadlineAt) => Promise.all(places.map(async place => {
+export const measure = (places, seen, deadlineAt, { files = true } = {}) => Promise.all(places.map(async place => {
   const real = await placeAt(place.worktree, seen, deadlineAt).catch(() => null);
   // A worktree that Git finds around the noted one was looked at in less: it is not judged in this turn.
   if (real === null || !samePlace(real.worktree, place.worktree)) {
     return { place, real: real && keptOf(real), start: null, gone: real === null && await isGone(place) };
   }
-  return { place, real: keptOf(real), start: await startOf(real.here).catch(() => null) };
+  const start = files ? startOf(real.here) : readLogEnd(real.here).then(log => ({ log, uncommitted: null }));
+  return { place, real: keptOf(real), start: await start.catch(() => null) };
 }));
 
 export const unique = places => places.reduce((all, place) => placeIn(all, place.worktree) === undefined ? [...all, place] : all, []);
