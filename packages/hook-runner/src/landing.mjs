@@ -190,13 +190,13 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     return fresh && { worktree: place.worktree, start: fresh };
   }));
   // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
-  const lookup = async place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place;
+  const lookup = place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place;
   // A place the turn comes to is measured before the tool's change, where Git found it, once found.
   const arriving = Promise.all(coming.map(async place => {
     const real = await lookup(place);
     // Git that does not answer leaves the place without a start; Git that finds no branch there, no place.
     if (real === null) return { place, real: null, none: true };
-    if (real === place && place.asked) return { place, real: null, start: null };
+    if (real === place && place.asked) return { place, real: null };
     // Git can find it in another worktree than its nearest `.git` names: that one is noted first, for visits.
     if (!samePlace(real.worktree, place.worktree)) await note(named, (entry, all) => !ofTurn(entry)
       || placeIn(entry.turn.places, real.worktree) ? entry : { ...entry, turn: { ...entry.turn, places: [...entry.turn.places,
@@ -204,11 +204,12 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     const here = await hereOf(real), start = here && await startOf(here).catch(() => null);
     return { place, real: keptOf(real), start };
   }));
-  const found = await Promise.all(named.map(lookup));
+  // The arrivals are awaited with the lookups: a failed note there is the call's error at once.
+  const [found, arrivals] = await Promise.all([Promise.all(named.map(lookup)), arriving]);
   const places = unique(found.filter(place => place && !place.asked));
   const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
   if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
-  const [arrivals, now] = [await arriving, (await measuring).filter(Boolean)];
+  const now = (await measuring).filter(Boolean);
   await note(found, (entry, all) => {
     const recent = places.reduceRight(rememberPlace, entry.places);
     if (!ofTurn(entry)) return { ...entry, places: recent, home: homeOf(entry, recent) };
@@ -225,10 +226,11 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
       // In the worktree Git found, noted above unless the turn had it: the start goes there. A place
       // still without a start stays to be measured at the next call there.
       const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
-      const into = other === undefined ? noted : other.pending ? other : null;
+      // One the turn only measured is worked in now: its log stays from the turn's start.
+      const into = other === undefined ? noted : other.pending || other.measured && start?.uncommitted ? other : null;
       turnPlaces = turnPlaces.flatMap(item => item === noted && into !== noted ? [] : item !== into ? [item] : [{ ...real,
-        visited: noted.visited || into.visited || hasGuest(all, sessionId, open, real.worktree), start,
-        ...start === null && { pending: true } }]);
+        visited: noted.visited || into.visited || hasGuest(all, sessionId, open, real.worktree),
+        start: into.measured ? { ...into.start ?? start, uncommitted: start.uncommitted } : start, ...start === null && { pending: true } }]);
     }
     return { ...entry, places: recent, home: homeOf(entry, recent), turn: { ...entry.turn, places: turnPlaces } };
   });

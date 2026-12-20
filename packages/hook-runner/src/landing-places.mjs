@@ -37,11 +37,12 @@ export const startOf = async (here, { files = true } = {}) => ({ log: await read
   uncommitted: files ? await marksOf(here) : null });
 
 // The turn of a session that works in one of `visits` is visited there. A turn of the first version,
-// noted at its home, is visited as a whole.
+// which has `away` from its first note on, is visited as a whole at its home, or anywhere before it has one.
 const isVisit = (visits, worktree) => visits.some(dir => samePlace(dir, worktree));
 export function visitedIn(item, visits) {
   if (!item?.turn) return item;
-  const old = item.turn.start !== undefined && isVisit(visits, item.home?.checkout);
+  const old = item.turn.away !== undefined && visits.length > 0
+    && (item.home?.checkout === undefined || isVisit(visits, item.home.checkout));
   if (!old && !item.turn.places.some(place => isVisit(visits, place.worktree))) return item;
   return { ...item, turn: { ...item.turn, ...old ? { visited: true } : {},
     places: item.turn.places.map(place => isVisit(visits, place.worktree) ? { ...place, visited: true } : place) } };

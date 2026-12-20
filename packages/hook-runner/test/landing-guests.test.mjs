@@ -208,6 +208,20 @@ test("a session of the first version keeps its home, and its turn is visited", a
   assert.equal(after.turn.visited, true);
 });
 
+test("a turn of the first version is visited before it noted its start", async t => {
+  const { root, side, hook, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  // The shape 0.18.0 writes before Git answered: its turn has no start yet.
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.b, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false } };
+  await writeFile(file, JSON.stringify(now));
+  await hook("beforeTool", "a", { cwd: side.b });
+  assert.equal((await state()).sessions[id].turn.visited, true);
+});
+
 test("a session of the first version in this worktree keeps its work from being asked for", async t => {
   const { root, side, write, stop, state } = await repository(t);
   const file = path.join(root, "landing", "state.json");

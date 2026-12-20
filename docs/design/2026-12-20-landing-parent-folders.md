@@ -103,7 +103,8 @@ its files read beside Git's lookups elsewhere (and, where its log was not read a
 its log too), and stays measured, for the next call, where they are not read. A place a call comes to
 is measured as soon as Git found it, without waiting for its lookups of other places; where Git finds
 it in another worktree than its nearest `.git` names, that worktree is noted first, so a peer that
-comes there meanwhile visits it. A
+comes there meanwhile visits it; a worktree there that the turn only measured is worked in from then
+on. A turn of 0.18.0 is told by its `away` field, so a visit counts before it noted its start. A
 session of the first version names only directories; it is present in each worktree that holds one.
 A place a tool call returns to becomes the session's newest recent place again.
 

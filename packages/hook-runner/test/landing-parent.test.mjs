@@ -360,6 +360,21 @@ test("a worktree Git finds around an empty .git is noted before it is measured, 
   assert.equal((await mine("x")).turn.places.some(place => place.worktree === nested), false);
 });
 
+test("a measured place worked in under an empty .git is worked in", async t => {
+  const { at, add, edit, commitIn, stop, turn, hook } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  const nested = path.join(at("repo", "x"), "pkg");
+  await mkdir(path.join(nested, ".git"), { recursive: true });
+  await hook("beforeTool", "x", { cwd: nested, tool: "Bash" });
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
 test("a place Git did not answer for is measured at the next tool call there", { skip: process.platform === "win32" && "no fifo" }, async t => {
   const { at, add, edit, stop, idOf, root, base, hook } = await folder(t);
   for (const name of ["x", "y", "z"]) await add("repo", name);
