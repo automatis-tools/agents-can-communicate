@@ -36,15 +36,17 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
     await writeFile(path.join(dir, "HEAD"), "ref: refs/heads/acc-trial\n");
     await writeFile(path.join(dir, "config"), "[core]\n\trepositoryformatversion = 1\n\tbare = true\n"
       + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
-    // An empty file of its own in place of the person's: Git for Windows cannot open os.devNull (\\.\nul).
-    await writeFile(path.join(dir, "no-config"), "");
+    // An empty file of its own stands for the person's settings and attributes: Git for Windows cannot
+    // open os.devNull (\\.\nul). Every session then checks a pair alike.
+    const empty = path.join(dir, "empty");
+    await writeFile(empty, "");
     for (const file of [["info", "attributes"], ["shallow"]]) {
       if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
     }
     const clean = async (from, to) => {
       // Quoted, a path can hold the list separator and a line end.
-      const git = await gitIn(dir, deadlineAt, NO_PROGRAMS, { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: path.join(dir, "no-config"), GIT_ATTR_SOURCE: from,
+      const git = await gitIn(dir, deadlineAt, [...NO_PROGRAMS, ["core.attributesFile", empty]], { GIT_DIR: dir,
+        GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: empty, GIT_ATTR_NOSYSTEM: "1", GIT_ATTR_SOURCE: from,
         GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
       // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
       return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;

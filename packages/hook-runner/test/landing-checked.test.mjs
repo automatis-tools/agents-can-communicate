@@ -170,7 +170,27 @@ test("the check reads none of the person's own Git settings", { skip: OLD_GIT },
   assert.equal(await mergesCleanly(here, ours, theirs), true);
 });
 
-test("attributes the repository keeps outside its commits still hold in the check",{ skip: OLD_GIT }, async t => {
+test("the person's own attributes make no conflicting pair clean", { skip: OLD_GIT }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  const theirs = await commit("b");
+  // Git reads this file when no core.attributesFile is set: here it would join both edits.
+  const home = path.join(repo, "..", "home");
+  await mkdir(path.join(home, ".config", "git"), { recursive: true });
+  await writeFile(path.join(home, ".config", "git", "attributes"), "shared.txt merge=union\n");
+  const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = home;
+  delete process.env.XDG_CONFIG_HOME;
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), false);
+});
+
+test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {
   const { repo, write, commit, stop, state } = await trial(t);
   await writeFile(path.join(repo, ".git", "info", "attributes"), "shared.txt -merge\n");
   await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
