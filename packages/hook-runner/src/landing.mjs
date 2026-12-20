@@ -122,8 +122,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
       if (real === null || placeIn(places, real.worktree) !== undefined) continue;
       places = [...places, { ...noted, ...real, start }];
     }
-    // The order the turn came to its places stays.
-    places = entry.turn.places.flatMap(item => placeIn(places, item.worktree) ?? [])
+    places = entry.turn.places.flatMap(item => placeIn(places, item.worktree) ?? []) // the order stays
       .concat(places.filter(item => placeIn(entry.turn.places, item.worktree) === undefined));
     const lost = found.filter(item => item.gone).map(item => item.place.worktree);
     const kept = entry.places.filter(place => !lost.some(worktree => samePlace(worktree, place.worktree)));
@@ -191,30 +190,31 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const seen = {};
   const share = shareOf(deadlineAt);
   const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
-  // A measured place worked in now has its files read beside Git's lookups; unread, the next call retries.
-  const promoted = current === null ? [] : unique(named.filter(place => place !== null && !place.asked
-    && placeIn(current.places, place.worktree)?.measured));
+  // A measured place worked in now has its files read beside Git's lookups (all of it without a log from
+  // the turn's start); unread, the next call retries.
+  const promoted = unique(named.filter(place => place !== null && placeIn(current?.places, place.worktree)?.measured));
   const measuring = Promise.all(promoted.map(async place => {
     const here = await hereOf(place), { start } = placeIn(current.places, place.worktree);
-    const marks = here === null ? null : await marksOf(here).catch(() => null);
-    return marks === null ? null : { worktree: place.worktree, start: start && { ...start, uncommitted: marks } };
+    const fresh = here === null ? null : await (start ? marksOf(here).then(marks => ({ ...start, uncommitted: marks }))
+      : startOf(here)).catch(() => null);
+    return fresh && { worktree: place.worktree, start: fresh };
   }));
   // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
-  const found = await Promise.all(named.map(place => place?.asked
-    ? placeAt(place.worktree, seen, share).catch(() => place) : place));
-  const places = unique(found.filter(place => place && !place.asked));
-  const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
-  if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
-  // A place the turn comes to now is measured from before the tool's change, where Git found it.
-  const arrivals = await Promise.all(coming.map(async place => {
-    const real = found[named.indexOf(place)];
+  const lookups = named.map(place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place);
+  // A place the turn comes to is measured before the tool's change, where Git found it, once found.
+  const arriving = Promise.all(coming.map(async place => {
+    const real = await lookups[named.indexOf(place)];
     // Git that does not answer leaves the place without a start; Git that finds no branch there, no place.
     if (real === null) return { place, real: null, none: true };
     if (real === place && place.asked) return { place, real: null, start: null };
-    const here = await hereOf(real);
-    return { place, real: keptOf(real), start: here === null ? null : await startOf(here).catch(() => null) };
+    const here = await hereOf(real), start = here && await startOf(here).catch(() => null);
+    return { place, real: keptOf(real), start };
   }));
-  const now = (await measuring).filter(Boolean);
+  const found = await Promise.all(lookups);
+  const places = unique(found.filter(place => place && !place.asked));
+  const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
+  if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
+  const [arrivals, now] = [await arriving, (await measuring).filter(Boolean)];
   await note(found, (entry, all) => {
     const recent = places.reduceRight(rememberPlace, entry.places);
     if (!ofTurn(entry)) return { ...entry, places: recent, home: homeOf(entry, recent) };

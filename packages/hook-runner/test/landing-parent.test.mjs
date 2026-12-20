@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
-import { noteToolCall } from "../src/landing.mjs";
+import { noteToolCall, noteTurnStart } from "../src/landing.mjs";
 
 import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
@@ -290,6 +290,46 @@ test("a measured place whose files were not read is measured at the next call th
   await writeFile(link, kept);
   await hook("beforeTool", "x", { cwd: at("repo", "x"), tool: "Bash" });
   await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
+test("a measured place whose log Git did not read at the turn's start is measured when the turn comes there", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, commitIn, stop, hook, idOf, root, base, mine } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  const { period } = (await mine("x")).turn;
+  assert.equal(await stop("x"), "");
+  const log = (await promisify(execFile)("git", ["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"],
+    { cwd: at("repo", "x") })).stdout.trim();
+  const kept = await readFile(log);
+  await rm(log);
+  await promisify(execFile)("mkfifo", [log]);
+  await noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"), period,
+    cwd: base, deadlineAt: Date.now() + 4_000, openSessions: async () => [] }).catch(() => {});
+  assert.equal((await mine("x")).turn.places.find(place => place.worktree.endsWith("repo-x"))?.start, null);
+  await rm(log);
+  await writeFile(log, kept);
+  await hook("beforeTool", "x", { cwd: at("repo", "x"), tool: "Bash" });
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's next\n");
+  asksCommit(await stop("x"), at("repo", "x"));
+});
+
+test("a place a call comes to is measured while Git looks elsewhere for a place that does not answer", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { at, add, edit, stop, idOf, root, base } = await folder(t);
+  for (const name of ["x", "y", "z"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  const link = path.join(at("repo", "z"), ".git"), kept = await readFile(link, "utf8");
+  const gitdir = path.join(base, "slow-git");
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  await writeFile(link, `gitdir: ${gitdir}\n`);
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId: await idOf("x"),
+    cwd: at("repo", "x"), targets: [path.join(at("repo", "z"), "new.txt")], deadlineAt: Date.now() + 6_000,
+    openSessions: async () => [] }).catch(() => {});
+  await writeFile(link, kept);
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x's\n");
   asksCommit(await stop("x"), at("repo", "x"));
 });
 

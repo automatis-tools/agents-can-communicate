@@ -99,8 +99,9 @@ call is goes into the state before Git is asked anything, as the nearest `.git` 
 each place the turn comes to, without a start: a peer there while Git is asked makes it visited. Where
 Git does not answer, the place stays without a start, and the next call there measures it; Git has a
 share of the call's time, so what it found is still published. A measured place a call works in has
-its files read beside Git's lookups elsewhere, and stays measured, for the next call, where they are
-not read. A
+its files read beside Git's lookups elsewhere (and, where its log was not read at the turn's start,
+its log too), and stays measured, for the next call, where they are not read. A place a call comes to
+is measured as soon as Git found it, without waiting for its lookups of other places. A
 session of the first version names only directories; it is present in each worktree that holds one.
 A place a tool call returns to becomes the session's newest recent place again.
 
