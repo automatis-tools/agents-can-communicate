@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
-import { repository } from "./landing-fixture.mjs";
+import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // Sessions opened in a folder that holds several repositories, each working in worktrees of its own.
 async function folder(t) {
@@ -129,4 +129,43 @@ test("a worktree whose path holds more than a path's characters asks nothing, an
   const head = await commitIn(odd);
   assert.equal(await stop("x"), "");
   assert.deepEqual((await mine("x")).landed.map(item => item.commit), [head]);
+});
+
+test("a place a turn only measures asks no commit for what someone else left there", async t => {
+  const { at, add, edit, git, commitIn, stop, turn } = await folder(t);
+  for (const name of ["x", "y"]) await add("repo", name);
+  await edit("y", at("repo", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  // The person edits a file there in their editor; the turn works elsewhere.
+  await writeFile(path.join(at("repo", "x"), "notes.txt"), "the person's\n");
+  assert.equal(await stop("x"), "");
+  await turn("x");
+  // Also next to a commit made there from the shell.
+  await writeFile(path.join(at("repo", "x"), "other.txt"), "from the shell\n");
+  await git(at("repo", "x"), "add", "other.txt");
+  await git(at("repo", "x"), "commit", "-q", "-m", "shell");
+  await writeFile(path.join(at("repo", "x"), "notes.txt"), "the person's, later\n");
+  assert.equal(await stop("x"), "");
+});
+
+test("the places a turn worked in are judged before those it only measures", { skip: OLD_GIT }, async t => {
+  const { at, add, edit, commitIn, stop, turn } = await folder(t);
+  for (const repo of ["repo", "other"]) for (const name of ["x", "y"]) await add(repo, name);
+  await edit("y", at("other", "y"));
+  await edit("x", at("repo", "x"));
+  await commitIn(at("repo", "x"));
+  assert.equal(await stop("x"), "");
+  await edit("y", at("repo", "y"), "y's\n");
+  const landed = await commitIn(at("repo", "y"));
+  assert.ok((await stop("y")).includes("git merge "), "y finished second");
+  assert.equal(await stop("y"), "", "and declined");
+  await turn("x");
+  await writeFile(path.join(at("repo", "x"), "shared.txt"), "x again\n");
+  await commitIn(at("repo", "x"));
+  await edit("x", at("other", "x"));
+  assert.match(await stop("x"), commitAsked(at("other", "x")));
+  assert.ok((await stop("x")).includes(`git merge ${landed} there`));
 });

@@ -179,3 +179,29 @@ test("a guest that comes while a turn's start is noted counts", async t => {
   await write("a", "shared.txt", "perhaps b's\n");
   assert.equal(await stop("a"), "");
 });
+
+test("a guest that comes to a worktree Git cannot read at that moment still counts", async t => {
+  const { side, hook, write, stop } = await repository(t);
+  const link = path.join(side.a, ".git"), text = await readFile(link, "utf8");
+  await writeFile(link, "gitdir: gone", { flag: "r+" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await writeFile(link, text, { flag: "r+" });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a session of the first version keeps its home, and its turn is visited", async t => {
+  const { root, side, hook, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.b, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false,
+      start: item.turn.places[0].start } };
+  await writeFile(file, JSON.stringify(now));
+  await hook("beforeTool", "a", { cwd: side.b });
+  const after = (await state()).sessions[id];
+  assert.deepEqual(after.home, { checkout: side.b, commonDir: item.places[0].commonDir });
+  assert.equal(after.turn.visited, true);
+});

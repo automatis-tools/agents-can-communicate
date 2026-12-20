@@ -44,3 +44,18 @@ test("after one side made its branch merge with the other, the other is not aske
   await commit("a");
   assert.ok((await stop("a")).includes(`git merge ${kept} there`), "a new change to a common file is checked again");
 });
+
+test("after a check, the other side's later commits on other files ask nothing again", { skip: OLD_GIT }, async t => {
+  const { write, commit, stop, turn } = await trial(t);
+  await write("b", "shared.txt", "one\ntwo\nthree\nuno\n");
+  await commit("b", "keep apart");
+  assert.equal(await stop("b"), "");
+  await turn("a");
+  await write("a", "other.txt", "a's\n");
+  await commit("a");
+  assert.equal(await stop("a"), "");
+  await turn("b");
+  await write("b", "b.txt", "b's\n");
+  await commit("b");
+  assert.equal(await stop("b"), "", "a's new commit changed none of b's files");
+});

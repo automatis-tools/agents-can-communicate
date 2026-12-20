@@ -89,6 +89,13 @@ What a turn did in a place is measured from where that place stood when the turn
 - otherwise, before the first tool call of the turn that works or writes there. The hook runs before
   the tool, so the place's start comes before the turn's change there.
 
+A recent place that the turn does not otherwise come to is only **measured**: a commit written there
+counts as the turn's, an uncommitted change does not, since a person's editor or another program can
+leave one. The turn's own places are judged first, and the measured ones after them. The start
+worktree is measured on its own, first, so a slow recent place loses only its own start. Where a tool
+call is goes into the state before Git is asked anything, as the nearest `.git` names it, so a peer
+there is visited even when Git is slow.
+
 A start holds the same facts as the first version's: the last reflog entry of HEAD and the marks of
 uncommitted files. A place without a start is not judged in that turn.
 
@@ -149,7 +156,8 @@ in ACC's own words:
 7. do not push, and do not change another branch for this.
 
 The request names the worktree by its absolute path when every name in the path is made of letters,
-digits, spaces, `.`, `_`, `-` and `/`; otherwise that place asks nothing. It names the peer's commit by
+digits, `.`, `_` and `-`, and the path is at most 240 characters; otherwise that place asks nothing. A
+space is left out on purpose: with spaces, a path can read as a sentence. It names the peer's commit by
 its full id. As before, it copies no file name, branch name or commit message.
 
 ### When it is not asked again
@@ -160,11 +168,9 @@ was done. ACC records each check:
 - When a turn that was asked to make a branch merge with a peer's commit ends, ACC records the pair
   (the peer's commit, this branch's head) as **checked**, whatever the agent did: as with every request,
   a session that ends without doing it decided so, and it said why in its answer, which its user reads.
-- A request is not repeated for a peer commit while this branch's head is the checked one, or while
-  every commit this branch gained since then leaves the files both sides changed alone.
-- A request is not made when the peer's own landing recorded this branch's current head as checked,
-  or a head of it whose later commits leave the files the peer changed alone: the peer already made its
-  branch merge with this one.
+- A checked pair, recorded by either session, still holds while the commits this branch gained since
+  leave the files the peer changed alone, and the commits the peer gained since leave the files this
+  branch changed alone. No request is made while one holds.
 - A request the session declined in a turn is not repeated in that turn, as before.
 
 So two sessions settle after at most one check each way: the second makes its branch merge with the
@@ -173,7 +179,7 @@ first, and the first, when it ends a turn again, finds that its head is already 
 ### Landing records
 
 A landing keeps what it kept: the commit, the files, the commits, the worktree, the branch and the
-common directory. It also keeps the pairs it checked. A session keeps its latest landing for each branch,
+common directory. A session keeps its latest landing for each branch,
 up to eight branches in each repository and 64 in all, oldest leaving first. It keeps its last 64 checked
 pairs.
 
@@ -191,11 +197,15 @@ Unchanged from the first version, with these additions:
 it was last seen, the places its last tool call named, the running turn with a start for each of its
 places, what it landed, what it was asked and what it checked. A state written by the first version is
 read: its home becomes the session's one known place, and a turn that was running when the version
-changed has no starts and is not judged. Nothing else changes: the store contract stays, and older
+changed has no starts and is not judged. The `home` of each entry stays, and a new session writes its
+first place there, so a session that still runs the first version during an update reads its own entry
+and its peers as before; a visit to its home marks its turn visited. Nothing else changes: the store contract stays, and older
 versions ignore the file.
 
 ## Limits
 
+- A commit that a person or another program writes in a measured place during the turn counts as the
+  session's.
 - A write that no tool call names is not seen. A place where the session only ran shell commands from
   a folder above it is a place only if it was one in its last turns.
 - A peer that works in one of this session's recent places only through shell commands run from a folder

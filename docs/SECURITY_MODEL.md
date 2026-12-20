@@ -195,7 +195,8 @@ names when ACC reads it and without its diff order file, write no object and fet
 command: a clean filter added between two of them runs. Whoever can change `.git/config` can already
 run programs as this user. The text a session receives holds a commit id, a
 number of files and the path of the session's own worktree, and no other name a repository chose. A
-worktree path with any character beyond letters, digits, spaces and a path's own characters is never
+worktree path with any character beyond letters, digits, `.`, `_`, `-` and separators, a space included, or
+longer than 240 characters, is never
 written into the text: that worktree asks nothing.
 
 ## Filesystem and installation

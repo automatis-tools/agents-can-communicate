@@ -1,6 +1,6 @@
 import { lstat } from "node:fs/promises";
 
-import { nearestCheckout, readLogEnd, readUncommitted, readWorktree } from "./landing-git.mjs";
+import { readLogEnd, readUncommitted, readWorktree } from "./landing-git.mjs";
 
 // Where a session works (docs/design/2026-12-20-landing-parent-folders.md): its places are the
 // worktrees it works in, wherever it was opened. A place is a worktree as Git finds it, with a branch:
@@ -29,20 +29,6 @@ export function placeAt(checkout, seen, deadlineAt) {
   return seen[checkout] ??= readWorktree(checkout, deadlineAt).then(here => here === null || here.branch === null
     ? null : { worktree: here.worktree, commonDir: here.commonDir, here });
 }
-
-/**
- * The place of each real directory in `dirs`, or null where there is none or it cannot be told. A
- * directory whose nearest `.git` is the top of a place in `known` is in that place without asking Git.
- */
-export const placesOf = (dirs, known, seen, deadlineAt) => Promise.all(dirs.map(async dir => {
-  if (typeof dir !== "string") return null;
-  const checkout = await nearestCheckout(dir);
-  if (checkout === null) return null;
-  const match = placeIn(known, checkout);
-  if (match !== undefined) return keptOf(match);
-  // A place that cannot be told is no place: what the session does there is not judged.
-  return placeAt(checkout, seen, deadlineAt).catch(() => null);
-}));
 
 /** Where a place stands now: the end of HEAD's log and the marks of uncommitted files. */
 export const startOf = async here => ({ log: await readLogEnd(here), uncommitted: (await readUncommitted(here))?.marks ?? null });
@@ -75,20 +61,27 @@ export function keepLandings(landed) {
  */
 export function entryOf(item) {
   if (item === null || typeof item !== "object") return item;
-  const { home, ...rest } = item;
-  const places = Array.isArray(rest.places) ? rest.places
+  // The first version's `home` stays as it was: a session that still runs it reads its own entry.
+  const { home } = item;
+  const places = Array.isArray(item.places) ? item.places
     : typeof home?.checkout === "string" && typeof home?.commonDir === "string"
       ? [{ worktree: home.checkout, commonDir: home.commonDir }] : [];
-  const turn = rest.turn && typeof rest.turn === "object"
-    ? { requests: [], ...rest.turn, places: Array.isArray(rest.turn.places) ? rest.turn.places : [] } : null;
-  return { landed: [], wrote: [], ...rest, places, checked: Array.isArray(rest.checked) ? rest.checked : [], turn };
+  const turn = item.turn && typeof item.turn === "object"
+    ? { requests: [], ...item.turn, places: Array.isArray(item.turn.places) ? item.turn.places : [] } : null;
+  return { landed: [], wrote: [], ...item, places, checked: Array.isArray(item.checked) ? item.checked : [], turn };
 }
+
+/** The first version's home, for its readers: a session's first place. */
+export const homeOf = (entry, places) => entry?.home ?? (places.length === 0 ? undefined
+  : { checkout: places[0].worktree, commonDir: places[0].commonDir });
 
 /** Whether a session works in `worktree` now: it was last seen there, or its last call named a write there. */
 export const isIn = (item, worktree) => samePlace(item?.whereIn, worktree)
   || (item?.writing ?? []).some(place => samePlace(place, worktree));
 
-// A path the text names goes to an agent as part of ACC's own words, so it may hold nothing else:
-// letters, digits, spaces and the characters a path is made of. A place with any other name asks nothing.
-const SHOWN = /^[A-Za-z0-9 ._/\\:-]+$/;
-export const canShow = worktree => SHOWN.test(worktree);
+// A path the text names goes to an agent as part of ACC's own words, so it may hold nothing else: a
+// short absolute path whose names are made of letters, digits, `.`, `_` and `-`, which no sentence is. A
+// place with any other path asks nothing.
+const SHOWN = { posix: /^\/[A-Za-z0-9._/-]+$/, win32: /^[A-Za-z]:\\[A-Za-z0-9._\\-]+$/ };
+export const canShow = (worktree, platform = process.platform) => typeof worktree === "string"
+  && worktree.length <= 240 && SHOWN[platform === "win32" ? "win32" : "posix"].test(worktree);

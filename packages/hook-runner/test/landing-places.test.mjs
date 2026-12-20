@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import { noteTurnStart } from "../src/landing.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
@@ -76,7 +78,7 @@ test("a turn that starts where no directory is any more is not judged by the one
 });
 
 test("a worktree whose name ends in a space is not taken for its neighbour", { skip: process.platform === "win32" }, async t => {
-  const { base, repo, git, turn, stop, hook, side } = await repository(t);
+  const { base, repo, git, turn, stop, hook, side, state } = await repository(t);
   const [spaced, plain] = [path.join(base, "w "), path.join(base, "w")];
   await git(repo, "worktree", "add", "-q", "-b", "spaced", spaced, "main");
   await git(repo, "worktree", "add", "-q", "-b", "plain", plain, "main");
@@ -85,7 +87,10 @@ test("a worktree whose name ends in a space is not taken for its neighbour", { s
   assert.equal(await stop("s", { cwd: spaced }), "");
   await turn("s", { cwd: spaced });
   await writeFile(path.join(spaced, "shared.txt"), "ONE\n");
-  assert.match(await stop("s", { cwd: spaced }), /Commit your work/);
+  await git(spaced, "commit", "-q", "-am", "spaced");
+  // A path with a space is never shown, so nothing is asked; the commit lands where Git says it is.
+  assert.equal(await stop("s", { cwd: spaced }), "");
+  assert.deepEqual(landings(await state()).map(item => item.worktree), [spaced]);
   await hook("sessionEnd", "s", { cwd: side.a });
 });
 
@@ -194,3 +199,22 @@ test("a first turn whose home Git widened is not judged: guests were looked for 
   assert.equal(await stop("c", { cwd: path.join(side.c, "pkg") }), "");
 });
 
+
+test("a recent place Git does not answer leaves the start worktree measured", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { base, root, side, state } = await repository(t);
+  // Git waits for ever on a HEAD that is a pipe nobody writes to.
+  const stuck = path.join(base, "stuck"), gitdir = path.join(base, "stuck-git");
+  await mkdir(stuck);
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await writeFile(path.join(stuck, ".git"), `gitdir: ${gitdir}\n`);
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [sessionId, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.a);
+  item.places = [{ worktree: stuck, commonDir: stuck }, ...item.places];
+  await writeFile(file, JSON.stringify(now));
+  await noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId, period: item.turn.period,
+    deadlineAt: Date.now() + 2_000, cwd: side.a, openSessions: async () => [] });
+  const turn = (await state()).sessions[sessionId].turn;
+  assert.ok(turn.places.find(place => place.worktree === side.a)?.start, "the start worktree was measured");
+});

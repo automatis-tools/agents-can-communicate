@@ -28,7 +28,9 @@ test("a state of the first version is read: its home is the one place, its runni
   await write("a", "shared.txt", "uno\n");
   assert.match(await stop("a"), /Commit your work/, "its home is a place of the next turn");
   const after = JSON.parse(await readFile(file, "utf8"));
-  assert.ok(Object.values(after.sessions).every(item => item.home === undefined && item.places.length === 1));
+  // The home stays for a session that still runs the first version.
+  assert.ok(Object.values(after.sessions).every(item => item.home?.checkout === item.places[0].worktree
+    && item.places.length === 1));
 });
 
 test("a session keeps its last eight places, newest first, each once", () => {

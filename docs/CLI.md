@@ -253,11 +253,13 @@ the turn worked in:
 
 The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
 Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is
-asked only about its own work: commits it wrote, and files that changed during the turn.
+asked only about its own work: commits it wrote, and files that changed during the turn in a worktree
+it worked in.
 
 A session can be opened anywhere, also in a folder that holds several repositories. Its places are the
 worktrees its turns start in, run tool calls in and write files to, and the places of its last turns,
-so a commit made from the shell in one of them is still its own. Each place is judged on its own: a
+so a commit made from the shell in one of them is still its own. In a place of its last turns that the
+turn did not otherwise come to, only such commits count: an uncommitted change there can be anybody's. Each place is judged on its own: a
 place where another session was, or came to during the turn, asks nothing, and the others still do. A
 peer counts in a repository when it worked in one of that repository's worktrees. Nobody is asked
 anything on the default branch, with a detached HEAD, such as a temporary worktree, or in plan mode. ACC
@@ -275,7 +277,8 @@ must fetch nothing that a partial clone left out, and older Git cannot promise t
 
 You see each request as the client shows it: Claude Code as "Stop hook says:" and the text, Codex
 as a hook that blocked the stop, with the text. The request names the worktree; a worktree whose path
-holds more than letters, digits, spaces and a path's own characters asks nothing.
+is not an absolute path made only of letters, digits, `.`, `_`, `-` and separators, or is longer than 240
+characters, asks nothing.
 
 One request is made once a turn, since a session that ends again without doing it decided so, and a
 turn is held at most four times, across all its worktrees; then the turn ends, as it does on an error or
