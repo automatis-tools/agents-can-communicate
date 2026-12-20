@@ -191,7 +191,8 @@ was done. ACC records each check:
   link or a larger file leaves the merge unknown), its configuration is ACC's, and Git reads no
   configuration of the repository, the user or the system. The repository gets no object, and no merge
   driver or filter runs. The pair merges only if it merges in both orders, each with the attributes of
-  the commit it starts at, and both with and without the user's and the system's attributes. A repository whose configuration sets a merge driver, the default
+  the commit it starts at, and both with and without the user's and the system's attributes, which it
+  copies as it copies `info/attributes`. The checks at a turn's end get a share of the hook's time. A repository whose configuration sets a merge driver, the default
   driver, fast-forward only, a rename or renormalize setting, or an attributes file elsewhere gets no check: the temporary repository could
   not merge as it would.
 - A checked pair, recorded by either session, still holds while the commits this branch gained since

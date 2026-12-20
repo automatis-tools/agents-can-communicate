@@ -156,7 +156,7 @@ export async function checksOf(requests, places, deadlineAt) {
   for (const { worktree, merge } of requests) {
     if (typeof merge !== "string" || typeof worktree !== "string") continue;
     const here = places.get(worktree) ?? await readWorktree(worktree, deadlineAt).catch(() => null);
-    if (here !== null && await mergesCleanly(here, here.head, merge)) {
+    if (here !== null && await mergesCleanly({ ...here, deadlineAt }, here.head, merge)) {
       pairs.push({ commit: merge, head: here.head, commonDir: here.commonDir });
     }
   }

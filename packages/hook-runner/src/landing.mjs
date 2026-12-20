@@ -282,7 +282,8 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
       wrote = result.wrote ?? wrote;
       if (result.landing) landings.push(result.landing);
     }
-    const pairs = text !== null ? [] : await checksOf(mine.turn.requests, heads, deadlineAt);
+    // The checks leave time to record what the turn found.
+    const pairs = text !== null ? [] : await checksOf(mine.turn.requests, heads, shareOf(deadlineAt));
     // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
     // allowed to end is over: a later end without a start of its own is not judged by it. The turn's
     // commits become the session's only when it may end.

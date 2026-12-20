@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
+import { checksOf } from "../src/landing-decide.mjs";
 import { mergesCleanly } from "../src/landing-merge.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
@@ -208,6 +209,40 @@ test("a pair the person's own attributes keep from merging is not clean", { skip
   });
   const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
   assert.equal(await mergesCleanly(here, ours, theirs), false);
+});
+
+test("a pipe at the person's attributes file leaves the merge unknown and the check on time", { skip: OLD_GIT || process.platform === "win32" }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  const home = path.join(repo, "..", "home");
+  await mkdir(path.join(home, ".config", "git"), { recursive: true });
+  await promisify(execFile)("mkfifo", [path.join(home, ".config", "git", "attributes")]);
+  const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = home;
+  delete process.env.XDG_CONFIG_HOME;
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+  const began = Date.now();
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: began + 20_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), null);
+  assert.ok(Date.now() - began < 10_000, "no Git waits for a writer of the pipe");
+});
+
+test("the merge checks of a turn's end keep to the time they are given", { skip: OLD_GIT }, async t => {
+  const { repo, side, write, commit } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", "shared.txt", "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  // The worktree was read with the turn's whole time; the checks get only their share of it.
+  const places = new Map([[side.a, { worktree: side.a, commonDir: path.join(repo, ".git"), head: ours, deadlineAt: Date.now() + 60_000 }]]);
+  const requests = [{ worktree: side.a, merge: theirs }];
+  assert.deepEqual(await checksOf(requests, places, Date.now() - 1), []);
+  assert.equal((await checksOf(requests, places, Date.now() + 60_000)).length, 1);
 });
 
 test("attributes the repository keeps outside its commits still hold in the check", { skip: OLD_GIT }, async t => {

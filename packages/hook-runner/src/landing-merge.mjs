@@ -38,15 +38,20 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
       + `[extensions]\n\tobjectFormat = ${ours.length === 40 ? "sha1" : "sha256"}\n`);
     // A path with no file stands for the person's settings, and for their attributes in one check: Git
     // skips a missing file, while Git for Windows cannot open os.devNull (\\.\nul).
-    const none = path.join(dir, "none");
+    const none = path.join(dir, "none"), outsideFile = path.join(dir, "attributes");
+    const isolated = { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: none };
+    // The system's and the person's attributes, read as the repository's own are: Git gets a copy.
+    const where = await gitIn(dir, deadlineAt, NO_PROGRAMS, isolated), outside = [];
+    for (const name of ["GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL"]) outside.push(await readPlain((await where("var", name)).replace(/\r?\n$/, "")));
+    if (outside.includes(null)) return null;
+    await writeFile(outsideFile, Buffer.concat(outside.flatMap(text => [text, Buffer.from("\n")])));
     for (const file of [["info", "attributes"], ["shallow"]]) {
       if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
     }
     const clean = async (from, to, theirAttributes) => {
       // Quoted, a path can hold the list separator and a line end.
-      const git = await gitIn(dir, deadlineAt, theirAttributes ? NO_PROGRAMS : [...NO_PROGRAMS, ["core.attributesFile", none]], {
-        GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: none, ...!theirAttributes && { GIT_ATTR_NOSYSTEM: "1" },
-        GIT_ATTR_SOURCE: from, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
+      const git = await gitIn(dir, deadlineAt, [...NO_PROGRAMS, ["core.attributesFile", theirAttributes ? outsideFile : none]], {
+        ...isolated, GIT_ATTR_NOSYSTEM: "1", GIT_ATTR_SOURCE: from, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(commonDir, "objects")) });
       // Exit code 1: a conflict. Without --quiet: with it, Git 2.56 crashes where two merge bases need one of their own.
       return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
     };
@@ -63,24 +68,27 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
 }
 
 // A file of the repository's own, copied if it is there: false for anything but a plain file of
-// at most FILE_BYTES, counted as it is read.
+// at most FILE_BYTES.
 async function copyPlain(from, to) {
-  const file = await open(from, AT_ONCE).catch(error => {
-    if (error.code === "ENOENT") return undefined;
-    return null;
-  });
-  if (file === undefined) return true;
-  if (file === null) return false;
+  const text = await readPlain(from);
+  if (text?.length > 0) await writeFile(to, text);
+  return text !== null;
+}
+
+// What a file holds, empty where there is none: null for anything but a plain file of at most
+// FILE_BYTES, counted as it is read.
+async function readPlain(from) {
+  const file = await open(from, AT_ONCE).catch(error => error.code === "ENOENT" || error.code === "ENOTDIR" ? undefined : null);
+  if (file === undefined) return Buffer.alloc(0);
+  if (file === null) return null;
   try {
-    if (!(await file.stat()).isFile()) return false;
+    if (!(await file.stat()).isFile()) return null;
     const buffer = Buffer.alloc(FILE_BYTES + 1);
     let length = 0;
     for (let read = -1; read !== 0 && length <= FILE_BYTES; length += read) {
       ({ bytesRead: read } = await file.read(buffer, length, buffer.length - length, length));
     }
-    if (length > FILE_BYTES) return false;
-    await writeFile(to, buffer.subarray(0, length));
-    return true;
+    return length > FILE_BYTES ? null : buffer.subarray(0, length);
   } finally {
     await file.close();
   }

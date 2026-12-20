@@ -205,7 +205,8 @@ is removed after. The repository gets no object, and Git reads neither its confi
 or the system's, so no merge driver or filter it names runs. A pair counts as merging only if it merges both
 with and without the user's and the system's attributes, so every session finds it alike. Where the repository's configuration sets
 a merge driver or another setting that changes what a merge finds, nothing is checked or recorded.
-The repository files the check copies, its attributes file and shallow boundary, are opened without
+The files the check copies, the repository's attributes file and shallow boundary and the user's and the
+system's attributes files, are opened without
 waiting and taken only as plain files of at most 1 MiB, counted as they are read, so a pipe or a
 large file there cannot hold the hook or fill its memory.
 
