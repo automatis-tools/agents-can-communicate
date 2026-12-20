@@ -180,13 +180,14 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
   const seen = {};
   const share = shareOf(deadlineAt);
   const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
+  // A place's start now: with a log from the turn's start in `before`, only its files are read. Null unread.
+  const startAt = async (here, before) => here && await (before?.start
+    ? marksOf(here).then(marks => ({ ...before.start, uncommitted: marks })) : startOf(here)).catch(() => null);
   // A measured place worked in now has its files read beside Git's lookups (all of it without a log from
   // the turn's start); unread, the next call retries.
   const promoted = unique(named.filter(place => place !== null && placeIn(current?.places, place.worktree)?.measured));
   const measuring = Promise.all(promoted.map(async place => {
-    const here = await hereOf(place), { start } = placeIn(current.places, place.worktree);
-    const fresh = here === null ? null : await (start ? marksOf(here).then(marks => ({ ...start, uncommitted: marks }))
-      : startOf(here)).catch(() => null);
+    const fresh = await startAt(await hereOf(place), placeIn(current.places, place.worktree));
     return fresh && { worktree: place.worktree, start: fresh };
   }));
   // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
@@ -201,11 +202,9 @@ async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets =
     if (!samePlace(real.worktree, place.worktree)) await note(named, (entry, all) => !ofTurn(entry)
       || placeIn(entry.turn.places, real.worktree) ? entry : { ...entry, turn: { ...entry.turn, places: [...entry.turn.places,
         { ...keptOf(real), visited: hasGuest(all, sessionId, open, real.worktree), start: null, pending: true }] } });
-    // One the turn only measured, with a log from its start, needs its files alone.
+    // One the turn only measured keeps its log from the turn's start.
     const prior = samePlace(real.worktree, place.worktree) ? undefined : placeIn(current.places, real.worktree);
-    const here = await hereOf(real), start = here && await (prior?.measured && prior.start
-      ? marksOf(here).then(marks => ({ ...prior.start, uncommitted: marks })) : startOf(here)).catch(() => null);
-    return { place, real: keptOf(real), start };
+    return { place, real: keptOf(real), start: await startAt(await hereOf(real), prior?.measured ? prior : undefined) };
   }));
   // The arrivals are awaited with the lookups: a failed note there is the call's error at once.
   const [found, arrivals] = await Promise.all([Promise.all(named.map(lookup)), arriving]);
