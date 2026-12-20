@@ -27,9 +27,9 @@ is in [docs/design/2026-12-20-landing-parent-folders.md](../design/2026-12-20-la
 
 ## Development candidate
 
-- Source: clean commit `25efe6ff6b34582c91071eb6818321d49a9580ec`.
-- `agents-can-communicate-0.18.0.tgz`, 747,016 bytes, 431 files.
-- SHA-256: `b3b461ee1a6c582bb9c69dcbe7e4089afe3184f1be4f3d6b84c4985b27ccb22f`.
+- Source: clean commit `86e4d94e2280a02d5f75ea0a9fa41a6f5cc2e9ef`.
+- `agents-can-communicate-0.18.0.tgz`, 747,260 bytes, 431 files.
+- SHA-256: `2b5c6d73d267d2d00ac23ae05229897a250056881c747f55f957c7688a666d66`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS with Node 24.22.2.
@@ -53,7 +53,8 @@ Codex was not run end to end: its hook trust needs an interactive confirmation.
   commits on other files, a declined trial, no object written to the repository (also for a
   criss-cross merge, where Git makes a merge base of its own), no merge driver run and no check where
   one is set, attributes outside the commits, one-sided attributes in the reverse order, a shallow
-  clone, a binary default merge, an attributes file that is a pipe, and a repository path with a list
+  clone, a binary default merge, fast-forward only, an attributes file that is a pipe or larger than
+  1 MiB, and a repository path with a list
   separator and a line end.
 - `packages/hook-runner/test/landing-state.test.mjs`: the first version's state, recent places
   and kept landings.
