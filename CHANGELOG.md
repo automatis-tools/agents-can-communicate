@@ -15,9 +15,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `2ed1bac16dafdc9dd873e6696060c7fe42d71938` |
-| Tarball | `agents-can-communicate-0.18.0.tgz`, 747,557 bytes, 431 files |
-| sha256 | `07200db914ff13572b9b9233211fd378c1f7a201b344ffbef9fa49a82651bc72` |
+| Built from | `295ff7166a80c1f701080c4eb85556e395897c8f` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 747,623 bytes, 431 files |
+| sha256 | `81690efbb3db323d9b6837e16189d01c2376141b7dcf8f5655a6ff7dc706e861` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
