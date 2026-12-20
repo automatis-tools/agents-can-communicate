@@ -183,8 +183,9 @@ expose. [Concepts](CONCEPTS.md#intent-is-awareness-a-claim-commits) explains the
 user-facing distinction.
 
 A claim is advice before the edit. For sessions in separate worktrees, landing adds a check after it:
-a Claude Code or Codex session that finishes second merges the overlapping work of
-whoever finished first before its turn ends. See [Landing](CLI.md#landing).
+a Claude Code or Codex session that finishes second makes its own branch merge cleanly with the
+overlapping work of whoever finished first, before its turn ends, without taking that work into its
+branch. See [Landing](CLI.md#landing).
 
 ## 8. Peers recover history and explicit decision changes
 

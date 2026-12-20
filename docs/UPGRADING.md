@@ -1,5 +1,15 @@
 # Upgrading
 
+## Unreleased: landing for sessions opened above their repositories
+
+Landing now follows a session into every worktree it works in, also when it was opened in a folder
+that holds several repositories. The second session to finish is asked to try the merge in a temporary
+worktree and to change its own branch until both branches merge cleanly, instead of merging the peer's
+commit into its branch, so each pull request keeps only its own work. ACC reads the landing state of
+the previous version: a session's worktree becomes its first place, and a turn that was running during
+the update is not judged. Nothing else changes, and `acc landing off` still turns landing off for a
+workspace. See [Landing](CLI.md#landing).
+
 ## From 0.17.0 to 0.18.0
 
 Update as usual with `acc update`, or let the automatic update run. Version 0.18.0 keeps store

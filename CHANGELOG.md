@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — landing for sessions opened above their repositories
+
+- **Landing follows a session into every worktree it works in.** A session opened in a folder that
+  holds several repositories was never judged, because it had no worktree of its own. Its places are
+  now the worktrees its turns start in, run tool calls in and write files to, and the places of its
+  last turns. Each place is judged at the end of the turn; another session there silences only that
+  place. A peer counts in a repository only when it worked there.
+- **The second session keeps its branch apart.** It tries the merge with the peer's commit in a
+  temporary worktree and changes its own branch until both merge cleanly and both tasks work, so each
+  pull request merges in either order. Where its branch needs the peer's commit, it says which one to
+  merge first. A checked pair of commits is not asked about again while later commits leave the common
+  files alone. See [Landing](docs/CLI.md#landing).
+
 ## 0.18.0 — release candidate
 
 This release carries the work merged to main after 0.17.0: #476, #479, #480, #481 and #482. It

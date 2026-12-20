@@ -232,8 +232,9 @@ Batch release and `--all` reject authority. A peer's request alone is not force-
 ### Landing
 
 Sessions in separate worktrees of one repository can each finish a correct branch and still leave
-branches that conflict. Landing makes the second session to finish resolve that, while it still
-knows its own task. It is on for every workspace until you turn it off there:
+branches that conflict. Landing makes the second session to finish make its own branch merge with the
+first one's, while it still knows its own task. Each branch keeps only its own work, so each pull request
+merges in either order. It is on for every workspace until you turn it off there:
 
 ```bash
 acc landing status
@@ -241,39 +242,51 @@ acc landing off
 acc landing on
 ```
 
-With landing on, ACC reads Git when a session that changed something ends its turn:
+With landing on, ACC reads Git when a session that changed something ends its turn, in each worktree
+the turn worked in:
 
 | What ACC finds | What happens |
 |---|---|
-| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, merge that commit, keep both tasks working, run the tests |
-| Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to merge |
+| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, without taking the peer's commit |
+| Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to check against |
 | Neither | The turn ends, and the session's own commits count as landed |
 
-The agent makes every commit and merge, on its own branch and under its client's permissions. ACC
-only reads Git: it never commits, merges or pushes. Branches that changed different files stay
-apart. A session is asked only about its own work: commits it wrote, and files that changed during
-the turn. A session works at home: the worktree it was in when ACC first saw one of its turns. A
-turn that goes anywhere else, and every turn of a session opened above its repository, is neither
-held nor landed; neither is a turn at a home that another session was in or came to during it.
-Nobody is asked anything on the default branch, with a detached HEAD, or in plan mode. ACC takes the default branch from `origin/HEAD`, or else
-from the names `main`, `master` and `trunk`. Where neither exists, or `origin/HEAD` names a branch that
-is gone, nobody is held; run `git remote set-head origin --auto` to tell Git.
+The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
+Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is
+asked only about its own work: commits it wrote, and files that changed during the turn.
 
-A merge brings a peer's code into the branch, and the session then runs its tests. Turn landing off
-where you do not accept the commits of every session you open in that workspace.
+A session can be opened anywhere, also in a folder that holds several repositories. Its places are the
+worktrees its turns start in, run tool calls in and write files to, and the places of its last turns,
+so a commit made from the shell in one of them is still its own. Each place is judged on its own: a
+place where another session was, or came to during the turn, asks nothing, and the others still do. A
+peer counts in a repository when it worked in one of that repository's worktrees. Nobody is asked
+anything on the default branch, with a detached HEAD, such as a temporary worktree, or in plan mode. ACC
+takes the default branch from `origin/HEAD`, or else from the names `main`, `master` and `trunk`. Where
+neither exists, or `origin/HEAD` names a branch that is gone, nobody is held; run
+`git remote set-head origin --auto` to tell Git.
 
-A session is asked to merge only where Git is 2.44 or newer: the diff it is asked to read first must
-fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
+A trial merge brings a peer's code into a temporary worktree, where the session runs its tests. Turn
+landing off where you do not accept the commits of every session you open in that workspace. If a branch
+can only work together with the peer's commit, the agent says so in its answer and in its pull request:
+which commit to merge first.
+
+A session is asked for a trial merge only where Git is 2.44 or newer: the diff it is asked to read first
+must fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
 
 You see each request as the client shows it: Claude Code as "Stop hook says:" and the text, Codex
-as a hook that blocked the stop, with the text.
+as a hook that blocked the stop, with the text. The request names the worktree; a worktree whose path
+holds more than letters, digits, spaces and a path's own characters asks nothing.
 
 One request is made once a turn, since a session that ends again without doing it decided so, and a
-turn is held at most four times; then the turn ends, as it does on an error or a slow Git. A held turn is another model call, so it uses the session's tokens.
+turn is held at most four times, across all its worktrees; then the turn ends, as it does on an error or
+a slow Git. A held turn is another model call, so it uses the session's tokens. A branch checked against
+a peer's commit is not asked about it again while its new commits leave the files both changed alone,
+and neither is the peer's branch that the check was made against.
 
-Claude Code and Codex turns can be held. An agent can decline a merge that contradicts its own task; it
-says so, and the branches stay as they are. Commits from every client land. If a client that cannot be held finishes
-second, the branches stay unmerged until a session that can be held finishes work on the same files.
+Claude Code and Codex turns can be held. An agent can decline a request that contradicts its own task;
+it says so, and the branches stay as they are. Commits from every client land. If a client that cannot
+be held finishes second, the branches stay unchecked until a session that can be held finishes work on
+the same files.
 
 ### Messages and requests
 

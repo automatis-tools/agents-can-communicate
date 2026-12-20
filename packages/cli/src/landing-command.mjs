@@ -6,6 +6,6 @@ export async function runLandingCommand({ options, context }) {
   if (options.subcommand !== "status") await writeLandingEnabled(root, options.subcommand === "on");
   const enabled = await isLandingOn(root);
   return { data: { enabled }, text: enabled
-    ? "landing on: sessions here commit and merge each other's finished work before they end a turn"
+    ? "landing on: sessions here commit and make their branches merge with each other's finished work before they end a turn"
     : "landing off" };
 }
