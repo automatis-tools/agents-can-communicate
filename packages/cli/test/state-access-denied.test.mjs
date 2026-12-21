@@ -189,7 +189,7 @@ import {runEntry} from ${JSON.stringify(entry)}; await runEntry(${JSON.stringify
       { env: { ...process.env, ACC_NO_UPDATE_CHECK: "1" }, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     cp.stderr.on("data", chunk => { stderr += chunk; });
-    return once(cp, "exit").then(([exitCode]) => ({ exitCode, stderr }));
+    return once(cp, "close").then(([exitCode]) => ({ exitCode, stderr }));
   };
 
   const cli = await start("acc");
@@ -227,7 +227,7 @@ import {runEntry} from ${JSON.stringify(entry)}; await runEntry(${JSON.stringify
       { env: { ...process.env, ACC_NO_UPDATE_CHECK: "1" }, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     cp.stderr.on("data", chunk => { stderr += chunk; });
-    return once(cp, "exit").then(([exitCode]) => ({ exitCode, stderr }));
+    return once(cp, "close").then(([exitCode]) => ({ exitCode, stderr }));
   };
 
   for (const kind of ["acc", "acc-mcp"]) {
@@ -263,7 +263,7 @@ import {runEntry} from ${JSON.stringify(entry)}; await runEntry(${JSON.stringify
     { env: { ...process.env, ACC_NO_UPDATE_CHECK: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   cp.stderr.on("data", chunk => { stderr += chunk; });
-  const [exitCode] = await once(cp, "exit");
+  const [exitCode] = await once(cp, "close");
 
   assert.equal(exitCode, 4);
   assert.doesNotMatch(stderr, /INJECTED|\u001b/);
