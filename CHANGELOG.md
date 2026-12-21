@@ -7,10 +7,11 @@
   now the worktrees its turns start in, run tool calls in and write files to, and the places of its
   last turns. Each place is judged at the end of the turn; another session there silences only that
   place. A peer counts in a repository only when it worked there.
-- **The second session keeps its branch apart.** It tries the merge with the peer's commit in a
-  temporary worktree and changes its own branch until both merge cleanly and both tasks work, so each
-  pull request merges in either order. Where its branch needs the peer's commit, it says which one to
-  merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
+- **The second session keeps its branch apart where Git allows it.** It tries the merge with the peer's
+  commit in a temporary worktree and changes its own branch until both merge cleanly and both tasks
+  work, so each pull request merges in either order. Git merges two branches that change the same lines
+  only when one holds the other's change: there the session merges the peer's commit into its own
+  branch and says in its pull request which commit to merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
   asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
 
 | Development artifact | Value |

@@ -268,9 +268,10 @@ neither exists, or `origin/HEAD` names a branch that is gone, nobody is held; ru
 `git remote set-head origin --auto` to tell Git.
 
 A trial merge brings a peer's code into a temporary worktree, where the session runs its tests. Turn
-landing off where you do not accept the commits of every session you open in that workspace. If a branch
-can only work together with the peer's commit, the agent says so in its answer and in its pull request:
-which commit to merge first.
+landing off where you do not accept the commits of every session you open in that workspace. The agent
+keeps its branch apart from the peer's commits. When both tasks change the same lines, Git can merge the
+two only if one branch holds the other's change: then the agent merges the peer's commit into its own
+branch and says in its answer and in its pull request which commit to merge first.
 
 A session is asked for a trial merge only where Git is 2.44 or newer: the diff it is asked to read first
 must fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
