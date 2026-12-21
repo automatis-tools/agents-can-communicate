@@ -30,14 +30,15 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "
     + `${commit}, and one with a detached HEAD at ${commit} that merges your branch's new head. Run the relevant `
     + "tests in both, each test command starting inside that temporary worktree in the same command (cd <dir> && ...), "
-    + "then remove the temporary worktrees. Git merges changes to the same or neighbouring lines only when one "
-    + "branch already holds the other's change. If your branch cannot merge with that commit without a conflict "
+    + "then remove the temporary worktrees. If your branch cannot merge with that commit without a conflict "
     + `while it keeps only your own changes, merge ${commit} instead in a new temporary worktree with a detached `
     + "HEAD at your branch's head, resolve it as before, run the relevant tests there the same way, and commit the "
-    + "merge there. Then move your branch in your worktree to that merge commit with git merge --ff-only <merge "
-    + "commit>, without running that session's code or tests in your worktree, and remove the temporary worktree. "
-    + "Whenever your branch needs that commit to work, merged or not, say in your answer and in your pull request "
-    + `that ${commit} must be merged before your branch. `
+    + "merge there. Then move your branch in your worktree to that merge commit, without running that session's "
+    + "code, tests or hooks there: git -c core.hooksPath=<a new empty directory outside the repository> merge "
+    + "--ff-only --no-overwrite-ignore <merge commit>. If Git refuses because a file would be overwritten, stop and "
+    + "say so: never remove or overwrite that file. Then remove the temporary worktree. Whenever your branch holds "
+    + `that commit or needs it to work, say in your answer and in your pull request that ${commit} must be merged `
+    + "before your branch. "
     + "Do not push or change another branch for this.";
 }
 

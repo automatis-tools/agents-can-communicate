@@ -11,8 +11,9 @@
   commit in a temporary worktree and changes its own branch until both merge cleanly and both tasks
   work, so each pull request merges in either order. Git merges changes to the same or neighbouring lines
   only when one branch holds the other's change: there the session makes and tests the merge in a
-  temporary worktree, moves its branch to it, and says in its pull request which commit to merge first.
-  It says so too whenever its branch needs the peer's commit to work. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
+  temporary worktree, fast-forwards its branch to it with hooks off and ignored files kept, and says in
+  its pull request which commit to merge first. It says so too whenever its branch needs the peer's
+  commit to work. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
   asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
 
 | Development artifact | Value |

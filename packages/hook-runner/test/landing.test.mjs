@@ -44,7 +44,7 @@ test("a session whose branch cannot merge apart merges the first one's commit an
   assert.match(await stop("a"), /Commit your work on your current branch/);
   const landed = await commit("a");
   assert.equal(await stop("a"), "");
-  assert.match(await stop("b"), /git merge --ff-only/);
+  assert.match(await stop("b"), /merge --ff-only --no-overwrite-ignore/);
   await commit("b");
   // Both tasks change the first line: the merge is made and tested apart, and the branch moves to it.
   const trial = path.join(side.b, "..", "trial");
@@ -52,7 +52,10 @@ test("a session whose branch cannot merge apart merges the first one's commit an
   await git(trial, "merge", "-q", "--no-edit", landed).catch(() => {});
   await writeFile(path.join(trial, "shared.txt"), "ONE uno\ntwo\nthree\n");
   await git(trial, "commit", "-q", "-am", "merge the first session's commit");
-  await git(side.b, "merge", "-q", "--ff-only", (await git(trial, "rev-parse", "HEAD")).trim());
+  const hooks = path.join(side.b, "..", "no-hooks");
+  await mkdir(hooks);
+  await git(side.b, "-c", `core.hooksPath=${hooks}`, "merge", "-q", "--ff-only", "--no-overwrite-ignore",
+    (await git(trial, "rev-parse", "HEAD")).trim());
   await git(side.b, "worktree", "remove", "--force", trial);
   await git(side.b, "merge-base", "--is-ancestor", landed, "side-b");
   assert.equal(await stop("b"), "", "a branch that holds the commit is not asked again");

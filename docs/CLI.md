@@ -271,9 +271,9 @@ A trial merge brings a peer's code into a temporary worktree, where the session 
 landing off where you do not accept the commits of every session you open in that workspace. The agent
 keeps its branch apart from the peer's commits. When both tasks change the same or neighbouring lines, Git can
 merge the two only if one branch holds the other's change: then the agent makes and tests that merge in a
-temporary worktree and moves its branch to it, so the peer's code never runs in its own checkout. Whenever
-its branch needs the peer's commit, the agent says in its answer and in its pull request which commit to
-merge first.
+temporary worktree and fast-forwards its branch to it with hooks turned off and ignored files kept, so
+the peer's code never runs in its own checkout. Whenever its branch holds or needs the peer's commit, the
+agent says in its answer and in its pull request which commit to merge first.
 
 A session is asked for a trial merge only where Git is 2.44 or newer: the diff it is asked to read first
 must fetch nothing that a partial clone left out, and older Git cannot promise that. Commits still land.
