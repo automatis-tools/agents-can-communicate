@@ -264,6 +264,29 @@ test("the person's attributes count from their first line, a byte order mark bef
   assert.equal(await mergesCleanly(here, ours, theirs), false);
 });
 
+test("a rule whose path begins with a byte order mark keeps it in the copy", { skip: OLD_GIT }, async t => {
+  const { repo, side, git, write, commit } = await repository(t);
+  const name = "\uFEFFshared.txt";
+  await write("a", name, "one\ntwo\nthree\n");
+  await git(side.b, "merge", "-q", "--ff-only", await commit("a"));
+  await write("a", name, "ONE\ntwo\nthree\n");
+  const ours = await commit("a");
+  await write("b", name, "one\ntwo\nTHREE\n");
+  const theirs = await commit("b");
+  // Git takes off the file's own mark only: the rule still names a path that begins with one.
+  const home = path.join(repo, "..", "home");
+  await mkdir(path.join(home, ".config", "git"), { recursive: true });
+  await writeFile(path.join(home, ".config", "git", "attributes"), `\uFEFF${name} -merge\n`);
+  const before = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = home;
+  delete process.env.XDG_CONFIG_HOME;
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+  const here = { worktree: side.a, commonDir: path.join(repo, ".git"), deadlineAt: Date.now() + 60_000 };
+  assert.equal(await mergesCleanly(here, ours, theirs), false);
+});
+
 test("without a home for the person's attributes a pair is still checked", { skip: OLD_GIT || process.platform === "win32" }, async t => {
   const { repo, side, write, commit } = await repository(t);
   await write("a", "shared.txt", "ONE\ntwo\nthree\n");

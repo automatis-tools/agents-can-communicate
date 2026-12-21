@@ -21,8 +21,9 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + `git merge ${commit} there. Resolve any conflict so that both tasks fully hold, keeping the behaviour, the names `
     + "and the signatures each task asked for, and run the relevant tests there, each test command starting inside "
     + "that temporary worktree in the same command (cd <dir> && ...): a tool or test runner bound to your usual "
-    + "checkout tests the wrong files. Then change your own branch, "
-    + `in that worktree, so that it merges with ${commit} without conflict and both tasks keep working, while `
+    + "checkout tests the wrong files. If no test command can start there, say in your answer that the tests were "
+    + `not run. Then go back to your worktree at \`${worktree}\` and change your own branch there, so that it merges `
+    + `with ${commit} without conflict and both tasks keep working, while `
     + "your branch also keeps working without that commit. Commit only your own changes on your branch: never the "
     + "merge and never the other session's commits. Check the result with a trial merge in each order, each in a "
     + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "

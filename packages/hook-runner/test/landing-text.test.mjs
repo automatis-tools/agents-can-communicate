@@ -106,6 +106,9 @@ test("the trial request keeps the branch apart and names where it is", () => {
   assert.ok(text.includes(`run the relevant tests there, ${inside}`), text);
   assert.ok(text.includes(`Run the relevant tests in both, ${inside}`), text);
   assert.match(text, /a tool or test runner bound to your usual checkout tests the wrong files/);
+  assert.match(text, /If no test command can start there, say in your answer that the tests were not run\./);
+  // The branch is changed back in the session's own worktree, never in a temporary one.
+  assert.ok(text.includes(`Then go back to your worktree at \`${worktree}\` and change your own branch there`), text);
   assert.ok(commitText(worktree).includes(`${whereText(worktree)},`));
 });
 

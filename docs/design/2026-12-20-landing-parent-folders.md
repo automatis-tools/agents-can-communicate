@@ -159,8 +159,9 @@ in ACC's own words:
    outside the repository, merge the peer's commit there, resolve every conflict so that both tasks fully
    hold, and run the relevant tests, each test command starting inside that temporary worktree in the
    same command (`cd <dir> && ...`): a shell that returns to its start folder after each call, or a
-   tool or test runner bound to the usual checkout, would test the branch instead;
-4. change your own branch, in your own worktree, so that it merges cleanly with the peer's commit and
+   tool or test runner bound to the usual checkout, would test the branch instead; if no test command
+   can start there, say that the tests were not run;
+4. go back to your own worktree and change your own branch there, so that it merges cleanly with the peer's commit and
    both tasks keep working; commit only your own changes there, never the merge and never the peer's
    commits. Your branch must also keep working without the peer's commit. Check the result with a trial
    merge in each order, each in a new temporary worktree: one at your branch's new head that merges the
