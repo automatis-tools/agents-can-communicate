@@ -64,10 +64,12 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
   && (turnId === null || turn.id === null || turn.id === turnId);
 
 // A tool call of a turn whose start went unnoted notes it: one of a turn that is not this session's noted turn,
-// and not one that a newer turn or an end has replaced. Without ids, only a session with no turn of this time.
+// not one that a newer turn or an end has replaced, and whose hook began after the noted turn started.
+// Without ids, only a session with no turn of this time.
 const ENDED_KEPT = 8;
-const startMissed = (entry, { period, turnId }) => !isTurn(entry?.turn, { period, turnId })
-  && !(turnId !== null && (entry?.ended ?? []).includes(turnId));
+const startMissed = (entry, turnKey, calledAt) => !isTurn(entry?.turn, turnKey)
+  && !(turnKey.turnId !== null && (entry?.ended ?? []).includes(turnKey.turnId))
+  && !(entry?.turn && calledAt !== undefined && Date.parse(calledAt) <= Date.parse(entry.turn.at));
 // The turn a new turn or an end replaces: a late call of it starts nothing.
 const endedOf = (entry, next = null) => entry?.turn?.id == null || entry.turn.id === next ? entry?.ended
   : [...(entry.ended ?? []).filter(id => id !== entry.turn.id), entry.turn.id].slice(-ENDED_KEPT);
@@ -103,7 +105,7 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
   // start worktree is where this session works now: the turn of a peer there is visited.
   await publish({ root, clock, deadlineAt, sessionId, visits: first === null ? [] : [first.worktree],
     // A start noted at a tool call leaves a turn of this time noted meanwhile.
-    change: (entry, all) => recovering && !startMissed(entry, { period, turnId }) ? entry : ({ landed: [], wrote: [],
+    change: (entry, all) => recovering && !startMissed(entry, { period, turnId }, note.calledAt) ? entry : ({ landed: [], wrote: [],
       since: at, places: [], checked: [], ...entry, at, where: dir, ended: endedOf(entry, turnId),
       whereIn: first?.worktree ?? null,
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
@@ -152,12 +154,12 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
  * its next call: a turn that comes there while the write may still come is visited too.
  */
 async function noteToolCall(call) {
-  const { root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, period = null, openSessions } = call;
+  const { root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, period = null, calledAt, openSessions } = call;
   let { sessions } = await readState(root);
   // A turn whose start went unnoted (its first hook ran out of time) is noted at its next tool call, before the
   // tool runs: what an earlier unnoted call changed counts as found at the start. Unnoted, its end asks nothing.
   // A late call of an earlier turn never replaces a newer one.
-  if (period !== null && startMissed(sessions[sessionId], { period, turnId })) {
+  if (period !== null && startMissed(sessions[sessionId], { period, turnId }, calledAt)) {
     await noteTurnStart({ ...call, recovering: true });
     ({ sessions } = await readState(root));
   }

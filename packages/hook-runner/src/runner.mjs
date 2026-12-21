@@ -917,6 +917,8 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
   platform = `${process.platform}-${process.arch}`, includeSessions = false,
   clientPid = process.ppid }) {
   const deadline = Date.now() + budgetMs;
+  // When the hook began: landing tells a late tool call of an earlier turn by it.
+  const calledAt = runtime.clock.now();
   const fallback = { stdout: "", exitCode: 0, decision: "allow", sessions: [], deadlineAt: deadline,
     commitOffers: async () => {} };
   // Where the hook is, so a budget that runs out can say which step held it.
@@ -1007,7 +1009,7 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         if (owner !== null) {
           await note({ root: context.paths.root, clock: runtime.clock,
             deadlineAt: Math.min(Date.now() + share, deadline - share),
-            sessionId: owner.accSessionId, cwd: event.cwd, targets: event.targets, turnId: event.turnId, period,
+            sessionId: owner.accSessionId, cwd: event.cwd, targets: event.targets, turnId: event.turnId, period, calledAt,
             openSessions: () => openBeside({ context, sessionId: owner.accSessionId }) }).catch(() => {});
         }
       }

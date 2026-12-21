@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { noteToolCall } from "../src/landing.mjs";
 import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
@@ -309,4 +310,19 @@ test("a turn whose start went unnoted after an interrupted turn is noted at its 
   await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "second" });
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   assert.match(await stop("b", { turnId: "second" }), /Commit your work on your current branch/);
+});
+
+test("a late tool call of a turn whose start went unnoted never replaces a newer turn", async t => {
+  const { side, turn, write, stop, state, root } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  // The call's hook begins in a turn whose start was lost, and comes only after the next turn's start.
+  const calledAt = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await turn("b", { turnId: "next" });
+  const [sessionId, item] = Object.entries((await state()).sessions).find(([, entry]) => entry.turn?.id === "next");
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, deadlineAt: Date.now() + 60_000,
+    sessionId, cwd: side.b, turnId: "lost", period: item.turn.period, calledAt, openSessions: async () => [] });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "next" }), /Commit your work on your current branch/);
 });
