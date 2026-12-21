@@ -75,11 +75,11 @@ const hasGuest = (all, sessionId, open, worktree) => Object.entries(all)
  * comes before the note of Git is finished asks for nothing. The start worktree is measured first and on
  * its own, so a slow recent place loses only its own start. A message that joins the running turn starts none.
  */
-async function noteTurnStart({ turnId = null, ...note }) {
+async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period, openSessions } = note;
   const { sessions } = await readState(root);
   const mine = sessions[sessionId];
-  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteCall(note);
+  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall(note);
   const dir = await realpath(cwd).catch(() => null);
   const checkout = dir === null ? null : await nearestCheckout(dir);
   const recent = mine?.places ?? [];
@@ -93,7 +93,9 @@ async function noteTurnStart({ turnId = null, ...note }) {
   // Another open session that works in a place makes it visited, also when it comes later. Only the
   // start worktree is where this session works now: the turn of a peer there is visited.
   await publish({ root, clock, deadlineAt, sessionId, visits: first === null ? [] : [first.worktree],
-    change: (entry, all) => ({ landed: [], wrote: [], since: at, places: [], checked: [], ...entry, at, where: dir,
+    // A start noted at a tool call leaves a turn of this time noted meanwhile.
+    change: (entry, all) => recovering && entry?.turn?.period === period ? entry : ({ landed: [], wrote: [], since: at,
+      places: [], checked: [], ...entry, at, where: dir,
       whereIn: first?.worktree ?? null,
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
       // over. Without both ids, nothing tells which turn a write was named in, and it stays.
@@ -140,19 +142,19 @@ async function noteTurnStart({ turnId = null, ...note }) {
  * is visited. A directory in no place leaves the turn as it was. The places it writes stay noted until
  * its next call: a turn that comes there while the write may still come is visited too.
  */
-// A turn whose start went unnoted (its first hook ran out of time) is noted at its next tool call, before the
-// tool runs: what an earlier unnoted call changed counts as found at the start. Unnoted, its end asks nothing.
-const noteToolCall = async note => {
-  if (note.period != null && !isTurn((await readState(note.root)).sessions[note.sessionId]?.turn,
-    { period: note.period, turnId: note.turnId ?? null })) await noteTurnStart(note);
-  return noteCall(note);
-};
-
-async function noteCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, openSessions }) {
+async function noteToolCall(call) {
+  const { root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, period = null, openSessions } = call;
   const { sessions } = await readState(root);
+  const mine = sessions[sessionId];
+  // A turn whose start went unnoted (its first hook ran out of time) is noted at its next tool call, before the
+  // tool runs: what an earlier unnoted call changed counts as found at the start. Unnoted, its end asks nothing.
+  // A noted turn of this time stays, also another one: a late call of an earlier turn never replaces it.
+  if (period !== null && mine?.turn?.period !== period) {
+    await noteTurnStart({ ...call, recovering: true });
+    return noteToolCall({ ...call, period: null });
+  }
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));
-  const mine = sessions[sessionId];
   const current = mine?.turn ?? null;
   const worked = worktree => { const place = placeIn(current?.places, worktree); return place !== undefined && !place.measured && !place.pending; };
   // Seen here already, writing nowhere: nothing new to note.
