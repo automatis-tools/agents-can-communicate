@@ -12,12 +12,16 @@
   pull request merges in either order. Where its branch needs the peer's commit, it says which one to
   merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
   asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
+- **A turn whose start went unnoted is still judged.** When two sessions started at the same moment,
+  the hook that notes a turn's start could run out of time; that turn's end then asked nothing, and
+  both sessions finished with uncommitted work (1 of 160 pairs in the landing benchmark). The start is
+  now noted at the turn's next tool call, before the tool runs.
 
 | Development artifact | Value |
 |---|---|
-| Built from | `509614bff043c95bce216b767bc720a22c99c7b9` |
-| Tarball | `agents-can-communicate-0.18.0.tgz`, 748,483 bytes, 431 files |
-| sha256 | `a28cd1b95c3c39ddd7e7116ff03b63c7ea48730bea27ce88590721dd7f314ca5` |
+| Built from | `601239836e5722477cbe88837e7fe2476226b5ce` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 749,080 bytes, 431 files |
+| sha256 | `5790b601db91170257e57ad2af673a6c46f4233b76396a199e6c96103c19b24b` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
