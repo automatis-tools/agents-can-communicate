@@ -6,7 +6,7 @@ import { runExecutable } from "@agents-can-communicate/adapter-sdk";
 import { hermeticEnv, installedGit } from "@agents-can-communicate/cli/hook-support";
 
 // What landing reads from Git. Every command here only reads: it takes no lock an
-// agent's own Git command could meet, writes no object and fetches nothing.
+// agent's own Git command could meet, writes no object to the repository and fetches nothing.
 
 // More changed files than this is a tree nobody edited by hand: an unpacked
 // archive, a build. It is not compared file by file.
@@ -14,26 +14,24 @@ const FILES_COMPARED = 2_000;
 // More common files than this are not looked up one by one in the branch's history.
 const FILES_LOOKED_UP = 50;
 // Only this goes back to Git as an argument.
-const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // The entries HEAD's log gets when somebody writes a commit here. A checkout, a
 // reset, a pull and a fast-forward move HEAD to commits made elsewhere.
 const WROTE = /^(?:commit\b|cherry-pick\b(?!: fast-forward$)|revert\b|am\b|(?:pull\b[^(]*|)rebase\b[^(]*\((?:pick|reword|edit|squash|fixup|continue)\))/;
 
 // A repository's own configuration can name programs that reading commands start, and a file
 // that diffs open (which can be a network share).
-const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
-// Paths given to one Git command at most, in characters: far below any system's limit.
-const PATHS_LENGTH = 16_000;
+export const NO_PROGRAMS = [["core.fsmonitor", "false"], ["log.showSignature", "false"], ["diff.orderFile", "/dev/null"]];
 
 /**
  * Git in one directory: its output. A failure is an error, never an empty answer. `ask` gives
  * null where Git says no, which is exit code 1, and `attempt` gives null for every failure.
  */
-async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS) {
+export async function gitIn(cwd, deadlineAt, settings = NO_PROGRAMS, extra = {}) {
   const file = await installedGit();
   // No transport is allowed, so even a Git that fetches lazily (before 2.44) starts none that a
   // partial clone's configuration names.
-  const env = { ...hermeticEnv(), GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
+  const env = { ...hermeticEnv(), ...extra, GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "",
     GIT_CONFIG_COUNT: String(settings.length), ...Object.fromEntries(settings.flatMap(([key, value], index) =>
       [[`GIT_CONFIG_KEY_${index}`, key], [`GIT_CONFIG_VALUE_${index}`, value]])) };
   const run = async (args, isAnswer) => {
@@ -192,30 +190,8 @@ async function filesOf(git, commits) {
     "--no-ext-diff", "--cc", ...commits)))];
 }
 
-const ancestors = file => file.split("/").slice(0, -1).map((_, index, parts) => parts.slice(0, index + 1).join("/"));
-
-/**
- * Whether Git starts a merge of `commit` here while the files `kept`, none of them staged, stay
- * uncommitted. It does not without a common ancestor, or where the merge would change a file left
- * in the worktree or put a file in place of its directory. Git's own check still decides: one
- * through a rename or a name that differs only in case is not foreseen here, and then Git refuses
- * the merge and changes nothing.
- */
-export async function mergeCanStart({ git, head }, commit, kept) {
-  const base = line(await git.attempt("merge-base", head, commit));
-  if (base === null) return false;
-  if (kept.size === 0) return true;
-  const paths = [...new Set([...kept].flatMap(file => [...ancestors(file), file]))];
-  if (paths.reduce((sum, item) => sum + item.length + 1, 0) > PATHS_LENGTH) return false;
-  // Each path's mode, type and object at a commit, as `git ls-tree` gives them: it opens no file.
-  const entries = async tip => new Map(names(await git("ls-tree", "-z", tip, "--", ...paths))
-    .map(entry => [entry.slice(entry.indexOf("\t") + 1), entry.slice(0, entry.indexOf("\t"))]));
-  const [ours, parted, theirs] = await Promise.all([head, base, commit].map(entries));
-  // The merge keeps this branch's version where the other side did not change it, or changed it alike.
-  const changes = item => theirs.get(item) !== parted.get(item) && theirs.get(item) !== ours.get(item);
-  return !paths.some(item => changes(item)
-    && (kept.has(item) || (theirs.has(item) && theirs.get(item).split(" ")[1] !== "tree")));
-}
+/** Whether `commit` and HEAD have a common ancestor, without which Git merges nothing. */
+export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {
@@ -261,4 +237,12 @@ export async function countMissing({ git, head }, commit, files, shared) {
     if (!last.has(file)) last.set(file, change);
   }
   return theirs.filter(change => last.get(change.split("\n", 1)[0]) !== change).length;
+}
+
+/** The files that differ between two commits, as one side's own changes since a check: null when Git cannot say. */
+export async function changedBetween({ git }, from, to) {
+  if (!COMMIT_ID.test(from) || !COMMIT_ID.test(to)) return null;
+  const text = await git.attempt("diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
+    from, to);
+  return text === null ? null : names(text);
 }

@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — landing for sessions opened above their repositories
+
+- **Landing follows a session into every worktree it works in.** A session opened in a folder that
+  holds several repositories was never judged, because it had no worktree of its own. Its places are
+  now the worktrees its turns start in, run tool calls in and write files to, and the places of its
+  last turns. Each place is judged at the end of the turn; another session there silences only that
+  place. A peer counts in a repository only when it worked there.
+- **The second session keeps its branch apart.** It tries the merge with the peer's commit in a
+  temporary worktree and changes its own branch until both merge cleanly and both tasks work, so each
+  pull request merges in either order. Where its branch needs the peer's commit, it says which one to
+  merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
+  asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
+
+| Development artifact | Value |
+|---|---|
+| Built from | `509614bff043c95bce216b767bc720a22c99c7b9` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 748,483 bytes, 431 files |
+| sha256 | `a28cd1b95c3c39ddd7e7116ff03b63c7ea48730bea27ce88590721dd7f314ca5` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
+
 ## 0.18.0 — release candidate
 
 This release carries the work merged to main after 0.17.0: #476, #479, #480, #481 and #482. It

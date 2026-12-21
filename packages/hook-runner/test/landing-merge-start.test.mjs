@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
-// A merge is asked for only where Git starts it with what the session leaves uncommitted.
+// A trial merge runs in a worktree of its own: what the session leaves in its worktree keeps none out.
 
 /** a lands `files` beside an overlapping shared.txt; b commits its own shared.txt alone. */
 async function overlapWith(t, files, before = async () => {}) {
@@ -25,40 +25,40 @@ async function overlapWith(t, files, before = async () => {}) {
   return { ...fixture, landed, ended: await stop("b") };
 }
 
-test("no merge is asked for that Git would refuse over a file left from before the turn", { skip: OLD_GIT }, async t => {
+test("a file left from before the turn where the peer's commit puts one keeps no trial out", { skip: OLD_GIT }, async t => {
   const { side, git, turn, write, commit, stop } = await repository(t);
   await write("a", "shared.txt", "ONE\n");
   await write("a", "local.txt", "a's\n");
-  await commit("a");
+  const landed = await commit("a");
   await stop("a");
   // The user's own file, there before b's turn began; b commits only its task.
   await write("b", "local.txt", "the user's\n");
   await turn("b");
   await write("b", "shared.txt", "uno\n");
   await git(side.b, "commit", "-q", "-m", "work", "--", "shared.txt");
-  assert.equal(await stop("b"), "");
+  assert.ok((await stop("b")).includes(`git merge ${landed} there`));
 });
 
-test("a file the user staged before the turn keeps every merge out", { skip: OLD_GIT }, async t => {
-  const { ended } = await overlapWith(t, {}, async ({ side, git, write }) => {
+test("a file the user staged before the turn keeps no trial out", { skip: OLD_GIT }, async t => {
+  const { landed, ended } = await overlapWith(t, {}, async ({ side, git, write }) => {
     await write("b", "notes.txt", "staged\n");
     await git(side.b, "add", "notes.txt");
   });
-  assert.equal(ended, "");
+  assert.ok(ended.includes(`git merge ${landed} there`));
 });
 
-test("a file left where the merge puts a directory keeps the merge out", { skip: OLD_GIT }, async t => {
-  const { ended } = await overlapWith(t, { "local/settings.txt": "a's\n" },
+test("a file left where the merge puts a directory keeps no trial out", { skip: OLD_GIT }, async t => {
+  const { landed, ended } = await overlapWith(t, { "local/settings.txt": "a's\n" },
     async ({ write }) => write("b", "local", "the user's\n"));
-  assert.equal(ended, "");
+  assert.ok(ended.includes(`git merge ${landed} there`));
 });
 
-test("a file left in a directory where the merge puts a file keeps the merge out", { skip: OLD_GIT }, async t => {
-  const { ended } = await overlapWith(t, { notes: "a's\n" }, async ({ side, write }) => {
+test("a file left in a directory where the merge puts a file keeps no trial out", { skip: OLD_GIT }, async t => {
+  const { landed, ended } = await overlapWith(t, { notes: "a's\n" }, async ({ side, write }) => {
     await mkdir(path.join(side.b, "notes"));
     await write("b", path.join("notes", "today.txt"), "the user's\n");
   });
-  assert.equal(ended, "");
+  assert.ok(ended.includes(`git merge ${landed} there`));
 });
 
 test("a file both branches already agree on does not keep the merge out", { skip: OLD_GIT }, async t => {
