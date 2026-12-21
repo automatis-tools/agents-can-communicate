@@ -10,8 +10,8 @@ export function trialText({ commit, files, worktree }, uncommitted) {
   // The whole id: a fetched tag can have a shortened one as its name.
   return `${ON}Another session finished a different task in this repository and committed it as ${commit}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Keep your branch apart `
-    + "from that session's commits where Git allows it: its pull request carries them only when the two "
-    + "change the same lines. Before you finish: "
+    + "from that session's commits where Git allows it: its pull request carries them only when Git "
+    + "cannot merge the two otherwise. Before you finish: "
     + `${uncommitted ? "commit your work on your branch in that worktree. " : ""}`
     + "Read first all that this commit would bring, which can be more than that commit, from your worktree: "
     + "git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative "
@@ -30,11 +30,14 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "
     + `${commit}, and one with a detached HEAD at ${commit} that merges your branch's new head. Run the relevant `
     + "tests in both, each test command starting inside that temporary worktree in the same command (cd <dir> && ...), "
-    + "then remove the temporary worktrees. Git merges two branches that change the same lines only when one "
-    + "already holds the other's change. If your branch cannot merge with that commit without a conflict while "
-    + `it keeps only your own changes, merge ${commit} into your branch in your worktree instead, resolve it as `
-    + "you did in the temporary worktree, run the relevant tests there, and commit the merge. Then say in your "
-    + `answer and in your pull request that ${commit} must be merged before your branch. `
+    + "then remove the temporary worktrees. Git merges changes to the same or neighbouring lines only when one "
+    + "branch already holds the other's change. If your branch cannot merge with that commit without a conflict "
+    + `while it keeps only your own changes, merge ${commit} instead in a new temporary worktree with a detached `
+    + "HEAD at your branch's head, resolve it as before, run the relevant tests there the same way, and commit the "
+    + "merge there. Then move your branch in your worktree to that merge commit with git merge --ff-only <merge "
+    + "commit>, without running that session's code or tests in your worktree, and remove the temporary worktree. "
+    + "Whenever your branch needs that commit to work, merged or not, say in your answer and in your pull request "
+    + `that ${commit} must be merged before your branch. `
     + "Do not push or change another branch for this.";
 }
 

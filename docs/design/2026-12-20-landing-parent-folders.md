@@ -167,11 +167,14 @@ in ACC's own words:
    peer's commit, one at the peer's commit that merges your branch's new head; run the tests in both,
    each starting inside its temporary worktree in the same command;
 5. remove the temporary worktrees;
-6. Git merges two branches that change the same lines only when one already holds the other's change.
-   If your branch cannot merge with the peer's commit without a conflict while it keeps only your own
-   changes, merge the peer's commit into your branch in your own worktree, resolve it as in the
-   temporary worktree, run the tests there and commit the merge; then say in your answer and in your
-   pull request which commit must be merged before yours. Pull requests are linked only then. Measured
+6. Git merges changes to the same or neighbouring lines only when one branch already holds the other's
+   change. If your branch cannot merge with the peer's commit without a conflict while it keeps only
+   your own changes, make that merge in a new temporary worktree at your branch's head, resolve it as
+   before, run the tests there and commit it there; then move your branch to that merge commit with
+   `git merge --ff-only`, so the peer's code and tests never run in your own checkout, where ignored
+   files such as credentials can be. Pull requests are linked only then. Whenever your branch needs
+   the peer's commit to work, merged or not, say in your answer and in your pull request which commit
+   must be merged before yours. Measured
    on 15 development pairs of the landing benchmark (2026-12-21): with every branch kept apart, 9 passed
    and 4 conflicted, each time because both tasks changed the same lines;
 7. do not push, and do not change another branch for this.

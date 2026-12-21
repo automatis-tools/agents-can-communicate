@@ -98,13 +98,18 @@ test("the trial request keeps the branch apart and names where it is", () => {
   // Both orders: a merge driver can make the two differ.
   assert.ok(text.includes(`one with a detached HEAD at ${commit} that merges your branch's new head`), text);
   assert.match(text, /temporary worktree with a detached HEAD/);
-  assert.match(text, /its pull request carries them only when the two change the same lines/);
+  assert.match(text, /its pull request carries them only when Git cannot merge the two otherwise/);
   assert.match(text, /Commit only your own changes on your branch there\./);
-  // Git merges two branches that change the same lines only when one holds the other's change.
+  // Git cannot merge changes to the same or neighbouring lines unless one branch holds the other's change.
+  assert.match(text, /changes to the same or neighbouring lines/);
   assert.ok(text.includes("If your branch cannot merge with that commit without a conflict while it keeps only your "
-    + `own changes, merge ${commit} into your branch in your worktree instead`), text);
-  assert.match(text, /commit the merge\. Then say in your answer and in your pull request/);
-  assert.match(text, new RegExp(`${commit} must be merged before your branch`));
+    + `own changes, merge ${commit} instead in a new temporary worktree`), text);
+  // The peer's tests never run in the session's own checkout, where its ignored files are.
+  assert.match(text, /commit the merge there\. Then move your branch in your worktree to that merge commit with git merge --ff-only/);
+  assert.match(text, /without running that session's code or tests in your worktree/);
+  // A dependency is named even when the two merge cleanly.
+  assert.ok(text.includes("Whenever your branch needs that commit to work, merged or not, say in your answer and in your "
+    + `pull request that ${commit} must be merged before your branch.`), text);
   assert.doesNotMatch(text, /run: git merge/, "the first version merged into the branch itself");
   // A shell that returns to its start folder, or a runner bound to the checkout, would test the branch instead.
   const inside = "each test command starting inside that temporary worktree in the same command (cd <dir> && ...)";

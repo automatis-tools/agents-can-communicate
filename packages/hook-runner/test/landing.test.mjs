@@ -24,7 +24,7 @@ test("the second session to finish is held until its branch merges with the firs
   assert.ok(held.includes(whereText(side.b)), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file in your worktree at /);
-  assert.ok(held.includes(`merge ${landed} into your branch in your worktree instead`), held);
+  assert.ok(held.includes(`merge ${landed} instead in a new temporary worktree`), held);
 
   await commit("b");
   await assert.rejects(git(side.b, "merge-tree", "--write-tree", "side-b", landed), "the fixture must really conflict");
@@ -44,12 +44,16 @@ test("a session whose branch cannot merge apart merges the first one's commit an
   assert.match(await stop("a"), /Commit your work on your current branch/);
   const landed = await commit("a");
   assert.equal(await stop("a"), "");
-  assert.match(await stop("b"), /into your branch in your worktree instead/);
+  assert.match(await stop("b"), /git merge --ff-only/);
   await commit("b");
-  // Both tasks change the first line: the branch takes the commit and resolves the line for both.
-  await git(side.b, "merge", "-q", "--no-edit", landed).catch(() => {});
-  await write("b", "shared.txt", "ONE uno\ntwo\nthree\n");
-  await git(side.b, "commit", "-q", "-am", "merge the first session's commit");
+  // Both tasks change the first line: the merge is made and tested apart, and the branch moves to it.
+  const trial = path.join(side.b, "..", "trial");
+  await git(side.b, "worktree", "add", "-q", "--detach", trial, "side-b");
+  await git(trial, "merge", "-q", "--no-edit", landed).catch(() => {});
+  await writeFile(path.join(trial, "shared.txt"), "ONE uno\ntwo\nthree\n");
+  await git(trial, "commit", "-q", "-am", "merge the first session's commit");
+  await git(side.b, "merge", "-q", "--ff-only", (await git(trial, "rev-parse", "HEAD")).trim());
+  await git(side.b, "worktree", "remove", "--force", trial);
   await git(side.b, "merge-base", "--is-ancestor", landed, "side-b");
   assert.equal(await stop("b"), "", "a branch that holds the commit is not asked again");
   assert.equal(await stop("a"), "", "nor is the session whose commit it holds");
