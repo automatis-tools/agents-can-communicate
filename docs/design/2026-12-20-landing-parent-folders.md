@@ -173,8 +173,8 @@ in ACC's own words:
    before, run the tests there and commit it there; then move your branch to that merge commit with
    `git -c core.hooksPath=<a new empty directory outside the repository> merge --ff-only
    --no-overwrite-ignore`, so the peer's code, tests and hooks never run in your own checkout, where
-   ignored files such as credentials can be, and no ignored file there is replaced; if Git refuses
-   because a file would be overwritten, stop and say so. Pull requests are linked only then. Whenever
+   ignored files such as credentials can be, and no ignored file there is replaced; if the fast-forward
+   fails for any reason, stop, say why and keep the temporary worktree with the tested merge. Pull requests are linked only then. Whenever
    your branch holds the peer's commit or needs it to work, say in your answer and in your pull request
    which commit must be merged before yours. Measured
    on 15 development pairs of the landing benchmark (2026-12-21): with every branch kept apart, 9 passed

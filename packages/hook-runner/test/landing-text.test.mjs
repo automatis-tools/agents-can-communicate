@@ -107,7 +107,8 @@ test("the trial request keeps the branch apart and names where it is", () => {
   // A hook the peer's commit tracks never runs in the session's checkout, and an ignored file there is never replaced.
   assert.ok(text.includes("git -c core.hooksPath=<a new empty directory outside the repository> merge --ff-only "
     + "--no-overwrite-ignore <merge commit>."), text);
-  assert.match(text, /If Git refuses because a file would be overwritten, stop and say so: never remove or overwrite that file\./);
+  // A branch that moved meanwhile keeps the tested merge for the person.
+  assert.match(text, /If that fails for any reason, stop and say why, keep the temporary worktree with the tested merge, and never remove or overwrite a file Git names\. Otherwise remove the temporary worktree\./);
   // The order is named whenever the branch holds the commit, and when it needs it even though the two merge cleanly.
   assert.ok(text.includes("Whenever your branch holds that commit or needs it to work, say in your answer and in your "
     + `pull request that ${commit} must be merged before your branch.`), text);

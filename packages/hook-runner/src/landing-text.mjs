@@ -35,8 +35,9 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "HEAD at your branch's head, resolve it as before, run the relevant tests there the same way, and commit the "
     + "merge there. Then move your branch in your worktree to that merge commit, without running that session's "
     + "code, tests or hooks there: git -c core.hooksPath=<a new empty directory outside the repository> merge "
-    + "--ff-only --no-overwrite-ignore <merge commit>. If Git refuses because a file would be overwritten, stop and "
-    + "say so: never remove or overwrite that file. Then remove the temporary worktree. Whenever your branch holds "
+    + "--ff-only --no-overwrite-ignore <merge commit>. If that fails for any reason, stop and say why, keep the "
+    + "temporary worktree with the tested merge, and never remove or overwrite a file Git names. Otherwise remove "
+    + "the temporary worktree. Whenever your branch holds "
     + `that commit or needs it to work, say in your answer and in your pull request that ${commit} must be merged `
     + "before your branch. "
     + "Do not push or change another branch for this.";
