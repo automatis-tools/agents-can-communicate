@@ -1,13 +1,19 @@
 # Upgrading
 
-## Unreleased: landing for sessions opened above their repositories
+## From 0.18.0 to 0.19.0
+
+Update as usual with `acc update`, or let the automatic update run. Version 0.19.0 keeps store
+contract 8 and adds no data migration. Codex keeps trusting ACC's hooks: their plugin's files are
+unchanged, so this update asks nothing.
 
 Landing now follows a session into every worktree it works in, also when it was opened in a folder
 that holds several repositories. The second session to finish is asked to try the merge in a temporary
-worktree and to change its own branch until both branches merge cleanly, instead of merging the peer's
-commit into its branch, so each pull request keeps only its own work. ACC reads the landing state of
-the previous version: a session's worktree becomes its first place, and a turn that was running during
-the update is not judged. Nothing else changes, and `acc landing off` still turns landing off for a
+worktree and to change its own branch until both branches merge cleanly, so each pull request keeps
+only its own work. In 0.18.0 it always merged the peer's commit into its branch; now it does so only
+when Git cannot merge the two otherwise, and says which commit to merge first.
+
+ACC reads the landing state of 0.18.0: a session's worktree becomes its first place, and a turn that
+was running during the update is not judged. `acc landing off` still turns landing off for a
 workspace. See [Landing](CLI.md#landing).
 
 ## From 0.17.0 to 0.18.0
