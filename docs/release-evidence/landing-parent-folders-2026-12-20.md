@@ -27,9 +27,9 @@ is in [docs/design/2026-12-20-landing-parent-folders.md](../design/2026-12-20-la
 
 ## Development candidate
 
-- Source: clean commit `f15ad03640a9592a00ace95c4d00b5ece6cc8cc8`.
-- `agents-can-communicate-0.18.0.tgz`, 748,760 bytes, 431 files.
-- SHA-256: `d7457f72652fd7d08fc6469b767a38ad4d8ff4ccbb2183d3b7a61161e56746f2`.
+- Source: clean commit `663fc14c7e20dbe2ab282d2ef6464a6a5950060e`.
+- `agents-can-communicate-0.18.0.tgz`, 748,822 bytes, 431 files.
+- SHA-256: `fc5e889d06910dbcd951725d5c48b305f1304f6ff722106a2858567acdce2aa0`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS with Node 24.22.2.
