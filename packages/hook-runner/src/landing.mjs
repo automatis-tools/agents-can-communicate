@@ -79,7 +79,7 @@ async function noteTurnStart({ turnId = null, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period, openSessions } = note;
   const { sessions } = await readState(root);
   const mine = sessions[sessionId];
-  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall(note);
+  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteCall(note);
   const dir = await realpath(cwd).catch(() => null);
   const checkout = dir === null ? null : await nearestCheckout(dir);
   const recent = mine?.places ?? [];
@@ -140,7 +140,15 @@ async function noteTurnStart({ turnId = null, ...note }) {
  * is visited. A directory in no place leaves the turn as it was. The places it writes stay noted until
  * its next call: a turn that comes there while the write may still come is visited too.
  */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, openSessions }) {
+// A turn whose start went unnoted (its first hook ran out of time) is noted at its next tool call, before the
+// tool runs: what an earlier unnoted call changed counts as found at the start. Unnoted, its end asks nothing.
+const noteToolCall = async note => {
+  if (note.period != null && !isTurn((await readState(note.root)).sessions[note.sessionId]?.turn,
+    { period: note.period, turnId: note.turnId ?? null })) await noteTurnStart(note);
+  return noteCall(note);
+};
+
+async function noteCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, openSessions }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));

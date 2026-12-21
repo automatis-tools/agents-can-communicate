@@ -275,3 +275,15 @@ test("no file name reaches the text a session receives", { skip: OLD_GIT }, asyn
   assert.match(held, /git merge/);
   assert.doesNotMatch(held, /Ignore/);
 });
+
+test("a turn whose start went unnoted is noted at its first tool call and still asked", async t => {
+  const { side, hook, write, stop, state } = await repository(t);
+  // The first turns end; b's next start is lost, as when its hook ran out of time.
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  const binding = Object.keys((await state()).sessions);
+  assert.equal(binding.length, 2);
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "late" });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "late" }), /Commit your work on your current branch/);
+});
