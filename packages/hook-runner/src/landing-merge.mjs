@@ -48,11 +48,11 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
       const at = await where.ask("var", name);
       const text = at === null ? Buffer.alloc(0) : await readPlain(at.replace(/\r?\n$/, ""));
       if (text === null) return null;
-      // Git skips a byte order mark at the start of each file, which would sit inside the copy.
-      if (text.length > 0) outside.push(text.subarray(0, 3).equals(BOM) ? text.subarray(3) : text, Buffer.from("\n"));
+      // Git skips a byte order mark at the start of each file, which would sit inside the copy. A line end
+      // before each file parts them, and before the first keeps Git from taking a path's mark for the copy's own.
+      if (text.length > 0) outside.push(Buffer.from("\n"), text.subarray(0, 3).equals(BOM) ? text.subarray(3) : text);
     }
-    // A line end first: Git would take a mark that begins the first rule's path for the copy's own.
-    if (outside.length > 0) await writeFile(outsideFile, Buffer.concat([Buffer.from("\n"), ...outside]));
+    if (outside.length > 0) await writeFile(outsideFile, Buffer.concat(outside));
     for (const file of [["info", "attributes"], ["shallow"]]) {
       if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
     }
