@@ -25,7 +25,7 @@ test("the second session to finish is held until its branch merges with the firs
   assert.ok(held.includes(whereText(side.b)), held);
   assert.match(held, /commit your work on your branch/);
   assert.match(held, /You both changed one file in your worktree at /);
-  assert.match(held, /never the merge and never the other session's commits/);
+  assert.ok(held.includes(`merge ${landed} instead in a new temporary worktree`), held);
 
   await commit("b");
   await assert.rejects(git(side.b, "merge-tree", "--write-tree", "side-b", landed), "the fixture must really conflict");
@@ -36,6 +36,31 @@ test("the second session to finish is held until its branch merges with the firs
   await git(side.b, "merge-tree", "--write-tree", "side-b", landed);
   await assert.rejects(git(side.b, "merge-base", "--is-ancestor", landed, "side-b"));
   assert.equal(await stop("a"), "");
+});
+
+test("a session whose branch cannot merge apart merges the first one's commit and is let go", { skip: OLD_GIT }, async t => {
+  const { side, git, write, commit, stop } = await repository(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("a"), /Commit your work on your current branch/);
+  const landed = await commit("a");
+  assert.equal(await stop("a"), "");
+  assert.match(await stop("b"), /merge --ff-only --no-overwrite-ignore/);
+  await commit("b");
+  // Both tasks change the first line: the merge is made and tested apart, and the branch moves to it.
+  const trial = path.join(side.b, "..", "trial");
+  await git(side.b, "worktree", "add", "-q", "--detach", trial, "side-b");
+  await git(trial, "merge", "-q", "--no-edit", landed).catch(() => {});
+  await writeFile(path.join(trial, "shared.txt"), "ONE uno\ntwo\nthree\n");
+  await git(trial, "commit", "-q", "-am", "merge the first session's commit");
+  const hooks = path.join(side.b, "..", "no-hooks");
+  await mkdir(hooks);
+  await git(side.b, "-c", `core.hooksPath=${hooks}`, "merge", "-q", "--ff-only", "--no-overwrite-ignore",
+    (await git(trial, "rev-parse", "HEAD")).trim());
+  await git(side.b, "worktree", "remove", "--force", trial);
+  await git(side.b, "merge-base", "--is-ancestor", landed, "side-b");
+  assert.equal(await stop("b"), "", "a branch that holds the commit is not asked again");
+  assert.equal(await stop("a"), "", "nor is the session whose commit it holds");
 });
 
 test("a session that read something after its commit is held as well", { skip: OLD_GIT }, async t => {

@@ -7,10 +7,13 @@
   now the worktrees its turns start in, run tool calls in and write files to, and the places of its
   last turns. Each place is judged at the end of the turn; another session there silences only that
   place. A peer counts in a repository only when it worked there.
-- **The second session keeps its branch apart.** It tries the merge with the peer's commit in a
-  temporary worktree and changes its own branch until both merge cleanly and both tasks work, so each
-  pull request merges in either order. Where its branch needs the peer's commit, it says which one to
-  merge first. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
+- **The second session keeps its branch apart where Git allows it.** It tries the merge with the peer's
+  commit in a temporary worktree and changes its own branch until both merge cleanly and both tasks
+  work, so each pull request merges in either order. Git merges changes to the same or neighbouring lines
+  only when one branch holds the other's change: there the session makes and tests the merge in a
+  temporary worktree, fast-forwards its branch to it with hooks off and ignored files kept, and says in
+  its pull request which commit to merge first. It says so too whenever its branch needs the peer's
+  commit to work. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
   asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
 - **A turn whose start went unnoted is still judged.** When two sessions started at the same moment,
   the hook that notes a turn's start could run out of time; that turn's end then asked nothing, and
@@ -19,9 +22,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `601239836e5722477cbe88837e7fe2476226b5ce` |
-| Tarball | `agents-can-communicate-0.18.0.tgz`, 749,080 bytes, 431 files |
-| sha256 | `5790b601db91170257e57ad2af673a6c46f4233b76396a199e6c96103c19b24b` |
+| Built from | `832848a5357be00cc9ae42ad247d0f812d8b4a65` |
+| Tarball | `agents-can-communicate-0.18.0.tgz`, 749,437 bytes, 431 files |
+| sha256 | `9b19b87aef2f05d05d6663253293cd7bb0b5f58a0ae43f68afdbddc8433bfba9` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
