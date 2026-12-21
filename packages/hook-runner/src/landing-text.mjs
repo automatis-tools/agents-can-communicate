@@ -9,8 +9,9 @@ export const whereText = worktree => `in your worktree at \`${worktree}\` (only 
 export function trialText({ commit, files, worktree }, uncommitted) {
   // The whole id: a fetched tag can have a shortened one as its name.
   return `${ON}Another session finished a different task in this repository and committed it as ${commit}. `
-    + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Your branch stays yours: `
-    + "its pull request must not carry that session's commits. Before you finish: "
+    + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Keep your branch apart `
+    + "from that session's commits where Git allows it: its pull request carries them only when the two "
+    + "change the same lines. Before you finish: "
     + `${uncommitted ? "commit your work on your branch in that worktree. " : ""}`
     + "Read first all that this commit would bring, which can be more than that commit, from your worktree: "
     + "git --no-lazy-fetch --no-pager diff --no-ext-diff --no-textconv --no-relative "
@@ -24,14 +25,17 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "checkout tests the wrong files. If no test command can start there, say in your answer that the tests were "
     + `not run. Then go back to your worktree at \`${worktree}\` and change your own branch there, so that it merges `
     + `with ${commit} without conflict and both tasks keep working, while `
-    + "your branch also keeps working without that commit. Commit only your own changes on your branch: never the "
-    + "merge and never the other session's commits. Check the result with a trial merge in each order, each in a "
+    + "your branch also keeps working without that commit. Commit only your own changes on your branch there. "
+    + "Check the result with a trial merge in each order, each in a "
     + "new temporary worktree: one with a detached HEAD at your branch's new head that merges "
     + `${commit}, and one with a detached HEAD at ${commit} that merges your branch's new head. Run the relevant `
     + "tests in both, each test command starting inside that temporary worktree in the same command (cd <dir> && ...), "
-    + "then remove the temporary worktrees. If your branch can only work together with that commit, "
-    + "say so in your answer and in "
-    + `your pull request: ${commit} must be merged before your branch. Do not push or change another branch for this.`;
+    + "then remove the temporary worktrees. Git merges two branches that change the same lines only when one "
+    + "already holds the other's change. If your branch cannot merge with that commit without a conflict while "
+    + `it keeps only your own changes, merge ${commit} into your branch in your worktree instead, resolve it as `
+    + "you did in the temporary worktree, run the relevant tests there, and commit the merge. Then say in your "
+    + `answer and in your pull request that ${commit} must be merged before your branch. `
+    + "Do not push or change another branch for this.";
 }
 
 export const commitText = worktree => `${ON}Before you finish: other sessions work in this repository on their own `
