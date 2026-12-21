@@ -63,6 +63,15 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
 const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === period
   && (turnId === null || turn.id === null || turn.id === turnId);
 
+// A tool call of a turn whose start went unnoted notes it: one of a turn that is not this session's noted turn,
+// and not one that a newer turn or an end has replaced. Without ids, only a session with no turn of this time.
+const ENDED_KEPT = 8;
+const startMissed = (entry, { period, turnId }) => !isTurn(entry?.turn, { period, turnId })
+  && !(turnId !== null && (entry?.ended ?? []).includes(turnId));
+// The turn a new turn or an end replaces: a late call of it starts nothing.
+const endedOf = (entry, next = null) => entry?.turn?.id == null || entry.turn.id === next ? entry?.ended
+  : [...(entry.ended ?? []).filter(id => id !== entry.turn.id), entry.turn.id].slice(-ENDED_KEPT);
+
 // Whether another open session works in `worktree`: a change there can be its.
 const hasGuest = (all, sessionId, open, worktree) => Object.entries(all)
   .some(([id, item]) => id !== sessionId && open.has(id) && isIn(item, worktree));
@@ -79,7 +88,7 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period, openSessions } = note;
   const { sessions } = await readState(root);
   const mine = sessions[sessionId];
-  if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall(note);
+  if (!recovering && turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall(note);
   const dir = await realpath(cwd).catch(() => null);
   const checkout = dir === null ? null : await nearestCheckout(dir);
   const recent = mine?.places ?? [];
@@ -94,8 +103,8 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
   // start worktree is where this session works now: the turn of a peer there is visited.
   await publish({ root, clock, deadlineAt, sessionId, visits: first === null ? [] : [first.worktree],
     // A start noted at a tool call leaves a turn of this time noted meanwhile.
-    change: (entry, all) => recovering && entry?.turn?.period === period ? entry : ({ landed: [], wrote: [], since: at,
-      places: [], checked: [], ...entry, at, where: dir,
+    change: (entry, all) => recovering && !startMissed(entry, { period, turnId }) ? entry : ({ landed: [], wrote: [],
+      since: at, places: [], checked: [], ...entry, at, where: dir, ended: endedOf(entry, turnId),
       whereIn: first?.worktree ?? null,
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
       // over. Without both ids, nothing tells which turn a write was named in, and it stays.
@@ -144,15 +153,15 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
  */
 async function noteToolCall(call) {
   const { root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, period = null, openSessions } = call;
-  const { sessions } = await readState(root);
-  const mine = sessions[sessionId];
+  let { sessions } = await readState(root);
   // A turn whose start went unnoted (its first hook ran out of time) is noted at its next tool call, before the
   // tool runs: what an earlier unnoted call changed counts as found at the start. Unnoted, its end asks nothing.
-  // A noted turn of this time stays, also another one: a late call of an earlier turn never replaces it.
-  if (period !== null && mine?.turn?.period !== period) {
+  // A late call of an earlier turn never replaces a newer one.
+  if (period !== null && startMissed(sessions[sessionId], { period, turnId })) {
     await noteTurnStart({ ...call, recovering: true });
-    return noteToolCall({ ...call, period: null });
+    ({ sessions } = await readState(root));
   }
+  const mine = sessions[sessionId];
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));
   const current = mine?.turn ?? null;
@@ -299,7 +308,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
     // commits become the session's only when it may end.
     const change = known => text !== null
       ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] } }
-      : { ...known, wrote, turn: null, checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
+      : { ...known, wrote, turn: null, ended: endedOf(known), checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
         landed: keepLandings([...known.landed.filter(item => !landings.some(landing =>
           landing.branch === item.branch && landing.commonDir === item.commonDir)), ...landings]) };
     if (await publish({ root, clock, deadlineAt, sessionId, landing: landings.length > 0, decidedOn: state, period,

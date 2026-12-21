@@ -292,9 +292,21 @@ test("a late tool call of an earlier turn never replaces the noted start of a ne
   const { side, hook, turn, write, stop } = await repository(t);
   assert.equal(await stop("a"), "");
   assert.equal(await stop("b"), "");
+  await turn("b", { turnId: "old" });
   await turn("b", { turnId: "new" });
   // A call of the interrupted turn before it comes only now.
   await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "old" });
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   assert.match(await stop("b", { turnId: "new" }), /Commit your work on your current branch/);
+});
+
+test("a turn whose start went unnoted after an interrupted turn is noted at its first tool call", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  // The first turn is interrupted without an end, and the next one's start is lost.
+  await turn("b", { turnId: "first" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "second" });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "second" }), /Commit your work on your current branch/);
 });
