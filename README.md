@@ -53,10 +53,12 @@ flowchart TB
 
 ## New: parallel agents, branches that merge
 
-Give two agents their own worktrees of one repository and their own tasks. With landing, the
-one that finishes second merges what the other committed and runs the tests before its turn
-ends, while it still knows its own task. The agents make every commit and merge; ACC only asks,
-at the end of a turn. It is on by default, and `acc landing off` turns it off for a workspace.
+Give two agents their own worktrees of one repository and their own tasks, from one folder or
+many. With landing, the one that finishes second tries a merge with what the other committed in a
+temporary worktree and changes its own branch until both merge cleanly and both tasks work, before
+its turn ends, while it still knows its own task. Each branch keeps only its own work. The agents
+make every commit; ACC only asks, at the end of a turn. It is on by default, and `acc landing off`
+turns it off for a workspace.
 
 Two Claude Code sessions (Opus 5.5) on 50 pairs of tasks that change the same code, then a
 plain `git merge` and the tests of both tasks:

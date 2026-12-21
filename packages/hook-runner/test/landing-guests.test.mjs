@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { promisify } from "node:util";
 
 import { loadSessionBinding } from "@agents-can-communicate/adapter-sdk";
 
-import { landTurn, noteTurnStart } from "../src/landing.mjs";
+import { landTurn, noteToolCall, noteTurnStart } from "../src/landing.mjs";
 import { OLD_GIT, repository } from "./landing-fixture.mjs";
 
 // One session comes into the worktree another one works in: whose a change is, nothing there tells.
@@ -97,7 +99,7 @@ test("a guest that comes while the end of a turn is decided counts", async t => 
   // The state was read before the clock is, and Git is after it: b's hook runs in between.
   assert.equal(await end(() => {
     const now = JSON.parse(readFileSync(file, "utf8"));
-    now.sessions[a].turn.visited = true;
+    now.sessions[a].turn.places = now.sessions[a].turn.places.map(place => ({ ...place, visited: true }));
     writeFileSync(file, JSON.stringify(now));
     return time();
   }), null);
@@ -126,19 +128,15 @@ for (const [what, come] of [["a tool call", (hook, cwd) => hook("beforeTool", "b
   });
 }
 
-test("a peer whose new place could not be read is not said to work where it was opened", async t => {
+test("a peer whose new place could not be read still works in its recent places", async t => {
   const { base, root, side, hook, turn, write, stop } = await repository(t);
   const { accSessionId: sessionId } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
   await hook("beforeTool", "b", { cwd: side.a });
   await noteTurnStart({ root, clock: { now: () => new Date().toISOString() }, sessionId,
     period: "any", deadlineAt: Date.now() + 60_000, cwd: path.join(base, "gone"), openSessions: async () => [] });
   await turn("a");
-  await write("a", "shared.txt", "perhaps b's\n");
-  assert.equal(await stop("a"), "");
-  await hook("beforeTool", "b");
-  await turn("a");
-  await write("a", "other.txt", "a's\n");
-  assert.match(await stop("a"), /Commit your work/, "now it is known to work elsewhere");
+  await write("a", "shared.txt", "a's\n");
+  assert.match(await stop("a"), /Commit your work/, "b left, and its own worktree is in this repository");
 });
 
 test("a peer is known to be here also when Git did not answer it", async t => {
@@ -182,4 +180,80 @@ test("a guest that comes while a turn's start is noted counts", async t => {
   await hook("beforeTool", "b");
   await write("a", "shared.txt", "perhaps b's\n");
   assert.equal(await stop("a"), "");
+});
+
+test("a guest that comes to a worktree Git cannot read at that moment still counts", async t => {
+  const { side, hook, write, stop } = await repository(t);
+  const link = path.join(side.a, ".git"), text = await readFile(link, "utf8");
+  await writeFile(link, "gitdir: gone", { flag: "r+" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Edit", targets: [path.join(side.a, "shared.txt")] });
+  await writeFile(link, text, { flag: "r+" });
+  await write("a", "shared.txt", "b's\n");
+  assert.equal(await stop("a"), "");
+});
+
+test("a session of the first version keeps its home, and its turn is visited", async t => {
+  const { root, side, hook, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.b, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false,
+      start: item.turn.places[0].start } };
+  await writeFile(file, JSON.stringify(now));
+  await hook("beforeTool", "a", { cwd: side.b });
+  const after = (await state()).sessions[id];
+  assert.deepEqual(after.home, { checkout: side.b, commonDir: item.places[0].commonDir });
+  assert.equal(after.turn.visited, true);
+});
+
+test("a turn of the first version is visited before it noted its start", async t => {
+  const { root, side, hook, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  // The shape 0.18.0 writes before Git answered: its turn has no start yet.
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.b, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false } };
+  await writeFile(file, JSON.stringify(now));
+  await hook("beforeTool", "a", { cwd: side.b });
+  assert.equal((await state()).sessions[id].turn.visited, true);
+});
+
+test("a session of the first version in this worktree keeps its work from being asked for", async t => {
+  const { root, side, write, stop, state } = await repository(t);
+  const file = path.join(root, "landing", "state.json");
+  const now = await state();
+  const [id, item] = Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === side.b);
+  // The shape 0.18.0 writes: no worktree of presence, only the directory it was last seen in.
+  now.sessions[id] = { landed: [], wrote: [], since: item.since, at: item.at, where: side.a, writing: [],
+    home: { checkout: side.b, commonDir: item.places[0].commonDir },
+    turn: { id: null, period: item.turn.period, at: item.turn.at, away: false, requests: [], visited: false,
+      start: item.turn.places[0].start } };
+  await writeFile(file, JSON.stringify(now));
+  await write("a", "shared.txt", "both of them\n");
+  assert.equal(await stop("a"), "", "the older session works in a's worktree now");
+});
+
+test("a place a turn comes to is noted before Git answers, so a guest there meanwhile counts", { skip: process.platform === "win32" && "no fifo" }, async t => {
+  const { base, root, side, state } = await repository(t);
+  // Git waits for ever on a HEAD that is a pipe nobody writes to.
+  const slow = path.join(base, "slow"), gitdir = path.join(base, "slow-git");
+  await mkdir(slow);
+  for (const dir of ["objects", "refs"]) await mkdir(path.join(gitdir, dir), { recursive: true });
+  await writeFile(path.join(slow, ".git"), `gitdir: ${gitdir}\n`);
+  await promisify(execFile)("mkfifo", [path.join(gitdir, "HEAD")]);
+  const now = await state();
+  const id = worktree => Object.entries(now.sessions).find(([, entry]) => entry.places[0].worktree === worktree)[0];
+  const call = (sessionId, cwd) => noteToolCall({ root, clock: { now: () => new Date().toISOString() }, sessionId, cwd,
+    deadlineAt: Date.now() + 1_500, openSessions: async () => [] })
+    // Git does not answer before the deadline, and the hook fails open, as every landing error does.
+    .catch(() => {});
+  await call(id(side.a), slow);
+  await call(id(side.b), slow);
+  const place = (await state()).sessions[id(side.a)].turn.places.find(item => item.worktree === slow);
+  assert.equal(place?.visited, true, "b came while a's Git was still asked");
+  assert.equal(place.start, null, "and it is not judged without a start");
 });

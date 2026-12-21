@@ -8,7 +8,7 @@
 - **Intent** — a session's current summary and resource hints; awareness, not permission.
 - **Claim** — a leased reservation for a canonical resource such as `file:src/**`.
 - **Advisory / guarded** — CLI claims default to advisory. Explicit guarded enforcement also requires certified guards from every live participant; neither mode stops unrelated local processes.
-- **Landing** — a rule for worktrees of one repository, on until `acc landing off`: the second session to finish merges overlapping work a peer committed, before its turn ends.
+- **Landing** — a rule for worktrees of one repository, on until `acc landing off`: the second session to finish makes its own branch merge cleanly with overlapping work a peer committed, through a trial merge, before its turn ends.
 - **Message** — an attributed untrusted `note`, `question`, `request`, `answer`, `decision`, or `handoff`.
 - **Thread** — a root message plus linked answers sharing one immutable `threadId`.
 - **Obligation** — `none`, `reply`, or `acknowledge`; what communication the recipient owes.

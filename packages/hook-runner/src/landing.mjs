@@ -3,30 +3,25 @@ import path from "node:path";
 
 import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 
-import { changedSince, contains, countMissing, filesMissingFrom, isSharedBranch, mergeCanStart,
-  nearestCheckout, offersWork, readLogEnd, readOwnCommits, readShared, readUncommitted, readWorktree,
-  readWritten, showsWithoutFetching } from "./landing-git.mjs";
-import { COMMIT_TEXT, mergeText } from "./landing-text.mjs";
+import { checksOf, decide } from "./landing-decide.mjs";
+import { nearestCheckout, readWorktree } from "./landing-git.mjs";
+import { CHECKED_KEPT, entryOf, homeOf, isIn, keepLandings, keptOf, marksOf, measure, placeAt, placeIn, rememberPlace,
+  visitedIn,
+  sameOrder, shareOf, unique,
+  samePlace, startOf } from "./landing-places.mjs";
 import { realDir } from "./landing-writes.mjs";
 
-// Landing: whoever finishes second merges what the first one finished (docs/design/2026-12-16-landing.md).
-// ACC only reads Git here; the agent makes every commit and merge. An error ends the turn, as everywhere
-// in this package. The runner calls in here only where a person turned landing on.
+// Landing: sessions that work on one repository at the same time finish with branches that merge
+// (docs/design/2026-12-16-landing.md, docs/design/2026-12-20-landing-parent-folders.md). ACC only reads
+// Git here; the agent makes every commit. An error ends the turn, as everywhere in this package. The
+// runner calls in here only where a person turned landing on.
 //
-// A session's home is the checkout it worked in when ACC first noted one of its turns. Only a turn that
-// stays at home is judged: one that works anywhere else asks for nothing and lands nothing, and neither
-// does a turn at a home where another session was when it began, or came during it. `where` is the
-// directory a session was last seen in, `writing` the places its last tool call named to write away
-// from its home, in the client's turn `writingIn`, and a directory inside a home is at that home, whatever checkout Git or a `.git` there
-// says it is in.
+// A session's places are the worktrees it works in (landing-places.mjs). A turn keeps, for each place
+// it came to, where that place stood when it came: its start. At the turn's end each place with a
+// start is judged, unless another open session worked there meanwhile: then it is visited. `where` is
+// the directory a session was last seen in and `whereIn` its place, `writing` the places its last tool
+// call named to write, in the client's turn `writingIn`, and `places` its places in its last turns.
 
-// A request is made once a turn: a session that ends again without doing it decided so. All
-// requests of one turn together end here.
-const REQUESTS_PER_TURN = 4;
-const someOf = async (items, test) => { for (const item of items) if (await test(item)) return true; return false; };
-const BRANCHES_KEPT = 8;
-// As many as fit in one command line on Windows; a session's oldest ones leave first.
-const COMMITS_KEPT = 500;
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
 
@@ -36,26 +31,16 @@ async function readState(root) {
   let value;
   try { value = JSON.parse(await readFile(stateFile(root), "utf8")); }
   catch (error) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
-  const sessions = value?.sessions;
+  const sessions = value?.sessions !== null && typeof value?.sessions === "object" ? value.sessions : {};
   return { landings: Number.isSafeInteger(value?.landings) ? value.landings : 0,
-    sessions: sessions !== null && typeof sessions === "object" ? sessions : {} };
+    sessions: Object.fromEntries(Object.entries(sessions).map(([id, item]) => [id, entryOf(item)])) };
 }
-
-const visited = item => item?.turn ? { ...item, turn: { ...item.turn, visited: true } } : item;
-// A name that only begins like the home's is another directory.
-// Windows names a place in any letter case.
-const fold = value => process.platform === "win32" ? value.toLowerCase() : value;
-const within = (dir, home) => typeof dir === "string" && typeof home === "string" && (fold(dir) === fold(home)
-  || fold(dir).startsWith(fold(home.endsWith(path.sep) ? home : home + path.sep)));
-const atHome = (dir, item) => within(dir, item?.home?.checkout);
-
 
 /**
  * Publish one session's entry, made by `change` from the current one and all others, and return all
- * entries. `visits` are directories this session works in: the turn of every other session at home in
- * one is visited. `decidedOn` is the state a decision was made on, in landing's `period`: if a peer
- * landed since, this session's turn changed or landing was turned off, nothing is written and the
- * answer is null.
+ * entries. `visits` are the places this session works in: every other session's turn is visited there.
+ * `decidedOn` is the state a decision was made on, in landing's `period`: if a peer landed since, this
+ * session's turn changed or landing was turned off, nothing is written and the answer is null.
  */
 async function publish({ root, clock, deadlineAt, sessionId, change, visits = [], landing = false, decidedOn, period }) {
   return withLandingWriter(root, async () => {
@@ -65,7 +50,7 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
       || await readLandingPeriod(root) !== period)) return null;
     const oldest = Date.parse(clock.now()) - KEEP_MS;
     const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
-      .map(([id, item]) => [id, visits.some(dir => atHome(dir, item)) ? visited(item) : item]);
+      .map(([id, item]) => [id, visitedIn(item, visits)]);
     const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
     await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
     return sessions;
@@ -78,14 +63,17 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
 const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === period
   && (turnId === null || turn.id === null || turn.id === turnId);
 
-const withWritten = (wrote, written) => written.length === 0 ? wrote
-  : [...new Set([...wrote, ...written])].slice(-COMMITS_KEPT);
+// Whether another open session works in `worktree`: a change there can be its.
+const hasGuest = (all, sessionId, open, worktree) => Object.entries(all)
+  .some(([id, item]) => id !== sessionId && open.has(id) && isIn(item, worktree));
 
 /**
- * Note where a turn starts, so its end can tell this session's work from what the user,
- * a peer or an earlier turn had left at home. The turn is noted before Git is read: an end
- * that comes before the note of Git is finished asks for nothing. A message that joins the
- * running turn starts none, so what this turn did before it stays the session's.
+ * Note where a turn starts, so its end can tell this session's work from what the user, a peer or an
+ * earlier turn had left in its places. Its places are the worktree it starts in and the session's recent
+ * places, which the turn only measures: a turn that only commits from the shell is still seen there. The
+ * turn is noted before Git is read, with the start worktree as its nearest `.git` names it: an end that
+ * comes before the note of Git is finished asks for nothing. The start worktree is measured first and on
+ * its own, so a slow recent place loses only its own start. A message that joins the running turn starts none.
  */
 async function noteTurnStart({ turnId = null, ...note }) {
   const { root, clock, deadlineAt, sessionId, cwd, period, openSessions } = note;
@@ -94,118 +82,162 @@ async function noteTurnStart({ turnId = null, ...note }) {
   if (turnId !== null && mine?.turn?.id === turnId && mine.turn.period === period) return noteToolCall(note);
   const dir = await realpath(cwd).catch(() => null);
   const checkout = dir === null ? null : await nearestCheckout(dir);
-  const home = mine?.home ?? { checkout };
-  const away = !within(dir, home.checkout);
-  // A turn away from home is not judged, so whether it is visited needs no list of sessions.
-  const open = new Set(away ? [] : (await openSessions()).map(item => item.sessionId));
+  const recent = mine?.places ?? [];
+  const known = placeIn(recent, checkout);
+  // Until Git said where it is, the start directory is in the worktree its nearest `.git` names.
+  const first = checkout === null ? null : keptOf(known ?? { worktree: checkout, commonDir: null });
+  const measured = recent.filter(place => place !== known).map(keptOf);
+  // A turn with no place to judge needs no list of sessions.
+  const open = new Set(first === null && measured.length === 0 ? [] : (await openSessions()).map(item => item.sessionId));
   const at = clock.now();
-  // An open session last seen here, or last writing here, may still run a command here. Where the
-  // others are is read under the lock, and the turn of another session at home here is visited, also
-  // when this one is at home too.
-  const guests = all => Object.entries(all).some(([id, item]) => id !== sessionId && open.has(id)
-    && [item?.where, ...item?.writing ?? []].some(place => within(place, home.checkout)));
-  await publish({ root, clock, deadlineAt, sessionId, visits: [dir], change: (known, all) => ({
-    landed: [], wrote: [], since: at, ...known, at, where: dir, home: known?.home ?? home,
-    // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
-    // over. Without both ids, nothing tells which turn a write was named in, and it stays.
-    writing: turnId !== null && known?.writingIn != null && known.writingIn !== turnId ? [] : known?.writing ?? [],
-    turn: { id: turnId, period, at, away, requests: [], visited: guests(all) } }) });
-  if (away) return;
-  const worktree = await readWorktree(home.checkout, deadlineAt);
-  // Git can pass over a directory that only looks like a checkout, such as an empty `.git`. Until Git
-  // confirmed a home, the worktree Git finds around it is the home.
-  if (worktree === null || worktree.worktree !== home.checkout
-    && (home.commonDir !== undefined || !within(home.checkout, worktree.worktree))) return;
-  // Where Git widened the home, guests were looked for in less: this turn is not judged, and the next
-  // one begins in the whole worktree.
-  const start = worktree.worktree === home.checkout
-    ? { log: await readLogEnd(worktree), uncommitted: (await readUncommitted(worktree))?.marks ?? null } : undefined;
-  await publish({ root, clock, deadlineAt, sessionId, change: known => known?.turn?.at !== at ? known : { ...known,
-    home: { checkout: worktree.worktree, commonDir: worktree.commonDir }, turn: { ...known.turn, start } } });
+  // Another open session that works in a place makes it visited, also when it comes later. Only the
+  // start worktree is where this session works now: the turn of a peer there is visited.
+  await publish({ root, clock, deadlineAt, sessionId, visits: first === null ? [] : [first.worktree],
+    change: (entry, all) => ({ landed: [], wrote: [], since: at, places: [], checked: [], ...entry, at, where: dir,
+      whereIn: first?.worktree ?? null,
+      // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
+      // over. Without both ids, nothing tells which turn a write was named in, and it stays.
+      writing: turnId !== null && entry?.writingIn != null && entry.writingIn !== turnId ? [] : entry?.writing ?? [],
+      turn: { id: turnId, period, at, requests: [], places: [...first ? [first] : [], ...measured].map(place =>
+        ({ ...place, visited: hasGuest(all, sessionId, open, place.worktree), measured: place !== first })) } }) });
+  const seen = {};
+  // Each set of starts goes in as Git gave it; a turn begun since keeps its own. Where Git found the
+  // start worktree, the session is there and it is its newest place.
+  const settle = (found, visits = [], start = null) => publish({ root, clock, deadlineAt, sessionId, visits, change: entry => {
+    if (entry?.turn?.at !== at) return entry;
+    let places = entry.turn.places;
+    for (const { place, real, start } of found) {
+      const noted = placeIn(places, place.worktree);
+      places = places.filter(item => item !== noted);
+      if (real === null || placeIn(places, real.worktree) !== undefined) continue;
+      places = [...places, { ...noted, ...real, start }];
+    }
+    places = entry.turn.places.flatMap(item => placeIn(places, item.worktree) ?? []) // the order stays
+      .concat(places.filter(item => placeIn(entry.turn.places, item.worktree) === undefined));
+    const lost = found.filter(item => item.gone).map(item => item.place.worktree);
+    const kept = entry.places.filter(place => !lost.some(worktree => samePlace(worktree, place.worktree)));
+    const recent = start === null ? kept : rememberPlace(kept, start);
+    return { ...entry, ...start === null ? {} : { whereIn: start.worktree }, places: recent, home: homeOf(entry, recent),
+      turn: { ...entry.turn, places } };
+  } });
+  if (first !== null) {
+    const [found] = await measure([first], seen, deadlineAt);
+    // Where Git found the start worktree to be another than its nearest `.git` names, this session works
+    // there: the turn of a peer there is visited.
+    const moved = found.real === null || samePlace(found.real.worktree, first.worktree) ? [] : [found.real.worktree];
+    await settle([found], moved, found.real);
+  }
+  // A place the turn only measures needs its log alone; its files are read when the turn comes there.
+  if (measured.length > 0) await settle(await measure(measured, seen, shareOf(deadlineAt), { files: false }));
 }
 
 /**
- * Before a tool call, note where it works: in its directory and in the files it names to write, where
- * the client tells them. In another session's home, above a home, or where the place cannot be told,
- * the turn is no longer judged, and a host's turn is visited. A place apart from every home, such as a
- * temporary directory, leaves the turn as it was.
- * The places it writes away from home stay noted until its next call: a turn that starts there while
- * the write may still come is visited too. A place that cannot be told is away from every home.
+ * Before a tool call, note where it works: the place of its directory and of each file it names to
+ * write, where the client tells them. Where it is goes in first, as the nearest `.git` names it, and so
+ * does each place the turn comes to now: a peer that works there while Git is asked makes it visited. Such
+ * a place gets its start then, before the tool runs. A place the turn only measured becomes one it worked
+ * in, with its uncommitted files as they are now. In a place where another open session works, the turn
+ * is visited. A directory in no place leaves the turn as it was. The places it writes stay noted until
+ * its next call: a turn that comes there while the write may still come is visited too.
  */
-async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null }) {
+async function noteToolCall({ root, clock, deadlineAt, sessionId, cwd, targets = [], turnId = null, openSessions }) {
   const { sessions } = await readState(root);
   const dir = await realpath(cwd).catch(() => null);
   const writes = await Promise.all(targets.map(target => dir === null ? null : realDir(dir, target)));
   const mine = sessions[sessionId];
-  const writing = writes.filter(place => !atHome(place, mine));
-  // Seen here already, writing nowhere else: at home, or away on a turn no longer judged.
-  if (mine !== undefined && mine.where === dir && writing.length === 0 && !mine.writing?.length
-    && (atHome(dir, mine) || !mine.turn || mine.turn.away)) return;
-  const at = clock.now();
-  const visits = [dir, ...writes];
-  await publish({ root, clock, deadlineAt, sessionId, visits,
-    change: (known, all) => ({ landed: [], wrote: [], since: at, at, ...known, where: dir, writing,
-      // A call without an id belongs to no turn that is known: the start of its own can have been missed.
-      writingIn: turnId,
-      ...(known?.turn && !known.turn.away && visits.some(place => place === null || !atHome(place, known) && Object.entries(all)
-        .some(([id, item]) => id !== sessionId && atHome(place, item) || within(item?.home?.checkout, place)))
-        ? { turn: { ...known.turn, away: true } } : {}) }) });
+  const current = mine?.turn ?? null;
+  const worked = worktree => { const place = placeIn(current?.places, worktree); return place !== undefined && !place.measured && !place.pending; };
+  // Seen here already, writing nowhere: nothing new to note.
+  if (mine !== undefined && mine.where === dir && writes.length === 0 && !mine.writing?.length
+    && (current === null || mine.whereIn === null || worked(mine.whereIn))) return;
+  const known = [...current?.places ?? [], ...mine?.places ?? []];
+  const named = await Promise.all([dir, ...writes].map(async item => {
+    const checkout = typeof item === "string" ? await nearestCheckout(item) : null;
+    if (checkout === null) return null;
+    const match = placeIn(known, checkout);
+    return match === undefined ? { worktree: checkout, commonDir: null, asked: true } : keptOf(match);
+  }));
+  const ofTurn = entry => entry?.turn != null && current !== null && entry.turn.at === current.at;
+  // A place noted while Git did not answer is measured again at the next call there.
+  const coming = unique(named.filter(place => {
+    const noted = place === null || current === null ? null : placeIn(current.places, place.worktree);
+    return noted !== null && (noted === undefined || noted.pending === true);
+  }));
+  const open = coming.length === 0 ? new Set() : new Set((await openSessions?.() ?? []).map(item => item.sessionId));
+  const note = (places, change) => publish({ root, clock, deadlineAt, sessionId,
+    visits: places.filter(Boolean).map(place => place.worktree), change: (entry, all) => {
+      const known = entry ?? { landed: [], wrote: [], since: clock.now(), places: [], checked: [], turn: null };
+      return change({ ...known, at: clock.now(), where: dir, whereIn: places[0]?.worktree ?? null,
+        writing: places.slice(1).filter(Boolean).map(place => place.worktree),
+        // A call without an id belongs to no turn that is known: the start of its own can have been missed.
+        writingIn: turnId }, all);
+    } });
+  // A place the turn comes to has no start yet, and is not judged without one.
+  await note(named, (entry, all) => !ofTurn(entry) ? entry : { ...entry, turn: { ...entry.turn, places: [
+    ...entry.turn.places, ...coming.filter(place => !placeIn(entry.turn.places, place.worktree)).map(place =>
+      ({ worktree: place.worktree, commonDir: place.commonDir, visited: hasGuest(all, sessionId, open, place.worktree),
+        start: null, pending: true }))] } });
+  const seen = {};
+  const share = shareOf(deadlineAt);
+  const hereOf = async place => place.here ?? (await placeAt(place.worktree, seen, share).catch(() => null))?.here ?? null;
+  // A place's start now: with a log from the turn's start in `before`, only its files are read. Null unread.
+  const startAt = async (here, before) => here && await (before?.start
+    ? marksOf(here).then(marks => ({ ...before.start, uncommitted: marks })) : startOf(here)).catch(() => null);
+  // A measured place worked in now has its files read beside Git's lookups (all of it without a log from
+  // the turn's start); unread, the next call retries.
+  const promoted = unique(named.filter(place => place !== null && placeIn(current?.places, place.worktree)?.measured));
+  const measuring = Promise.all(promoted.map(async place => {
+    const fresh = await startAt(await hereOf(place), placeIn(current.places, place.worktree));
+    return fresh && { worktree: place.worktree, start: fresh };
+  }));
+  // Git gets a share of the time; where it does not answer, the session is where the nearest `.git` is.
+  const lookup = place => place?.asked ? placeAt(place.worktree, seen, share).catch(() => place) : place;
+  // A place the turn comes to is measured before the tool's change, where Git found it, once found.
+  const arriving = Promise.all(coming.map(async place => {
+    const real = await lookup(place);
+    // Git that does not answer leaves the place without a start; Git that finds no branch there, no place.
+    if (real === null) return { place, real: null, none: true };
+    if (real === place && place.asked) return { place, real: null };
+    // Git can find it in another worktree than its nearest `.git` names: that one is noted first, for visits.
+    if (!samePlace(real.worktree, place.worktree)) await note(named, (entry, all) => !ofTurn(entry)
+      || placeIn(entry.turn.places, real.worktree) ? entry : { ...entry, turn: { ...entry.turn, places: [...entry.turn.places,
+        { ...keptOf(real), visited: hasGuest(all, sessionId, open, real.worktree), start: null, pending: true }] } });
+    // One the turn only measured keeps its log from the turn's start.
+    const prior = samePlace(real.worktree, place.worktree) ? undefined : placeIn(current.places, real.worktree);
+    return { place, real: keptOf(real), start: await startAt(await hereOf(real), prior?.measured ? prior : undefined) };
+  }));
+  // The arrivals are awaited with the lookups: a failed note there is the call's error at once.
+  const [found, arrivals] = await Promise.all([Promise.all(named.map(lookup)), arriving]);
+  const places = unique(found.filter(place => place && !place.asked));
+  const recentNow = places.reduceRight(rememberPlace, mine?.places ?? []);
+  if (coming.length === 0 && promoted.length === 0 && sameOrder(recentNow, mine?.places)) return;
+  const now = (await measuring).filter(Boolean);
+  await note(found, (entry, all) => {
+    const recent = places.reduceRight(rememberPlace, entry.places);
+    if (!ofTurn(entry)) return { ...entry, places: recent, home: homeOf(entry, recent) };
+    let turnPlaces = entry.turn.places.map(item => {
+      const fresh = now.find(other => samePlace(other.worktree, item.worktree));
+      return fresh === undefined || !item.measured ? item : { ...item, measured: false, start: fresh.start };
+    });
+    for (const { place, real, start, none } of arrivals) {
+      const noted = placeIn(turnPlaces, place.worktree);
+      // Another call can have measured it first, as here or above: its start stays.
+      if (noted === undefined || noted.pending !== true) continue;
+      if (none) turnPlaces = turnPlaces.filter(item => item !== noted);
+      if (real === null) continue;
+      // The start goes to the worktree Git found; one the turn only measured keeps its log from the turn's
+      // start. A place still without a start is measured at the next call there.
+      const other = samePlace(real.worktree, noted.worktree) ? undefined : placeIn(turnPlaces, real.worktree);
+      const into = other === undefined ? noted : other.pending || other.measured && start?.uncommitted ? other : null;
+      turnPlaces = turnPlaces.flatMap(item => item === noted && into !== noted ? [] : item !== into ? [item] : [{ ...real,
+        visited: noted.visited || into.visited || hasGuest(all, sessionId, open, real.worktree),
+        start: into.measured && into.start ? { ...into.start, uncommitted: start.uncommitted } : start, ...start === null && { pending: true } }]);
+    }
+    return { ...entry, places: recent, home: homeOf(entry, recent), turn: { ...entry.turn, places: turnPlaces } };
+  });
 }
 
 export { noteTurnStart, noteToolCall };
-
-/** The landed commit to merge first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, kept, state, sessionId, open, offered }) {
-  const changed = new Set([...own.files, ...uncommitted]);
-  const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
-    .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing })))
-    .filter(item => item.commonDir === here.commonDir && item.worktree !== here.worktree
-      && item.branch !== here.branch
-      // Work that was over before this session began is ordinary Git history.
-      && (open.has(item.id) || Date.parse(item.at) >= Date.parse(state.sessions[sessionId].since)))
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  let shows;
-  for (const item of landed) {
-    // The recorded names answer for most landings without asking Git. A merge the session was asked
-    // for this turn and declined leaves the next one to offer, unless that one brings the declined
-    // commit along under another id.
-    if (!item.files.some(file => changed.has(file)) || offered.includes(item.commit)
-      || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
-    // An older Git cannot show a merge without fetching, so none is asked for there.
-    if (!(shows ??= await showsWithoutFetching(here))) return null;
-    // A merge Git would refuse over what stays uncommitted is none to ask for.
-    if (!await offersWork(here, item) || !await mergeCanStart(here, item.commit, kept)) continue;
-    // What one side already merged from the other is no longer between them.
-    const ours = new Set([...await filesMissingFrom(here, own.commits, here.head, item.commit), ...uncommitted]);
-    const theirs = await filesMissingFrom(here, item.commits, item.commit, here.head);
-    const files = await countMissing(here, item.commit, theirs.filter(file => ours.has(file)), shared);
-    if (files > 0) return { commit: item.commit, files };
-  }
-  return null;
-}
-
-/** Where the other open sessions are: in this very worktree, or perhaps in another one of this repository. */
-async function readPeers({ here, state, open, deadlineAt }) {
-  // A session last seen away from its home, or above its repository, may work anywhere in it.
-  const unknown = { commonDir: here.commonDir, worktree: null };
-  const places = await Promise.all([...open].map(async ([id, root]) => {
-    const { where, home } = state.sessions[id] ?? {};
-    // Where Git could not say, nothing is known.
-    if (where === null) return null;
-    if (within(where, here.worktree)) return here;
-    if (where !== undefined) return within(where, home?.checkout) && home.commonDir !== undefined
-      ? { commonDir: home.commonDir, worktree: home.checkout } : unknown;
-    if (typeof root !== "string") return unknown;
-    return readWorktree(root, deadlineAt).then(place => place ?? unknown, error => {
-      // A peer's directory can be gone; that says nothing about this one.
-      if (Date.now() >= deadlineAt) throw error;
-      return null;
-    });
-  }));
-  const sameRepository = places.filter(place => place?.commonDir === here.commonDir);
-  return { inside: sameRepository.some(place => place.worktree === here.worktree),
-    elsewhere: sameRepository.some(place => place.worktree !== here.worktree) };
-}
 
 /**
  * Decide the end of a turn: the text that holds it open, or null when it may end.
@@ -214,7 +246,7 @@ async function readPeers({ here, state, open, deadlineAt }) {
  * each one was opened in. `canHold` is false for a client that cannot continue a
  * turn; its commits still land.
  */
-export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period, turnId = null, openSessions, canHold }) {
+export async function landTurn({ root, clock, deadlineAt, sessionId, period, turnId = null, openSessions, canHold }) {
   let began, open;
   // Who else is open is asked only when a decision needs it, and once.
   const openOf = async () => open ??= new Map((await openSessions()).map(item => [item.sessionId, item.checkoutRoot]));
@@ -230,63 +262,39 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, cwd, period
       await publish({ root, clock, deadlineAt, sessionId, change: known => known === undefined
         || pending(known) !== pending(mine) ? known : { ...known, writing: [] } });
     }
-    // Without a note of how this turn began at home, nothing here is known to be its work. A turn
-    // that began since this end was first looked at is the next one: a hook can come without an id.
+    // A turn that began since this end was first looked at is the next one: a hook can come without an id.
     began ??= mine?.turn?.at;
-    if (!isTurn(mine?.turn, { period, turnId }) || mine.turn.at !== began || mine.turn.away
-      || mine.turn.start === undefined) return null;
-    // A turn that ends in another worktree, or outside Git, ends away from home.
-    const here = await readWorktree(cwd, deadlineAt);
-    if (here?.worktree !== mine.home.checkout) return null;
-    const { text, change, lands } = await decide({ here, state, mine, sessionId, openOf, canHold, deadlineAt, at: clock.now() });
+    if (!isTurn(mine?.turn, { period, turnId }) || mine.turn.at !== began) return null;
+    const at = clock.now();
+    let wrote = mine.wrote, text = null, request = null;
+    const landings = [], heads = new Map();
+    // Each place in the order the turn came to it, those it worked in before those it only measured;
+    // the first one with something to ask holds the turn.
+    for (const place of [...mine.turn.places.filter(item => !item.measured), ...mine.turn.places.filter(item => item.measured)]) {
+      if (!place.start || place.visited) continue;
+      const here = await readWorktree(place.worktree, deadlineAt).catch(() => null);
+      if (here === null || !samePlace(here.worktree, place.worktree)) continue;
+      heads.set(place.worktree, here);
+      const result = await decide({ place, here, state, mine: { ...mine, wrote }, sessionId, openOf, canHold,
+        deadlineAt, at });
+      if (result.text !== null) ({ text, request } = result);
+      if (text !== null) break;
+      wrote = result.wrote ?? wrote;
+      if (result.landing) landings.push(result.landing);
+    }
+    // The checks leave time to record what the turn found.
+    const pairs = text !== null ? [] : await checksOf(mine.turn.requests, heads, shareOf(deadlineAt));
     // Git was read outside the lock. If a peer landed or visited meanwhile, look again. A turn
-    // allowed to end is over: a later end without a start of its own is not judged by it.
-    if (await publish({ root, clock, deadlineAt, sessionId, landing: lands, decidedOn: state, period,
-      change: known => ({ ...known, ...change, ...(text === null ? { turn: null } : {}) }) }) !== null) return text;
+    // allowed to end is over: a later end without a start of its own is not judged by it. The turn's
+    // commits become the session's only when it may end.
+    const change = known => text !== null
+      ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] } }
+      : { ...known, wrote, turn: null, checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
+        landed: keepLandings([...known.landed.filter(item => !landings.some(landing =>
+          landing.branch === item.branch && landing.commonDir === item.commonDir)), ...landings]) };
+    if (await publish({ root, clock, deadlineAt, sessionId, landing: landings.length > 0, decidedOn: state, period,
+      change }) !== null) return text;
     if (await readLandingPeriod(root) !== period) return null;
   }
   return null;
-}
-
-const NOTHING = { text: null, change: {}, lands: false };
-
-/** What the end of a turn asks for, if anything, and what to remember of it. */
-async function decide({ here, state, mine, sessionId, openOf, canHold, deadlineAt, at }) {
-  const { turn } = mine;
-  // A detached HEAD has no branch to commit on or to offer. After a visit, a change here can be the guest's.
-  if (here.branch === null || turn.visited) return NOTHING;
-  const shared = await readShared(here);
-  const written = await readWritten(here, turn.start.log);
-  const wrote = withWritten(mine.wrote, written);
-  const own = await readOwnCommits(here, { wrote, shared });
-  const holds = canHold && !isSharedBranch(here.branch, shared);
-  const dirty = holds ? await readUncommitted(here) : null;
-  const fresh = turn.start.uncommitted !== null ? changedSince(turn.start.uncommitted, dirty?.marks ?? null) : [];
-  if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, change: { wrote } };
-  const open = await openOf();
-  const peers = await readPeers({ here, state, open, deadlineAt });
-  // Two sessions at home in one worktree: neither one's work can be told from the other's.
-  if (peers.inside) return NOTHING;
-
-  // One record for each hold of the turn: whether it asked for a commit, and which merge.
-  if (holds && (fresh.length > 0 || written.length > 0) && turn.requests.length < REQUESTS_PER_TURN) {
-    // What is still uncommitted after the commit ACC asked for was left out on purpose.
-    const commit = fresh.length > 0 && !turn.requests.some(hold => hold.commit);
-    const offered = turn.requests.flatMap(hold => hold.merge ?? []);
-    // Files the session is not asked to commit stay as they are.
-    const kept = dirty === null ? null : new Set(Object.keys(dirty.marks).filter(file => !(commit && fresh.includes(file))));
-    // Git starts no merge while anything stays staged.
-    const due = kept === null || dirty.staged.some(file => kept.has(file)) ? null
-      : await mergeDue({ here, shared, state, sessionId, open, own, uncommitted: commit ? fresh : [], kept, offered });
-    if (due !== null || (commit && peers.elsewhere)) {
-      // The turn's commits become the session's only when the turn is allowed to end.
-      return { text: due !== null ? mergeText(due, commit) : COMMIT_TEXT, lands: false, change: { turn: { ...turn,
-        requests: [...turn.requests, { commit, merge: due?.commit }] } } };
-    }
-  }
-  const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
-  return { text: null, lands, change: { wrote,
-    ...(lands ? { landed: [...mine.landed.filter(item => item.branch !== here.branch || item.commonDir !== here.commonDir),
-      { commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch, commonDir: here.commonDir }]
-      .slice(-BRANCHES_KEPT) } : {}) } };
 }
