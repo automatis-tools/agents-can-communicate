@@ -15,6 +15,10 @@
   its pull request which commit to merge first. It says so too whenever its branch needs the peer's
   commit to work. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
   asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
+- **A turn whose start went unnoted is still judged.** When two sessions started at the same moment,
+  the hook that notes a turn's start could run out of time; that turn's end then asked nothing, and
+  both sessions finished with uncommitted work (1 of 160 pairs in the landing benchmark). The start is
+  now noted at the turn's next tool call, before the tool runs.
 
 | Development artifact | Value |
 |---|---|

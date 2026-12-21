@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
+import { noteToolCall } from "../src/landing.mjs";
 import { whereText } from "../src/landing-text.mjs";
 import { OLD_GIT, landings, repository } from "./landing-fixture.mjs";
 
@@ -299,4 +300,75 @@ test("no file name reaches the text a session receives", { skip: OLD_GIT }, asyn
   const held = await stop("b");
   assert.match(held, /git merge/);
   assert.doesNotMatch(held, /Ignore/);
+});
+
+test("a turn whose start went unnoted is noted at its first tool call and still asked", async t => {
+  const { side, hook, write, stop, state } = await repository(t);
+  // The first turns end; b's next start is lost, as when its hook ran out of time.
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  const binding = Object.keys((await state()).sessions);
+  assert.equal(binding.length, 2);
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "late" });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "late" }), /Commit your work on your current branch/);
+});
+
+test("a late tool call of an earlier turn never replaces the noted start of a newer one", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  await turn("b", { turnId: "old" });
+  await turn("b", { turnId: "new" });
+  // A call of the interrupted turn before it comes only now.
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "old" });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "new" }), /Commit your work on your current branch/);
+});
+
+test("a turn whose start went unnoted after an interrupted turn is noted at its first tool call", async t => {
+  const { side, hook, turn, write, stop } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  // The first turn is interrupted without an end, and the next one's start is lost.
+  await turn("b", { turnId: "first" });
+  await hook("beforeTool", "b", { cwd: side.b, tool: "Bash", turnId: "second" });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "second" }), /Commit your work on your current branch/);
+});
+
+test("a late tool call of a turn whose start went unnoted never replaces a newer turn", async t => {
+  const { side, turn, write, stop, state, root } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  // The call's hook begins in a turn whose start was lost, and comes only after the next turn's start.
+  const calledAt = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await turn("b", { turnId: "next" });
+  const [sessionId, item] = Object.entries((await state()).sessions).find(([, entry]) => entry.turn?.id === "next");
+  await noteToolCall({ root, clock: { now: () => new Date().toISOString() }, deadlineAt: Date.now() + 60_000,
+    sessionId, cwd: side.b, turnId: "lost", period: item.turn.period, calledAt, openSessions: async () => [] });
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "next" }), /Commit your work on your current branch/);
+});
+
+test("a late recovery of an earlier turn leaves the next turn its own recovery", async t => {
+  const { side, write, stop, state, root } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  const { sessions } = await state();
+  const [sessionId] = Object.keys(sessions).filter(id => sessions[id].places[0]?.worktree.endsWith(`${path.sep}b`));
+  assert.ok(sessionId, "b has an entry");
+  const { period } = JSON.parse(await readFile(path.join(root, "landing", "settings.json"), "utf8"));
+  const call = (turnId, calledAt) => noteToolCall({ root, clock: { now: () => new Date().toISOString() },
+    deadlineAt: Date.now() + 60_000, sessionId, cwd: side.b, turnId, period, calledAt, openSessions: async () => [] });
+  // Both starts went unnoted. The first turn's call began first and recovers only after the next one's began.
+  const first = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const second = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await call("first", first);
+  await call("second", second);
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "second" }), /Commit your work on your current branch/);
 });
