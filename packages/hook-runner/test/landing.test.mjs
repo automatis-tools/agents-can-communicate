@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -325,4 +325,25 @@ test("a late tool call of a turn whose start went unnoted never replaces a newer
     sessionId, cwd: side.b, turnId: "lost", period: item.turn.period, calledAt, openSessions: async () => [] });
   await write("b", "shared.txt", "uno\ntwo\nthree\n");
   assert.match(await stop("b", { turnId: "next" }), /Commit your work on your current branch/);
+});
+
+test("a late recovery of an earlier turn leaves the next turn its own recovery", async t => {
+  const { side, write, stop, state, root } = await repository(t);
+  assert.equal(await stop("a"), "");
+  assert.equal(await stop("b"), "");
+  const { sessions } = await state();
+  const [sessionId] = Object.keys(sessions).filter(id => sessions[id].places[0]?.worktree.endsWith(`${path.sep}b`));
+  assert.ok(sessionId, "b has an entry");
+  const { period } = JSON.parse(await readFile(path.join(root, "landing", "settings.json"), "utf8"));
+  const call = (turnId, calledAt) => noteToolCall({ root, clock: { now: () => new Date().toISOString() },
+    deadlineAt: Date.now() + 60_000, sessionId, cwd: side.b, turnId, period, calledAt, openSessions: async () => [] });
+  // Both starts went unnoted. The first turn's call began first and recovers only after the next one's began.
+  const first = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const second = new Date().toISOString();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await call("first", first);
+  await call("second", second);
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  assert.match(await stop("b", { turnId: "second" }), /Commit your work on your current branch/);
 });

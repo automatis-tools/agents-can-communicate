@@ -64,12 +64,12 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
   && (turnId === null || turn.id === null || turn.id === turnId);
 
 // A tool call of a turn whose start went unnoted notes it: one of a turn that is not this session's noted turn,
-// not one that a newer turn or an end has replaced, and whose hook began after the noted turn started.
+// not one that a newer turn or an end has replaced, and whose hook began after the noted turn's hook began.
 // Without ids, only a session with no turn of this time.
 const ENDED_KEPT = 8;
 const startMissed = (entry, turnKey, calledAt) => !isTurn(entry?.turn, turnKey)
   && !(turnKey.turnId !== null && (entry?.ended ?? []).includes(turnKey.turnId))
-  && !(entry?.turn && calledAt !== undefined && Date.parse(calledAt) <= Date.parse(entry.turn.at));
+  && !(entry?.turn && calledAt !== undefined && Date.parse(calledAt) <= Date.parse(entry.turn.began ?? entry.turn.at));
 // The turn a new turn or an end replaces: a late call of it starts nothing.
 const endedOf = (entry, next = null) => entry?.turn?.id == null || entry.turn.id === next ? entry?.ended
   : [...(entry.ended ?? []).filter(id => id !== entry.turn.id), entry.turn.id].slice(-ENDED_KEPT);
@@ -111,7 +111,8 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
       // over. Without both ids, nothing tells which turn a write was named in, and it stays.
       writing: turnId !== null && entry?.writingIn != null && entry.writingIn !== turnId ? [] : entry?.writing ?? [],
-      turn: { id: turnId, period, at, requests: [], places: [...first ? [first] : [], ...measured].map(place =>
+      // When the hook that noted the turn began: a call whose hook began before it is of an earlier turn.
+      turn: { id: turnId, period, at, began: note.calledAt ?? at, requests: [], places: [...first ? [first] : [], ...measured].map(place =>
         ({ ...place, visited: hasGuest(all, sessionId, open, place.worktree), measured: place !== first })) } }) });
   const seen = {};
   // Each set of starts goes in as Git gave it; a turn begun since keeps its own. Where Git found the
