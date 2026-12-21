@@ -14,6 +14,7 @@ const MERGE_SETTINGS = "^(merge\\.(default|ff|renormalize|renames|directoryrenam
   + "|merge\\..+\\.(driver|recursive)|core\\.attributesfile|diff\\.(renames|renamelimit))$";
 // A pipe is opened without waiting for a writer, and a link is not followed.
 const AT_ONCE = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 // More than this of a file is no attributes file or shallow boundary a person keeps.
 const FILE_BYTES = 1 << 20;
 
@@ -42,9 +43,15 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
     const isolated = { GIT_DIR: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: none };
     // The system's and the person's attributes, read as the repository's own are: Git gets a copy.
     const where = await gitIn(dir, deadlineAt, NO_PROGRAMS, isolated), outside = [];
-    for (const name of ["GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL"]) outside.push(await readPlain((await where("var", name)).replace(/\r?\n$/, "")));
-    if (outside.includes(null)) return null;
-    await writeFile(outsideFile, Buffer.concat(outside.flatMap(text => [text, Buffer.from("\n")])));
+    for (const name of ["GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL"]) {
+      // Exit code 1: Git knows no such file, as without a home.
+      const at = await where.ask("var", name);
+      const text = at === null ? Buffer.alloc(0) : await readPlain(at.replace(/\r?\n$/, ""));
+      if (text === null) return null;
+      // Git skips a byte order mark at the start of each file, which would sit inside the copy.
+      if (text.length > 0) outside.push(text.subarray(text.subarray(0, 3).equals(BOM) ? 3 : 0), Buffer.from("\n"));
+    }
+    if (outside.length > 0) await writeFile(outsideFile, Buffer.concat(outside));
     for (const file of [["info", "attributes"], ["shallow"]]) {
       if (!await copyPlain(path.join(commonDir, ...file), path.join(dir, ...file))) return null;
     }
@@ -56,7 +63,7 @@ export async function mergesCleanly({ worktree, commonDir, deadlineAt }, ours, t
       return await git.ask("merge-tree", "--write-tree", "--no-messages", from, to) !== null;
     };
     // A pair merges for every session only if it merges with the person's own attributes and without them.
-    for (const theirAttributes of [false, true]) {
+    for (const theirAttributes of outside.length > 0 ? [false, true] : [false]) {
       if (!await clean(ours, theirs, theirAttributes) || !await clean(theirs, ours, theirAttributes)) return false;
     }
     return true;
