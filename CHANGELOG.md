@@ -1,12 +1,16 @@
 # Changelog
 
-## Unreleased — landing for sessions opened above their repositories
+## 0.19.0 — release candidate
+
+This release carries the work merged to main after 0.18.0: #484, #485, #486 and #487. It keeps store
+contract 8, adds no data migration, and Codex keeps trusting ACC's hooks across it. See
+[Upgrading](docs/UPGRADING.md#from-0180-to-0190).
 
 - **Landing follows a session into every worktree it works in.** A session opened in a folder that
   holds several repositories was never judged, because it had no worktree of its own. Its places are
   now the worktrees its turns start in, run tool calls in and write files to, and the places of its
   last turns. Each place is judged at the end of the turn; another session there silences only that
-  place. A peer counts in a repository only when it worked there.
+  place. A peer counts in a repository only when it worked there (#484).
 - **The second session keeps its branch apart where Git allows it.** It tries the merge with the peer's
   commit in a temporary worktree and changes its own branch until both merge cleanly and both tasks
   work, so each pull request merges in either order. Git merges changes to the same or neighbouring lines
@@ -14,19 +18,21 @@
   temporary worktree, fast-forwards its branch to it with hooks off and ignored files kept, and says in
   its pull request which commit to merge first. It says so too whenever its branch needs the peer's
   commit to work. A pair of commits counts as checked once Git finds that they merge cleanly, and is not
-  asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing).
+  asked about again while later commits leave the common files alone. See [Landing](docs/CLI.md#landing) (#484, #486).
 - **A turn whose start went unnoted is still judged.** When two sessions started at the same moment,
   the hook that notes a turn's start could run out of time; that turn's end then asked nothing, and
   both sessions finished with uncommitted work (1 of 160 pairs in the landing benchmark). The start is
-  now noted at the turn's next tool call, before the tool runs.
+  now noted at the turn's next tool call, before the tool runs (#487).
 
-| Development artifact | Value |
+| Candidate artifact | Value |
 |---|---|
-| Built from | `832848a5357be00cc9ae42ad247d0f812d8b4a65` |
-| Tarball | `agents-can-communicate-0.18.0.tgz`, 749,437 bytes, 431 files |
-| sha256 | `9b19b87aef2f05d05d6663253293cd7bb0b5f58a0ae43f68afdbddc8433bfba9` |
+| Built from | `83ac24ac97185c2f64440f89a1278ddd786c9e0c` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 749,753 bytes, 431 files |
+| sha256 | `3d9d39f9837b7afa02dcc36fdf5289ccc631fc4c89fc8bb05f5fce16a282d42c` |
 
-The exact archive passed package verification. See
+The exact archive passed package verification, the managed-update checks, the upgrade from
+published 0.18.0 and interactive runs of real Claude Code and Codex. See
+[release evidence](docs/release-evidence/v0.19.0.md) and the
 [development evidence](docs/release-evidence/landing-parent-folders-2026-12-20.md).
 
 ## 0.18.0 — release candidate

@@ -233,8 +233,8 @@ Batch release and `--all` reject authority. A peer's request alone is not force-
 
 Sessions in separate worktrees of one repository can each finish a correct branch and still leave
 branches that conflict. Landing makes the second session to finish make its own branch merge with the
-first one's, while it still knows its own task. Each branch keeps only its own work, so each pull request
-merges in either order. It is on for every workspace until you turn it off there:
+first one's, while it still knows its own task. Each branch keeps only its own work where Git
+allows it, so each pull request merges in either order. It is on for every workspace until you turn it off there:
 
 ```bash
 acc landing status
@@ -247,7 +247,7 @@ the turn worked in:
 
 | What ACC finds | What happens |
 |---|---|
-| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, without taking the peer's commit |
+| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
 | Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to check against |
 | Neither | The turn ends, and the session's own commits count as landed |
 

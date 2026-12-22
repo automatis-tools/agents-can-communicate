@@ -183,9 +183,11 @@ from operating merely because its own state is unavailable.
 
 Landing asks a session to try a merge with a commit that another session of the same user landed, in
 a temporary worktree outside the repository, to run the tests there, and to change its own branch until
-the two merge cleanly. The session's branch never takes the other commit. It is on by default, and `acc landing off` is the decision not to accept such commits. The diff it
-asks the session to read first runs with `--no-lazy-fetch`, so it starts no transport that the repository
-names. Like `acc config` and `acc uninstall`, `acc landing` is not proof of a human: what an agent
+the two merge cleanly. The session's branch takes the other commit only when Git cannot merge the two
+otherwise, by a fast-forward to the merge made and tested in the temporary worktree, with hooks off, or
+when the session's task needs that commit. It is on by default, and `acc landing off` is the decision not
+to accept such commits. The diff it asks the session to read first runs with `--no-lazy-fetch`, so it
+starts no transport that the repository names. Like `acc config` and `acc uninstall`, `acc landing` is not proof of a human: what an agent
 may run is the client's permission decision. Codex's ACC rule does not cover it. Antigravity's
 wrapper rule does, so that client runs it without a prompt. `acc landing off` ends landing for the
 whole workspace, and `acc landing on` brings it back.
@@ -278,7 +280,7 @@ caller chooses to send. The sender remains responsible for that content.
 | Large body buries a claim conflict | Fixed attention priority and bounded whole-frame projection | Very small budgets omit lower-priority roster detail |
 | Stale session mutates new ownership | Exact generation on mutations; conflict error on mismatch | A same-user attacker with runtime access is out of scope |
 | Symlink or traversal escapes a managed root | Per-segment containment, no-follow reads, closed config schema | Host filesystem compromise is out of scope |
-| Landing brings a peer's code into a session | `acc landing off` per workspace; same user and workspace only; the agent reads the commit first and merges it only in a temporary worktree; its client's permissions apply | A model can accept a commit its user would not |
+| Landing brings a peer's code into a session | `acc landing off` per workspace; same user and workspace only; the agent reads the commit first and makes and tests any merge in a temporary worktree; its client's permissions apply | A model can accept a commit its user would not |
 | Claim denial of service | Leases, visible owner, explicit authority release | Deliberate abuse by a trusted local peer is social |
 | Installer removes user configuration | Content-hashed ownership and byte comparison | User must remove modified leftovers manually |
 | Peer message leads an Antigravity agent to run ACC commands unasked | Allow rule scoped to ACC's wrapper; every other command still asks; uninstall removes it | A peer can still prompt ACC actions, such as a reply or a claim, that nobody approves one by one |
