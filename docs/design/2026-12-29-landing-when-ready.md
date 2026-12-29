@@ -22,40 +22,53 @@ machine (2026-12-22 to 2026-12-29, Claude Code transcripts) shows what that cost
 
 ## Behaviour
 
-**A branch is finished when it is pushed.** At the end of a turn ACC looks whether a remote-tracking
-branch is at the worktree's HEAD. Git moves that ref on every push, so ACC reads no command and asks no
-network. Until then the session is asked nothing, neither to commit nor to try a merge, and its commits
-do not land.
+**A branch is finished when it is pushed, or when its session says it is ready.** Until then the session is
+asked nothing, neither to commit nor to try a merge, and its commits do not land. A session is asked only
+about a peer's branch that is finished too, so whoever finishes second makes the two merge.
+
+**Pushed.** At the end of a turn ACC looks whether a remote-tracking branch is at the worktree's HEAD. Git
+moves that ref on every push, so ACC reads no command and asks no network.
 
 - The first end of a turn that finds a head pushed judges it, once. The push can come turns after its
   commits, after the person approved the work, and the person can push it between two turns.
-- A peer's commit counts only when a remote-tracking branch has it. So a session is asked only when
-  both branches are finished, and whoever pushes second makes the two merge.
 - What is uncommitted beside a pushed branch is the next work. Nobody is asked to commit it.
 - When the trial gives the pushed branch a new commit, the session is told to push that branch again
   where its user lets it push, without forcing.
+
+**Said to be ready.** A repository can be local, or its branches can be merged without a push. There only the
+session knows when it is finished. It runs `acc landing ready` in the worktree of its branch, or names that
+worktree with `--worktree`.
+
+- The word counts for the running turn. What the trial changes in that turn is a part of the finished
+  branch. The next turn is new work, and its end is silent until the session says it again.
+- Said again without a new commit, it compares the branch with those that were finished since.
+- When the turn left its own changes uncommitted in that worktree, the session is asked to commit them.
+- The command takes the session's own pair from the hook header, like every command of a participant.
+- A session in a repository that has several worktrees and shows no push is told of the command once, with
+  the first turn, and again when its context starts anew. A clone that keeps only one branch
+  (`--single-branch`, which `--depth` implies) shows no push either. In other repositories the push says it,
+  and the skill names the command.
 
 **A pair that was checked is asked about again only when Git finds a conflict.** Before, any later
 change to a common file was enough. ACC now makes the merge itself, in its own temporary repository, as
 it already did to record a check.
 
-**Where a push cannot be seen, the end of a turn stays the end of the work.** That is a repository
-without a remote, or a clone that keeps only one branch of it (`--single-branch`, which `--depth`
-implies). There ACC asks for the commit and the trial as before, with the new rule for checked pairs.
-
 ## Alternatives
 
+- Taking the end of a turn for the end of the work in a local repository. The person ruled this out: it
+  interrupts there as it did elsewhere, only less often with the rule for checked pairs.
+- Speaking in a local repository only when Git finds a conflict. It still comes in the middle of the work.
 - Reading `git push` and `gh pr create` from the agent's shell commands. A command can be written in
   many ways, and the person can push by hand. The ref says the same for each of them.
 - Holding a push until the trial is made. ACC would refuse a tool call, which it never does.
-- Asking the agent whether its work is finished. The question itself is a held turn.
 
 ## Limits
 
-- The request comes just after the push. If the branch has to change, that is one more push.
-- In a repository with a remote, a branch that is merged locally and never pushed is not compared.
-- A rebased branch no longer holds the commit that was checked, so its next push is asked about again.
-- Two branches that merge without a conflict can still break each other. The trial at the first push
-  runs the tests of both; a later push that still merges cleanly does not repeat them.
-- The benchmark repositories have no remote and each session works for one turn, so its sessions are
-  asked as before. The benchmark was not run again for this change.
+- A session that never pushes and never says it is ready is not compared, and its peers do not learn of it.
+- After a push the request comes just after it. If the branch has to change, that is one more push.
+- A rebased branch no longer holds the commit that was checked, so it is asked about again.
+- Two branches that merge without a conflict can still break each other. The first trial runs the tests of
+  both; later work that still merges cleanly does not repeat them.
+- Pi's sessions have no CLI arguments of their own, so they cannot say it; a push still counts.
+- The benchmark figures were measured with 0.19.0, whose sessions were asked at the end of every turn. Its
+  repositories have no remote, so there a session now has to say it is ready. It was not run again.

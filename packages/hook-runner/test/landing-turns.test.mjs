@@ -145,11 +145,12 @@ test("an end after a turn that was allowed to end is not judged by that turn", a
 });
 
 test("a turn is not held after landing was turned off while its end was decided", async t => {
-  const { root, side, write, state } = await repository(t);
+  const { root, side, write, state, ready } = await repository(t);
   const { accSessionId: a } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
   const { accSessionId: b } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
   const period = (await state()).sessions[a].turn.period, settings = path.join(root, "landing", "settings.json");
   await write("a", "shared.txt", "ONE\n");
+  await ready("a");
   const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
     period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });
   const on = readFileSync(settings, "utf8");
@@ -163,11 +164,12 @@ test("a turn is not held after landing was turned off while its end was decided"
 });
 
 test("an end looked at again after the next turn began leaves that turn alone", async t => {
-  const { root, side, write, state } = await repository(t);
+  const { root, side, write, state, ready } = await repository(t);
   const { accSessionId: a } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-a" });
   const { accSessionId: b } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: "native-b" });
   const period = (await state()).sessions[a].turn.period, file = path.join(root, "landing", "state.json");
   await write("a", "shared.txt", "ONE\n");
+  await ready("a");
   let next = null;
   // While the end of this turn is decided, a hook without an id starts the next turn.
   const text = await landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,

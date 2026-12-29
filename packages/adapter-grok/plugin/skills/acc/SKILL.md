@@ -359,6 +359,16 @@ work. A coordination failure must not stop the user's session.
 
 ## Finish while context still exists
 
+When a branch you worked on in its own worktree is committed and will be merged without a push, as in a
+local repository, say that it is ready before you end the turn, and before `finish`:
+
+```bash
+{{ACC}} landing ready --worktree <worktree>
+```
+
+ACC may then ask you to make it merge with a peer's finished branch. A pushed branch needs no command,
+and a branch your user still has to check is not ready.
+
 Clear an intent if work stops without a handoff:
 
 ```bash

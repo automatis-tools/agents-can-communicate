@@ -27,7 +27,7 @@ const TRIES = 5;
 
 const stateFile = root => path.join(landingDir(root), "state.json");
 
-async function readState(root) {
+export async function readState(root) {
   let value;
   try { value = JSON.parse(await readFile(stateFile(root), "utf8")); }
   catch (error) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
@@ -56,6 +56,10 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
     return sessions;
   }, { clock, deadlineAt });
 }
+
+/** Note that the session was told how to say its branch is ready, or that a new context has to be told again. */
+export const noteHinted = ({ root, clock, deadlineAt, sessionId, hinted }) => publish({ root, clock, deadlineAt, sessionId,
+  change: entry => entry === undefined ? entry : { ...entry, hinted } });
 
 // A start that was noted for another turn says nothing about this one. No start is noted
 // while landing is off, so one from before that is of another turn. While it is on, two ids

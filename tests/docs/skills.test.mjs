@@ -113,7 +113,7 @@ test("the taught set stays honest about what the CLI offers", async () => {
     // operator's call about their own machine, and the one command whose
     // mistakes cannot be undone - so no skill teaches an agent to reach for it.
     "prune",
-    // A person turns landing on; the text that holds a turn says all a session needs.
+    // A person turns landing on or off. The skill teaches `landing ready`, except Pi's: its session has no pair.
     "landing"]);
   const unclassified = Object.keys(COMMANDS).filter(command => !known.has(command));
 

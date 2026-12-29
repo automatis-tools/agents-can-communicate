@@ -190,7 +190,8 @@ to accept such commits. The diff it asks the session to read first runs with `--
 starts no transport that the repository names. Like `acc config` and `acc uninstall`, `acc landing` is not proof of a human: what an agent
 may run is the client's permission decision. Codex's ACC rule does not cover it. Antigravity's
 wrapper rule does, so that client runs it without a prompt. `acc landing off` ends landing for the
-whole workspace, and `acc landing on` brings it back.
+whole workspace, and `acc landing on` brings it back. `acc landing ready` only notes, for the session whose
+pair it is given, that its own branch is finished.
 
 ACC only reads Git for this. Its commands run without the programs a repository's own configuration
 names when ACC reads it and without its diff order file, write no object to the repository and fetch

@@ -242,25 +242,33 @@ acc landing off
 acc landing on
 ```
 
-Only finished work is compared. A branch is finished when it is pushed: until then its session can commit
-and end as many turns as it needs, and landing asks it nothing. With landing on, ACC reads Git when a
-session ends a turn, in each worktree the turn worked in:
+Only finished work is compared. A branch is finished when it is pushed, or when its session says so:
+
+```bash
+acc landing ready --worktree <worktree>
+```
+
+Until then the session can commit and end as many turns as it needs, and landing asks it nothing. With
+landing on, ACC reads Git when a session ends a turn, in each worktree the turn worked in:
 
 | What ACC finds | What happens |
 |---|---|
-| This branch is not pushed, or not since its last commit | The turn ends. Nothing is asked, and peers are not asked about this branch |
-| This branch is pushed, a peer pushed a commit this branch lacks, and both changed the same file | The turn continues: try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
-| This branch is pushed, and nothing overlaps | The turn ends, and the session's own commits count as landed |
+| This branch is not finished | The turn ends. Nothing is asked, and peers are not asked about this branch |
+| This branch is finished, a peer's finished branch has a commit this one lacks, and both changed the same file | The turn continues: try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
+| This branch was said to be ready, and the turn left its own changes uncommitted there while a peer works in another worktree of the repository | The turn continues: commit them |
+| This branch is finished, and nothing overlaps | The turn ends, and the session's own commits count as landed |
 
-Each pushed head is judged once, at the first end of a turn that finds it pushed, whoever pushed it. ACC
-reads that from the remote-tracking branches, which Git moves on every push, and never contacts the
-remote. If the trial gave the branch a commit, the agent is told to push the branch again where you let
-it push. A branch that is merged locally and never pushed is not compared.
+A push needs no command. ACC reads it from the remote-tracking branches, which Git moves on every push, and
+never contacts the remote. Each pushed head is judged once, at the first end of a turn that finds it pushed,
+whoever pushed it. If the trial gave the branch a commit, the agent is told to push the branch again where
+you let it push.
 
-Some repositories cannot show a push: those without a remote, and clones that keep only one branch
-(`--single-branch`, which `--depth` implies). There the end of a turn counts as the end of the work. A
-session is asked for the trial then, and also to commit what the turn left uncommitted while a peer works
-in another worktree of the repository, so the peer has something to check against.
+`acc landing ready` is for a branch that is merged without a push, as in a local repository. The agent runs it
+in the worktree of its branch, or names that worktree, with the arguments of its ACC hook header. It counts
+for the running turn; a new turn is new work. Where Git cannot show a push - without a remote, or in a clone
+that keeps only one branch (`--single-branch`, which `--depth` implies) - ACC tells a session of the command
+once, if the repository has more than one worktree. A branch that is neither pushed nor said to be ready is
+not compared.
 
 The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
 Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is
@@ -511,7 +519,7 @@ before leaving, request the concrete continuation and obtain a substantive reply
 | `acc doctor` | `--home`, `--repair`, `--migrate-store` |
 | `acc config init` | `--yes`, `--force` |
 | `acc config validate` | — |
-| `acc landing on`, `off`, `status` | — |
+| `acc landing on`, `off`, `status`, `ready` | — |
 | `acc update` | `--check`, `--auto on\|off`, `--pin VERSION\|none`, `--yes`, `--apply` (alias) |
 | `acc help` | — |
 | `acc version` | — |

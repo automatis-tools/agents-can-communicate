@@ -29,7 +29,7 @@ const SUMMARY = Object.freeze({
   uninstall: "remove what acc wrote, keep what you edited",
   doctor: "clients, versions, install health, and what to run next",
   config: "write or check acc.workspace.json (init | validate)",
-  landing: "make sessions here finish with branches that merge (on | off | status)",
+  landing: "make sessions here finish with branches that merge (on | off | status | ready)",
   status: "who else is here, what they hold, how protected this workspace is",
   prune: "report what this workspace no longer needs; --apply to reclaim it",
   sync: "events since a cursor, or bounded message history",
@@ -79,8 +79,8 @@ const CHOICES = Object.freeze({
 
 const NOTES = Object.freeze({
   landing: ["On by default; off turns it off for the workspace, and on brings it back.",
-    "With it on, a session that pushed its branch is asked at the end of the turn, in each worktree it worked in, to make that branch merge with a commit a peer pushed when both changed the same file, through a trial merge in a temporary worktree. Work that is not pushed is left alone.",
-    "Where Git cannot show a push, as without a remote, each end of a turn counts as finished work, and a session is also asked to commit while a peer works in another worktree of the repository.",
+    "With it on, a session whose branch is finished is asked at the end of the turn, in each worktree it worked in, to make that branch merge with a peer's finished one when both changed the same file, through a trial merge in a temporary worktree. A branch is finished when it is pushed, or when its session runs `acc landing ready` in its worktree (or names it with --worktree); until then nothing is asked.",
+    "ready counts for the running turn, and takes the session and generation of the ACC hook header.",
     "ACC itself never commits, merges or pushes. Claude Code turns can be held; Codex uses the same answer but is not yet observed; commits from every client land."],
   doctor: ["--repair completes recoverable writes without changing the store contract.",
     "--migrate-store moves a contract 6 or 7 store to contract 8 after old clients and unmanaged store users stop, as ACC does itself after an update; it cannot be combined with --repair."],

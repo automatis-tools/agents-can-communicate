@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
 import { landings, OLD_GIT, repository } from "./landing-fixture.mjs";
 
-// Where Git shows what was pushed, a branch is finished when it is pushed: before that nobody is asked
-// about it (docs/design/2026-12-29-landing-when-ready.md).
+// A branch is finished when it is pushed, without a word of its session: before that nobody is asked about
+// it (docs/design/2026-12-29-landing-when-ready.md). What a session says itself is in landing-ready.test.mjs.
 
 async function withRemote(t, { late = false } = {}) {
   const fixture = await repository(t);
@@ -19,7 +20,9 @@ async function withRemote(t, { late = false } = {}) {
   if (!late) await connect();
   const push = name => git(side[name], "push", "-q", "origin", `side-${name}`);
   const change = async (name, text, file = "shared.txt") => { await write(name, file, text); return commit(name); };
-  return { ...fixture, connect, push, change };
+  // Nobody says here that a branch is ready.
+  const stop = (name, extra) => fixture.stop(name, { ...extra, finished: false });
+  return { ...fixture, connect, push, change, stop };
 }
 
 const asksAbout = (text, commit) => assert.ok(text.includes(`git merge ${commit} there`), text || "nothing was asked");
@@ -113,10 +116,19 @@ test("a review fix pushed later is asked about only where the two conflict", { s
   asksAbout(await stop("b"), first);
 });
 
-test("a commit landed before the repository had a remote counts once it is pushed", { skip: OLD_GIT }, async t => {
-  const { change, stop, turn, connect, push } = await withRemote(t, { late: true });
+test("a commit an earlier version landed counts once it is pushed", { skip: OLD_GIT }, async t => {
+  const { root, side, repo, state, change, stop, turn, connect, push } = await withRemote(t, { late: true });
+  const landUnfinished = async commit => {
+    const now = await state();
+    const [id, entry] = Object.entries(now.sessions).find(([, item]) => item.wrote.includes(commit));
+    entry.landed = [{ commit, at: new Date().toISOString(), commits: [commit], files: ["shared.txt"], worktree: side.a,
+      branch: "refs/heads/side-a", commonDir: path.join(repo, ".git") }];
+    await writeFile(path.join(root, "landing", "state.json"), JSON.stringify({ ...now, sessions: { ...now.sessions, [id]: entry } }));
+  };
   const first = await change("a", "ONE\ntwo\nthree\n");
   assert.equal(await stop("a"), "");
+  // Version 0.19.0 landed it at the end of that turn, pushed or not.
+  await landUnfinished(first);
   await connect();
   await change("b", "uno\ntwo\nthree\n");
   await push("b");
@@ -126,18 +138,6 @@ test("a commit landed before the repository had a remote counts once it is pushe
   await change("b", "uno\ndos\nthree\n");
   await push("b");
   asksAbout(await stop("b"), first);
-});
-
-test("where a push cannot be seen, the end of a turn is the end of the work", { skip: OLD_GIT }, async t => {
-  const { repo, git, change, stop } = await withRemote(t);
-  // What `git clone --single-branch` leaves: a push of another branch updates nothing here.
-  await git(repo, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
-  const first = await change("a", "ONE\ntwo\nthree\n");
-  assert.equal(await stop("a"), "");
-  await change("b", "uno\ntwo\nthree\n");
-  const text = await stop("b");
-  asksAbout(text, first);
-  assert.doesNotMatch(text, /pushed already/);
 });
 
 test("a commit made while another session is in the worktree is not taken for this session's once pushed", { skip: OLD_GIT }, async t => {

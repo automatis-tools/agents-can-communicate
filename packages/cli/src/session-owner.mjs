@@ -6,7 +6,9 @@ const NEEDS_OWNER = Object.freeze(new Set(["work", "claim", "release", "message"
   "inbox", "reply", "request", "ack", "withdraw", "finish"]));
 const WANTS_OWNER = Object.freeze(new Set(["sync", "status"]));
 
-export const needsOwner = command => NEEDS_OWNER.has(command);
+// `landing ready` speaks for one session; the other landing commands are the workspace's.
+export const needsOwner = (command, subcommand) => NEEDS_OWNER.has(command)
+  || command === "landing" && subcommand === "ready";
 
 const unresolved = command => new AccError(EXIT.USAGE,
   `${command} could not tell which session is running it. Pass both --session and `
@@ -43,7 +45,7 @@ async function observationOwner(options, context) {
  */
 export async function resolveOwner({ command, options, context, env = {} }) {
   const soft = WANTS_OWNER.has(command);
-  if (!soft && !needsOwner(command)) return options;
+  if (!soft && !needsOwner(command, options.subcommand)) return options;
   const explicit = options.session !== undefined && options.generation !== undefined;
   const configured = typeof env.ACC_SESSION === "string" && typeof env.ACC_GENERATION === "string";
   if (!explicit && !configured) {
