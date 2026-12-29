@@ -73,6 +73,7 @@ too, as before. The branch has to be finished again first, so this no longer com
 ## Limits
 
 - A session that answers the question with "not yet", and then forgets the command, is compared only after it ends.
+- Work that a session left uncommitted when it ended is not compared: there is no commit to merge.
 - With a remote, a branch that is neither pushed nor said to be ready is not compared.
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.

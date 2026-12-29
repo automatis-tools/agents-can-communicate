@@ -5,9 +5,10 @@ import { gitIn, nearestCheckout, seesPushes } from "./landing-git.mjs";
 
 // Where Git cannot show a push, only the session knows when its branch is finished, so it is told once how to
 // say it (docs/design/2026-12-29-landing-when-ready.md).
-export const HINT = "ACC landing: when a branch you work on in its own worktree is committed and ready to merge, and "
-  + "your user has nothing left to check in it, run `acc landing ready --worktree <that worktree>` with the arguments "
-  + "above before you end the turn. Until then ACC asks you for no commit and no merge.";
+export const HINT = "ACC landing: other sessions can work in other worktrees of this repository. When your task on a "
+  + "branch in its own worktree is done and your user has nothing left to check, finish it so that it can merge with "
+  + "theirs: commit it there, then run `acc landing ready --worktree <that worktree>` with the arguments above, before you "
+  + "end the turn. Until then ACC asks you for no commit and no merge.";
 
 /** Whether a repository has more than one worktree, seen from the checkout `dir` without starting Git. */
 async function hasWorktrees(dir) {
