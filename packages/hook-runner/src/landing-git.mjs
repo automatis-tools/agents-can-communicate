@@ -118,15 +118,28 @@ export async function seesPushes({ git }) {
   return found.split("\0").some(entry => /\n\+?refs\/heads\/\*:refs\/remotes\//.test(entry));
 }
 
-// The ref that the fetch settings `specs` of a remote give its branch `ref`; none where they leave it out.
+// What `*` stands for in the refspec side `pattern` where it matches `ref`: "" without one, null where it does not match.
+function starIn(pattern, ref) {
+  const [before, after] = pattern.split("*");
+  if (after === undefined) return pattern === ref ? "" : null;
+  return ref.length >= before.length + after.length && ref.startsWith(before) && ref.endsWith(after)
+    ? ref.slice(before.length, ref.length - after.length) : null;
+}
+
+// The ref that the fetch settings `specs` of a remote give its branch `ref`: undefined where they leave it out.
 function trackedAs(specs, ref) {
-  for (const [from, to] of specs.filter(spec => !spec.startsWith("^")).map(spec => spec.replace(/^\+/, "").split(":"))) {
-    const [before, after] = from.split("*");
-    if (after === undefined ? from === ref : ref.startsWith(before) && ref.endsWith(after)) {
-      return after === undefined ? to : to?.replace("*", () => ref.slice(before.length, ref.length - after.length));
+  let tracked;
+  for (const spec of specs) {
+    if (spec.startsWith("^")) {
+      if (starIn(spec.slice(1), ref) !== null) return undefined;
+      continue;
     }
+    const [from, to] = spec.replace(/^\+/, "").split(":");
+    // One without a destination only fetches.
+    const star = tracked === undefined && to ? starIn(from, ref) : null;
+    if (star !== null) tracked = to.replace("*", () => star);
   }
-  return undefined;
+  return tracked;
 }
 
 // Where a push of `branch` shows when Git can tell no destination: as the branch of the same name on the remote it
@@ -243,6 +256,8 @@ export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   return { commits, files: await filesOf(git, commits) };
 }
 
+/** The files those commits changed; a merge counts with the files it resolved. */
+export const filesChanged = ({ git }, commits) => filesOf(git, commits);
 async function filesOf(git, commits) {
   if (commits.length === 0) return [];
   return [...new Set(names(await git("show", "--format=", "--name-only", "-z", "--no-renames",
@@ -253,23 +268,15 @@ async function filesOf(git, commits) {
 export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
 
 /**
- * The commits of a branch that its session said is finished, newest first, whoever made them, with the files they
- * changed: those that the shared branch and `except` lack. What came in by a merge of `others`, the commits other
- * sessions made, stays theirs. Null where the shared branch is not known: then nothing tells where this branch begins.
+ * The commits of this branch that the shared one and `except` lack, newest first; with `ownLine` without those that
+ * came in by a merge. Null where the shared branch is not known: then nothing tells where this branch begins.
  */
-export async function readBranchCommits({ git, branch }, { shared, except, others = new Set() }) {
+export async function readBranchCommits({ git, branch }, { shared, except, ownLine = false }) {
   if (shared === null) return null;
   const bases = shared.ref ? [shared.ref] : shared.names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
-  const list = async (...args) => (await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`, ...args, "HEAD",
-    ...bases.filter(ref => ref !== branch).map(ref => `^${ref}`), ...except ? [`^${except}`] : []) ?? "")
-    .split("\n").filter(commit => COMMIT_ID.test(commit));
-  let commits = await list();
-  if (commits.some(commit => others.has(commit))) {
-    // The branch's own line: a session can have made those before this one, also under another name of the branch.
-    const ownLine = new Set(await list("--first-parent"));
-    commits = commits.filter(commit => ownLine.has(commit) || !others.has(commit));
-  }
-  return { commits, files: await filesOf(git, commits) };
+  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`, ...ownLine ? ["--first-parent"] : [],
+    "HEAD", ...bases.filter(ref => ref !== branch).map(ref => `^${ref}`), ...except ? [`^${except}`] : []);
+  return (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit));
 }
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */

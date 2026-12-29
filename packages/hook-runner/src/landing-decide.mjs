@@ -1,4 +1,4 @@
-import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesMissingFrom, hasBase, isPushedHead,
+import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesChanged, filesMissingFrom, hasBase, isPushedHead,
   isSharedBranch, offersWork, pushedPart, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
   seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
@@ -142,6 +142,32 @@ async function readPeers({ here, state, open, deadlineAt }) {
   return { inside, elsewhere };
 }
 
+/**
+ * The commits of a branch that its session said is ready, whoever made them, with their files. A commit that another
+ * session made stays that session's where it came in by a merge, or where the branch it was made on still has it: this
+ * one was then made from that branch or moved forward to it. Otherwise that session worked on this very branch, also
+ * under an earlier name of it.
+ */
+async function readDeclared({ here, shared, state, sessionId }) {
+  const all = await readBranchCommits(here, { shared });
+  if (all === null) return null;
+  const peers = Object.entries(state.sessions).filter(([id]) => id !== sessionId).map(([, item]) => item);
+  const made = new Set(peers.flatMap(item => item.wrote));
+  let commits = all;
+  if (all.some(commit => made.has(commit))) {
+    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), elsewhere = new Set();
+    for (const { wrote, landed, left } of peers) {
+      for (const record of [...landed, ...left]) {
+        const theirs = record.commits.filter(commit => wrote.includes(commit) && ownLine.has(commit));
+        if (theirs.length > 0 && record.commonDir === here.commonDir && record.branch !== here.branch
+          && await contains(here, record.commit, record.branch)) theirs.forEach(commit => elsewhere.add(commit));
+      }
+    }
+    commits = all.filter(commit => !made.has(commit) || (ownLine.has(commit) && !elsewhere.has(commit)));
+  }
+  return { commits, files: await filesChanged(here, commits) };
+}
+
 /** The peers' branches to ask about whether this one is finished: those it overlaps with, each once. */
 async function forgotten({ place, here, state, mine, wrote, sessionId, openOf }) {
   if (await seesPushes(here)) return [];
@@ -204,8 +230,7 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   }
   const shared = await readShared(here);
   // What is said to be ready is the branch, also what an earlier session or the user committed there.
-  const madeBeside = () => new Set(Object.entries(state.sessions).flatMap(([id, item]) => id === sessionId ? [] : item.wrote));
-  const own = (declared ? await readBranchCommits(here, { shared, others: madeBeside() }) : null)
+  const own = (declared ? await readDeclared({ here, shared, state, sessionId }) : null)
     ?? await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
   // What is uncommitted beside a pushed branch is the next work; beside a declared one it was left behind.

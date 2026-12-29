@@ -312,6 +312,28 @@ test("a peer's merged commit stays the peer's when its branch is gone", { skip: 
   assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
 });
 
+test("a branch moved forward to a peer's draft does not make the draft ready", { skip: OLD_GIT }, async t => {
+  const { git, side, change, stop, say, state } = await local(t);
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await git(side.b, "merge", "-q", "--ff-only", draft);
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()), [], "b made nothing");
+});
+
+test("a peer's commit that a branch was moved forward to stays the peer's", { skip: OLD_GIT }, async t => {
+  const { git, side, hook, change, stop, say, state } = await local(t);
+  const theirs = await change("a", "ONE\ntwo\nthree\n");
+  await stop("a");
+  await hook("sessionEnd", "a");
+  await git(side.b, "merge", "-q", "--ff-only", theirs);
+  await change("b", "b\n", "b.txt");
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+});
+
 test("a session names the worktree of its branch, and only one it worked in", async t => {
   const { repo, base, side, git, hook, turn, say } = await local(t);
   assert.equal((await say("b", { cwd: base, worktree: side.b })).data.worktree, side.b);

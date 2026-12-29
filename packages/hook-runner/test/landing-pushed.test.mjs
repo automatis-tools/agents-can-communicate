@@ -249,8 +249,10 @@ test("a push to another remote, or of a branch under this one's name, is not thi
 });
 
 test("the remote's own fetch and push settings say where a push shows", { skip: OLD_GIT }, async t => {
-  const { repo, git, side, change, push, stop, turn } = await withRemote(t);
-  await git(repo, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/cache/*");
+  const { repo, git, side, change, push, stop, turn, state } = await withRemote(t);
+  // The first of them only fetches: it says nothing about where a push shows.
+  await git(repo, "config", "remote.origin.fetch", "refs/heads/side-a");
+  await git(repo, "config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/cache/*");
   const first = await change("a", "ONE\ntwo\nthree\n");
   await push("a");
   assert.equal(await stop("a"), "");
@@ -260,7 +262,15 @@ test("the remote's own fetch and push settings say where a push shows", { skip: 
   // A branch that Git pushes to another name is not pushed by the branch that has its own.
   await git(repo, "config", "remote.origin.push", "refs/heads/*:refs/review/*");
   await turn("a");
-  await change("a", "ONE\nTWO\nthree\n");
+  const next = await change("a", "ONE\nTWO\nthree\n");
   await git(side.a, "push", "-q", "origin", "HEAD:refs/heads/side-a");
-  assert.equal(await stop("a"), "", "nothing shows that push");
+  await stop("a");
+  assert.equal(landings(await state()).some(item => item.commit === next), false, "nothing shows that push");
+  // Nor does what the settings leave out, whatever else comes to be under that name.
+  await git(repo, "config", "--unset", "remote.origin.push");
+  await git(repo, "config", "--add", "remote.origin.fetch", "^refs/heads/side-a");
+  await git(repo, "update-ref", "refs/remotes/cache/side-a", next);
+  await turn("a");
+  await stop("a");
+  assert.equal(landings(await state()).some(item => item.commit === next), false, "side-a is not tracked");
 });
