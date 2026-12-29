@@ -29,7 +29,7 @@ The exact archive was installed with an isolated home and data home on macOS. Tw
 (Sonnet, print mode with streamed input, one process each for all its turns) worked in two worktrees of one
 repository with a bare remote, on tasks that change the same line:
 
-- four turns that committed without a push got no landing request in either session;
+- four turns that ended without a push, three of them with commits, got no landing request in either session;
 - the first session's push got none either, and its commit landed;
 - the second session's push got one trial request. The two could not merge otherwise, so the agent merged the
   peer's commit, pushed its branch again without forcing, and said which commit has to be merged first. The
