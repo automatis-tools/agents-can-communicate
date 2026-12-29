@@ -289,8 +289,8 @@ test("a branch renamed after its session ended is still the branch that is said 
   assert.equal(await stop("b"), "");
   await hook("sessionEnd", "b");
   await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
-  // Another branch can take the old name.
-  await git(side.b, "branch", "-q", "side-b", "main");
+  // Another branch can take the old name, also at the same commit.
+  await git(side.b, "branch", "-q", "side-b", first);
   await hook("beforeTurn", "b", { sessionId: "native-next" });
   await say("b", { native: "native-next" });
   assert.equal(await stop("b", { sessionId: "native-next" }), "");
@@ -332,6 +332,30 @@ test("a peer's commit that a branch was moved forward to stays the peer's", { sk
   await say("b");
   assert.equal(await stop("b"), "");
   assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+});
+
+test("a peer's commit stays the peer's also when its branch moved back or was copied", { skip: OLD_GIT }, async t => {
+  for (const how of ["moved back", "copied"]) {
+    await t.test(how, async t => {
+      const { git, side, change, stop, say, state } = await local(t);
+      const first = await change("a", "ONE\ntwo\nthree\n");
+      await change("a", "a\n", "a.txt");
+      assert.equal(await stop("a"), "");
+      if (how === "moved back") {
+        await git(side.a, "reset", "-q", "--hard", first);
+        await git(side.b, "merge", "-q", "--ff-only", first);
+      } else {
+        // The copy takes the log of the branch along, with the names that one had.
+        await git(side.a, "branch", "-q", "-m", "side-a", "renamed");
+        await git(side.a, "branch", "-q", "-c", "renamed", "copy");
+        await git(side.b, "checkout", "-q", "copy");
+      }
+      await change("b", "b\n", "b.txt");
+      await say("b");
+      assert.equal(await stop("b"), "");
+      assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+    });
+  }
 });
 
 test("a session names the worktree of its branch, and only one it worked in", async t => {

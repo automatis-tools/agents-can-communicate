@@ -1,6 +1,6 @@
-import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesChanged, filesMissingFrom, hasBase, isPushedHead,
-  isSharedBranch, offersWork, pushedPart, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
-  seesPushes, showsWithoutFetching } from "./landing-git.mjs";
+import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesMissingFrom, filesOf, hasBase, isPushedHead,
+  isSharedBranch, offersWork, pushedPart, readBranchCommits, readNames, readOwnCommits, readShared, readUncommitted, readWorktree,
+  readWritten, seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
 import { overlapping } from "./landing-peers.mjs";
 import { canShow, isIn, samePlace } from "./landing-places.mjs";
@@ -144,9 +144,8 @@ async function readPeers({ here, state, open, deadlineAt }) {
 
 /**
  * The commits of a branch that its session said is ready, whoever made them, with their files. A commit that another
- * session made stays that session's where it came in by a merge, or where the branch it was made on still has it: this
- * one was then made from that branch or moved forward to it. Otherwise that session worked on this very branch, also
- * under an earlier name of it.
+ * session made stays that session's where it came in by a merge, or where that session was seen to make it on another
+ * branch: this one was then made from that branch or moved forward to it. An earlier name of this branch is this one.
  */
 async function readDeclared({ here, shared, state, sessionId }) {
   const all = await readBranchCommits(here, { shared });
@@ -155,17 +154,18 @@ async function readDeclared({ here, shared, state, sessionId }) {
   const made = new Set(peers.flatMap(item => item.wrote));
   let commits = all;
   if (all.some(commit => made.has(commit))) {
-    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), elsewhere = new Set();
+    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), names = await readNames(here);
+    const onThis = new Set(), elsewhere = new Set();
     for (const { wrote, landed, left } of peers) {
-      for (const record of [...landed, ...left]) {
-        const theirs = record.commits.filter(commit => wrote.includes(commit) && ownLine.has(commit));
-        if (theirs.length > 0 && record.commonDir === here.commonDir && record.branch !== here.branch
-          && await contains(here, record.commit, record.branch)) theirs.forEach(commit => elsewhere.add(commit));
+      for (const record of [...landed, ...left].filter(item => item.commonDir === here.commonDir)) {
+        const seen = names.includes(record.branch) ? onThis : elsewhere;
+        for (const commit of record.commits) if (wrote.includes(commit)) seen.add(commit);
       }
     }
-    commits = all.filter(commit => !made.has(commit) || (ownLine.has(commit) && !elsewhere.has(commit)));
+    commits = all.filter(commit => !made.has(commit)
+      || (ownLine.has(commit) && (onThis.has(commit) || !elsewhere.has(commit))));
   }
-  return { commits, files: await filesChanged(here, commits) };
+  return { commits, files: await filesOf(here.git, commits) };
 }
 
 /** The peers' branches to ask about whether this one is finished: those it overlaps with, each once. */

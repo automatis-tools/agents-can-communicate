@@ -256,9 +256,21 @@ export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   return { commits, files: await filesOf(git, commits) };
 }
 
-/** The files those commits changed; a merge counts with the files it resolved. */
-export const filesChanged = ({ git }, commits) => filesOf(git, commits);
-async function filesOf(git, commits) {
+/** This branch's name and those it had before, as its own log tells: a branch that has an old name now is another one. */
+export async function readNames({ git, branch }) {
+  const names = [branch];
+  for (const entry of (await git.attempt("log", "--walk-reflogs", "--format=%gs", branch, "--") ?? "").split("\n")) {
+    const [, how, from, to] = /^Branch: (renamed|copied) (\S+) to (\S+)$/.exec(entry) ?? [];
+    if (to !== names.at(-1)) continue;
+    // What is older in a copy's log is the log of the branch it was copied from.
+    if (how === "copied") break;
+    names.push(from);
+  }
+  return names;
+}
+
+/** The files `commits` changed; a merge counts with the files it resolved. */
+export async function filesOf(git, commits) {
   if (commits.length === 0) return [];
   return [...new Set(names(await git("show", "--format=", "--name-only", "-z", "--no-renames",
     "--no-ext-diff", "--cc", ...commits)))];

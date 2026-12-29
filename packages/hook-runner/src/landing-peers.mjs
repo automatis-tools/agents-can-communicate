@@ -1,4 +1,4 @@
-import { filesChanged, isSharedBranch, readBranchCommits, readUncommitted, readWorktree } from "./landing-git.mjs";
+import { filesOf, isSharedBranch, readBranchCommits, readUncommitted, readWorktree } from "./landing-git.mjs";
 import { samePlace } from "./landing-places.mjs";
 
 // Which other sessions' branches overlap with this one, for a session that can have forgotten to say that its own
@@ -41,7 +41,7 @@ export async function overlapping({ here, shared, state, sessionId, isCurrent, k
   const shares = await Promise.all(candidates.map(async there => {
     // Without what the peer's branch took from the shared one or from this one.
     const own = await readBranchCommits(there, { shared, except: here.head }) ?? [];
-    const theirs = [...await filesChanged(there, own), ...Object.keys((await readUncommitted(there))?.marks ?? {})];
+    const theirs = [...await filesOf(there.git, own), ...Object.keys((await readUncommitted(there))?.marks ?? {})];
     return theirs.some(file => mine.has(file)) ? there.branch : null;
   }));
   return shares.filter(branch => branch !== null);
