@@ -41,8 +41,11 @@ test("one round measures every hook path and inbox of the checkout", {
   for (const name of PATHS) {
     const [sample] = run.samples[name];
     assert.equal(run.samples[name].length, 1, name);
-    assert.ok(sample.wallMs > 0 && sample.cpuMs > 0, `${name}: ${JSON.stringify(sample)}`);
+    assert.ok(sample.wallMs > 0 && sample.cpuMs >= 0, `${name}: ${JSON.stringify(sample)}`);
   }
+  // Linux can count CPU time in ticks of 10 ms, and a bare `node` of 20 ms can fall between two of them:
+  // a zero says something is wrong only for the whole round.
+  assert.ok(PATHS.reduce((sum, name) => sum + run.samples[name][0].cpuMs, 0) > 0, JSON.stringify(run.samples));
   assert.equal(run.hookBudgetMs, 5_000);
   assert.match(renderTable(run.summary), /\| guard \| 1 \|/);
 });
