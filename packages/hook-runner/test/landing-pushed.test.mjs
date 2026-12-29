@@ -206,3 +206,44 @@ test("a commit pushed in the middle of a turn counts, and the one after it does 
   await push("b");
   asksAbout(await stop("b"), first);
 });
+
+test("the newer of what a peer pushed and what it said is ready is offered", { skip: OLD_GIT }, async t => {
+  for (const order of ["ready last", "pushed last"]) {
+    await t.test(order, async t => {
+      const { side, change, push, ready, stop, turn } = await withRemote(t);
+      const first = await change("a", "a\n", "a.txt");
+      if (order === "ready last") await push("a"); else await ready("a", side.a);
+      assert.equal(await stop("a"), "");
+      await turn("a");
+      const next = await change("a", "ONE\ntwo\nthree\n");
+      if (order === "ready last") await ready("a", side.a); else await push("a");
+      assert.equal(await stop("a"), "");
+      await turn("a");
+      await change("a", "ONE\nTWO\nthree\n");
+      assert.equal(await stop("a"), "", "a draft");
+      await change("b", "uno\ntwo\nthree\n");
+      await push("b");
+      asksAbout(await stop("b"), next);
+      assert.notEqual(first, next);
+    });
+  }
+});
+
+test("a push to another remote, or of a branch under this one's name, is not this branch's push", { skip: OLD_GIT }, async t => {
+  const { base, repo, git, side, change, push, stop, turn } = await withRemote(t);
+  await git(base, "init", "-q", "--bare", "-b", "main", path.join(base, "fork.git"));
+  await git(repo, "remote", "add", "fork", path.join(base, "fork.git"));
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await git(side.a, "push", "-q", "fork", "side-a");
+  await git(side.a, "push", "-q", "origin", "HEAD:refs/heads/side-a/review");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  assert.equal(await stop("b"), "");
+  // Where this branch is told to push to that remote, it is.
+  await git(repo, "config", "branch.side-a.pushRemote", "fork");
+  await turn("b");
+  await change("b", "uno\ndos\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+});

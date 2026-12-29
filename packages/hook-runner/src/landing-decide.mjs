@@ -1,9 +1,9 @@
-import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isPushedHead, isSharedBranch,
-  offersWork, pushedPart, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
+import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesMissingFrom, hasBase, isPushedHead,
+  isSharedBranch, offersWork, pushedPart, readBranchCommits, readBranches, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
   seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
 import { overlapping } from "./landing-peers.mjs";
-import { canShow, COMMITS_KEPT, isIn, samePlace } from "./landing-places.mjs";
+import { canShow, isIn, samePlace } from "./landing-places.mjs";
 import { commitText, readyText, trialText } from "./landing-text.mjs";
 
 // What the end of a turn asks for in one of its places (landing.mjs).
@@ -67,6 +67,7 @@ function finishedIn({ here, state, open }) {
         || (!open.has(item.id) && !taken(item.worktree) && !(sees ??= await seesPushes(here)))) { whole = item.commit; break; }
       part ??= pushed;
     }
+    // The newer of the two: what was pushed counts only where it holds all that is finished otherwise.
     const commit = part !== null && (whole === null || await contains(here, whole, part)) ? part : whole;
     return commit === null ? null : { ...records[0], commit, commits: [...new Set(records.flatMap(item => item.commits))] };
   };
@@ -143,14 +144,15 @@ async function readPeers({ here, state, open, deadlineAt }) {
 
 /**
  * The commits other sessions made on other branches: once merged here, they are still their work. Only those they are
- * known to have made, as a peer's branch can hold this one's commits too. What one made on this branch is this branch's.
+ * known to have made, as a peer's branch can hold this one's commits too, and only on a branch there still is: one
+ * that is gone can have been renamed to this one.
  */
-const madeBeside = ({ here, state, sessionId }) => new Set(Object.entries(state.sessions).flatMap(([id, item]) => {
-  if (id === sessionId) return [];
-  const onThis = new Set([...item.landed, ...item.left]
-    .filter(record => record.commonDir === here.commonDir && record.branch === here.branch).flatMap(record => record.commits));
-  return item.wrote.filter(commit => !onThis.has(commit));
-}));
+async function madeBeside({ here, state, sessionId }) {
+  const branches = await readBranches(here);
+  return new Set(Object.entries(state.sessions).flatMap(([id, item]) => id === sessionId ? []
+    : [...item.landed, ...item.left].filter(record => record.commonDir === here.commonDir && record.branch !== here.branch
+      && branches.has(record.branch)).flatMap(record => record.commits.filter(commit => item.wrote.includes(commit)))));
+}
 
 /** The peers' branches to ask about whether this one is finished: those it overlaps with, each once. */
 async function forgotten({ place, here, state, mine, wrote, sessionId, openOf }) {
@@ -214,8 +216,8 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   }
   const shared = await readShared(here);
   // What is said to be ready is the branch, also what an earlier session or the user committed there.
-  const own = (declared ? await readBranchCommits(here, { shared, limit: COMMITS_KEPT,
-    others: madeBeside({ here, state, sessionId }) }) : null) ?? await readOwnCommits(here, { wrote, shared });
+  const own = (declared ? await readBranchCommits(here, { shared,
+    others: await madeBeside({ here, state, sessionId }) }) : null) ?? await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
   // What is uncommitted beside a pushed branch is the next work; beside a declared one it was left behind.
   const dirty = holds && declared ? await readUncommitted(here) : null;

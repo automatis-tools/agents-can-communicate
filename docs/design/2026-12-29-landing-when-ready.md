@@ -28,8 +28,8 @@ about a peer's branch that is finished too, so whoever finishes second makes the
 
 **Pushed.** At the end of a turn ACC looks whether the remote-tracking branch that a push of this branch moves is
 at the worktree's HEAD. Git moves that ref on every push, so ACC reads no command and asks no network. It is the
-branch's push destination, its upstream or the remote branch of the same name; another branch with the same
-commit is somebody else's push.
+branch's push destination or its upstream. Where Git names no destination, it is the branch of the same name on
+the remote this branch pushes to. The same commit on another branch or remote is somebody else's push.
 
 - The first end of a turn that finds a head pushed judges it, once. The push can come turns after its
   commits, after the person approved the work, and the person can push it between two turns.
@@ -83,7 +83,7 @@ too, as before. The branch has to be finished again first, so this no longer com
 - A session that answers the question with "not yet", and then forgets the command, is compared only after it ends.
 - Work that a session left uncommitted when it ended is not compared: there is no commit to merge.
 - With a remote, a branch that is neither pushed nor said to be ready is not compared.
-- A branch pushed under another name, without that branch as its upstream, is not seen as pushed; its session has to
+- A branch pushed under another name or to another remote than Git is told is not seen as pushed; its session has to
   say it is ready.
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.

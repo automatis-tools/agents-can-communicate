@@ -15,8 +15,6 @@ const BRANCHES_A_REPOSITORY = 8;
 const LANDINGS_KEPT = 64;
 // The trial merges a session keeps a note of, oldest leaving first.
 export const CHECKED_KEPT = 64;
-// The most of a session's commits, or of a branch's, that are kept and looked at.
-export const COMMITS_KEPT = 500;
 
 // Windows names a place in any letter case.
 const fold = value => process.platform === "win32" ? value.toLowerCase() : value;

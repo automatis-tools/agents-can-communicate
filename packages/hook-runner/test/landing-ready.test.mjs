@@ -283,6 +283,19 @@ test("a peer's branch made from this one hides none of its commits", { skip: OLD
   assert.equal(landings(await state()).some(item => item.commit === next), true);
 });
 
+test("a branch renamed after its session ended is still the branch that is said to be ready", { skip: OLD_GIT }, async t => {
+  const { git, side, hook, change, stop, say, state } = await local(t);
+  const first = await change("b", "uno\ntwo\nthree\n");
+  assert.equal(await stop("b"), "");
+  await hook("sessionEnd", "b");
+  await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  await say("b", { native: "native-next" });
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.deepEqual(landings(await state()).map(item => [item.commit, item.branch, item.files]),
+    [[first, "refs/heads/renamed", ["shared.txt"]]]);
+});
+
 test("a session names the worktree of its branch, and only one it worked in", async t => {
   const { repo, base, side, git, hook, turn, say } = await local(t);
   assert.equal((await say("b", { cwd: base, worktree: side.b })).data.worktree, side.b);
