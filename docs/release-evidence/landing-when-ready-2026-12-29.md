@@ -28,13 +28,15 @@ turn, so this does not measure work of many turns. The protocol and the results 
 [acc-parallact-bench](https://github.com/automatis-tools/acc-parallact-bench).
 
 After that run, a defect was found on a development pair: a branch said to be ready was not judged when the hook
-at the turn's start had run out of time. The candidate below has the fix; it was not run on the 50 pairs.
+at the turn's start had run out of time. The candidate below has that fix and the changes of the first review: it notes at the end of a turn what a session
+left on its unfinished branch, and it takes only a push of the branch itself for its push. It was not run on the
+50 pairs.
 
 ## Development candidate
 
-- Source: clean commit `0f655483cf6b3f736fca4ca5a697a23e21e6184b`.
-- `agents-can-communicate-0.19.0.tgz`, 756,405 bytes, 434 files.
-- SHA-256: `11c7b9efa27e981fccef06874e8b1ab01c4e2725cfb7b42db7d1f412f28b299d`.
+- Source: clean commit `29ce5bb83b3262206c3f6cdc745be35eb7a069bb`.
+- `agents-can-communicate-0.19.0.tgz`, 756,873 bytes, 434 files.
+- SHA-256: `4de2232676487a00c6ce9977207098c15a21889dd60e4a898f9808ee12c1e9dc`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS, once for each case below. Two
