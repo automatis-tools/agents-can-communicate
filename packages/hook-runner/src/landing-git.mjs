@@ -209,6 +209,9 @@ async function filesOf(git, commits) {
 /** Whether `commit` and HEAD have a common ancestor, without which Git merges nothing. */
 export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
 
+/** The common ancestor of HEAD and `commit`; null without one. */
+export const mergeBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit));
+
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {
   const lacking = new Set((await git("rev-list", tip, "--not", other)).split("\n"));

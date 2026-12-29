@@ -23,7 +23,7 @@ machine (2026-12-22 to 2026-12-29, Claude Code transcripts) shows what that cost
 ## Behaviour
 
 **A branch is finished when it is pushed, or when its session says it is ready.** Until then the session is
-asked nothing, neither to commit nor to try a merge, and its commits do not land. A session is asked only
+not asked to commit or to try a merge, and its commits do not land. A session is asked only
 about a peer's branch that is finished too, so whoever finishes second makes the two merge.
 
 **Pushed.** At the end of a turn ACC looks whether a remote-tracking branch is at the worktree's HEAD. Git
@@ -49,14 +49,22 @@ worktree with `--worktree`.
   (`--single-branch`, which `--depth` implies) shows no push either. In other repositories the push says it,
   and the skill names the command.
 
-**A pair that was checked is asked about again only when Git finds a conflict.** Before, any later
-change to a common file was enough. ACC now makes the merge itself, in its own temporary repository, as
-it already did to record a check.
+**A session can forget to say it.** Two things make up for that where Git shows no push:
+
+- When an unfinished branch and a peer's branch changed the same file, committed or not, the session is asked
+  once whether its branch is ready. An agent that still works on it only ends its turn. The question comes
+  once for each two branches, and ACC finds the overlap itself, without a word to the peer.
+- What a session left on its branch when it ended counts as finished, unless an open session works there now.
+
+**A pair that was checked** is asked about again only when a later commit changes a file the other side changed
+too, as before. The branch has to be finished again first, so this no longer comes in the middle of the work.
 
 ## Alternatives
 
 - Taking the end of a turn for the end of the work in a local repository. The person ruled this out: it
-  interrupts there as it did elsewhere, only less often with the rule for checked pairs.
+  interrupts there as it did elsewhere.
+- Asking again about a checked pair only when Git finds a conflict. It is quieter, but a later change that
+  merges cleanly and breaks the peer's work would not be tested.
 - Speaking in a local repository only when Git finds a conflict. It still comes in the middle of the work.
 - Reading `git push` and `gh pr create` from the agent's shell commands. A command can be written in
   many ways, and the person can push by hand. The ref says the same for each of them.
@@ -64,11 +72,10 @@ it already did to record a check.
 
 ## Limits
 
-- A session that never pushes and never says it is ready is not compared, and its peers do not learn of it.
+- A session that answers the question with "not yet", and then forgets the command, is compared only after it ends.
+- With a remote, a branch that is neither pushed nor said to be ready is not compared.
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.
-- Two branches that merge without a conflict can still break each other. The first trial runs the tests of
-  both; later work that still merges cleanly does not repeat them.
 - Pi's sessions have no CLI arguments of their own, so they cannot say it; a push still counts.
 - The benchmark figures were measured with 0.19.0, whose sessions were asked at the end of every turn. Its
   repositories have no remote, so there a session now has to say it is ready. It was not run again.

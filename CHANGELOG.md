@@ -4,14 +4,16 @@
 
 - **Landing waits until a branch is finished.** It used to take the end of every turn for the end of the
   work, so sessions that were still working on their branches were asked to commit and to try a merge each
-  time a peer committed. A session is now asked nothing until its branch is pushed or it says the branch is
+  time a peer committed. A session is now asked for neither until its branch is pushed or it says the branch is
   ready, and only about a peer's branch that is finished too. ACC reads a push from the remote-tracking
   branches.
 - **`acc landing ready` is for a branch that is merged without a push.** In a local repository only the session
   knows when it is finished. ACC tells it of the command once, where the repository has several worktrees and
   Git shows no push.
-- **A checked pair of branches is asked about again only when Git finds a conflict.** Before, any later
-  change to a common file repeated the whole trial. See [Landing](docs/CLI.md#landing).
+- **A session that can have forgotten to say it is asked once.** Where Git shows no push, that is when its branch
+  and a peer's changed the same file: once for each two branches, and an agent that still works on its branch
+  only ends the turn. What a session left on its branch when it ended counts as finished. See
+  [Landing](docs/CLI.md#landing).
 
 | Development artifact | Value |
 |---|---|

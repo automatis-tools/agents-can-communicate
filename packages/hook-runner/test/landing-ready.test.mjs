@@ -28,6 +28,11 @@ async function local(t) {
 }
 
 const asksAbout = (text, commit) => assert.ok(text.includes(`git merge ${commit} there`), text || "nothing was asked");
+// The question a session gets once for two branches that overlap: no commit and no merge is asked for.
+const asksIfReady = text => {
+  assert.match(text, /If your branch .* is finished, commit it and run `acc landing ready --worktree /);
+  assert.doesNotMatch(text, /git merge/);
+};
 const refused = reasonCode => error => error.details?.reasonCode === reasonCode;
 
 test("without a remote nothing is asked and nothing lands until a session says its branch is ready", { skip: OLD_GIT }, async t => {
@@ -36,7 +41,8 @@ test("without a remote nothing is asked and nothing lands until a session says i
   assert.equal(await stop("a"), "");
   await change("b", "uno\ntwo\nthree\n");
   await write("b", "other.txt", "not committed\n");
-  assert.equal(await stop("b"), "", "no commit is asked for and no merge");
+  asksIfReady(await stop("b"));
+  assert.equal(await stop("b"), "", "b still works on it");
   assert.deepEqual(landings(await state()), []);
   await turn("b");
   const { data } = await say("b");
@@ -51,6 +57,7 @@ test("the second session to say it is ready is asked for the trial merge", { ski
   await say("a");
   assert.equal(await stop("a"), "");
   await change("b", "uno\ntwo\nthree\n");
+  asksIfReady(await stop("b"));
   assert.equal(await stop("b"), "", "b is still working");
   // The person approves the work: this turn writes no commit.
   await turn("b");
@@ -89,6 +96,54 @@ test("work left uncommitted in a branch that is said to be ready is asked for", 
   await write("b", "shared.txt", "uno\n");
   await say("b");
   assert.match(await stop("b"), /Commit your work on your current branch/);
+});
+
+test("two branches that overlap are asked about once, in any number of turns", { skip: OLD_GIT }, async t => {
+  const { change, write, stop, turn } = await local(t);
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "", "b changed nothing yet");
+  await write("b", "shared.txt", "uno\ntwo\nthree\n");
+  asksIfReady(await stop("b"));
+  assert.equal(await stop("b"), "");
+  for (const text of ["dos\n", "tres\n"]) {
+    await turn("b");
+    await change("b", text);
+    assert.equal(await stop("b"), "", "asked before");
+  }
+  await turn("a");
+  await change("a", "ONE\ntwo\nthree\n");
+  asksIfReady(await stop("a"));
+  assert.equal(await stop("a"), "");
+});
+
+test("branches that change different files are not asked about", async t => {
+  const { change, stop } = await local(t);
+  await change("a", "a\n", "a.txt");
+  assert.equal(await stop("a"), "");
+  await change("b", "b\n", "b.txt");
+  assert.equal(await stop("b"), "");
+});
+
+test("a session that answers the question with the command is asked for the trial in the same turn", { skip: OLD_GIT }, async t => {
+  const { change, stop, say } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await say("a");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  asksIfReady(await stop("b"));
+  await say("b");
+  asksAbout(await stop("b"), first);
+});
+
+test("what a session left when it ended counts as finished", { skip: OLD_GIT }, async t => {
+  const { change, stop, say, hook } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "", "a forgot to say it");
+  await hook("sessionEnd", "a");
+  await change("b", "uno\ntwo\nthree\n");
+  asksIfReady(await stop("b"));
+  await say("b");
+  asksAbout(await stop("b"), first);
 });
 
 test("a session names the worktree of its branch, and only one it worked in", async t => {

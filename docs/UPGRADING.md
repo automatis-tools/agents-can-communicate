@@ -2,11 +2,11 @@
 
 ## Unreleased: landing asks only about finished work
 
-Landing no longer asks a session anything while its branch is not finished: neither to commit nor to try a
-merge with a peer's commit. A branch is finished when it is pushed, or when its session runs the new
+Landing no longer asks a session to commit, or to try a merge with a peer's commit, while its branch is not
+finished. A branch is finished when it is pushed, or when its session runs the new
 `acc landing ready`, for a branch that is merged without a push. In a local repository with several worktrees,
-ACC tells each session of that command once. A pair of branches that was checked is asked about again only
-when Git finds a conflict between them. Nothing has to be changed, and `acc landing off` still turns landing
+ACC tells each session of that command once, and asks it once for each peer's branch that changed the same
+files whether its own is ready. Nothing has to be changed, and `acc landing off` still turns landing
 off for a workspace. See [Landing](CLI.md#landing).
 
 ## From 0.18.0 to 0.19.0

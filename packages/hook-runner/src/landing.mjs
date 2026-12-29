@@ -314,8 +314,9 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
     // allowed to end is over: a later end without a start of its own is not judged by it. The turn's
     // commits become the session's only when it may end.
     const change = known => text !== null
-      ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] } }
-      : { ...known, wrote, turn: null, ended: endedOf(known), checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
+      ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] },
+        ...request.nudged && { nudged: [...known.nudged ?? [], ...request.nudged].slice(-CHECKED_KEPT) } }
+      : { ...known, at, wrote, turn: null, ended: endedOf(known), checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
         landed: keepLandings([...known.landed.filter(item => !landings.some(landing =>
           landing.branch === item.branch && landing.commonDir === item.commonDir)), ...landings]) };
     if (await publish({ root, clock, deadlineAt, sessionId, landing: landings.length > 0, decidedOn: state, period,

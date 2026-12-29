@@ -45,6 +45,13 @@ export function trialText({ commit, files, worktree, pushed = false }, uncommitt
     + "Do not push or change another branch for this.";
 }
 
+// Asked once for two branches, so an agent that still works on its own has nothing to do but end its turn.
+export const readyText = worktree => "ACC landing: another session changed the same files as you on a branch of its own in "
+  + `this repository. If your branch ${whereText(worktree)} is finished, commit it and run \`acc landing ready --worktree `
+  + `${worktree}\` with the arguments of your ACC hook header: ACC then checks whether the two merge. If you still work on `
+  + "it, or your user still has to check it, do nothing: end your turn without repeating your answer. ACC does not ask "
+  + "this again about these two branches.";
+
 export const commitText = worktree => `${ON}Before you finish: other sessions work in this repository on their own `
   + `tasks and will build on your result. Commit your work on your current branch ${whereText(worktree)}, without files `
   + "that do not belong to it. In the commit message say what your task required, including names and signatures "

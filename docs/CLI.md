@@ -248,12 +248,14 @@ Only finished work is compared. A branch is finished when it is pushed, or when 
 acc landing ready --worktree <worktree>
 ```
 
-Until then the session can commit and end as many turns as it needs, and landing asks it nothing. With
+Until then the session can commit and end as many turns as it needs, and landing asks it for no commit and no
+merge. With
 landing on, ACC reads Git when a session ends a turn, in each worktree the turn worked in:
 
 | What ACC finds | What happens |
 |---|---|
-| This branch is not finished | The turn ends. Nothing is asked, and peers are not asked about this branch |
+| This branch is not finished | The turn ends, and peers are not asked to merge this branch |
+| Git shows no push here, this branch is not finished, and it and a peer's branch changed the same file | Once for the two branches, the turn continues: say that the branch is ready if it is, and otherwise just end the turn |
 | This branch is finished, a peer's finished branch has a commit this one lacks, and both changed the same file | The turn continues: try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
 | This branch was said to be ready, and the turn left its own changes uncommitted there while a peer works in another worktree of the repository | The turn continues: commit them |
 | This branch is finished, and nothing overlaps | The turn ends, and the session's own commits count as landed |
@@ -267,8 +269,9 @@ you let it push.
 in the worktree of its branch, or names that worktree, with the arguments of its ACC hook header. It counts
 for the running turn; a new turn is new work. Where Git cannot show a push - without a remote, or in a clone
 that keeps only one branch (`--single-branch`, which `--depth` implies) - ACC tells a session of the command
-once, if the repository has more than one worktree. A branch that is neither pushed nor said to be ready is
-not compared.
+once, if the repository has more than one worktree. A session can still forget it, so
+it is asked once for each peer's branch that changed the same files. What a session left on its branch when it
+ended counts as finished there.
 
 The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
 Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is

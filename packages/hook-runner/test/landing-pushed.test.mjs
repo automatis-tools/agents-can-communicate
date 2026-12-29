@@ -95,7 +95,7 @@ test("a session opened elsewhere is asked when a turn only pushes from the shell
   asksAbout(await stop("c", at), first);
 });
 
-test("a review fix pushed later is asked about only where the two conflict", { skip: OLD_GIT }, async t => {
+test("a review fix pushed later is asked about again only where it changed a common file", { skip: OLD_GIT }, async t => {
   const { change, stop, turn, push } = await withRemote(t);
   const first = await change("a", "ONE\ntwo\nthree\n");
   await push("a");
@@ -107,11 +107,11 @@ test("a review fix pushed later is asked about only where the two conflict", { s
   await push("b");
   assert.equal(await stop("b"), "");
   await turn("b");
-  await change("b", "one\ntwo\nthree\nuno\ndos\n");
+  await change("b", "a fix\n", "other.txt");
   await push("b");
-  assert.equal(await stop("b"), "", "the two still merge");
+  assert.equal(await stop("b"), "", "the checked files are as they were");
   await turn("b");
-  await change("b", "uno\ntwo\nthree\n");
+  await change("b", "one\ntwo\nthree\nuno\ndos\n");
   await push("b");
   asksAbout(await stop("b"), first);
 });
