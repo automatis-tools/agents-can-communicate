@@ -17,9 +17,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `b01f135d3cc4f3d6408668801921ea2aa7963445` |
-| Tarball | `agents-can-communicate-0.19.0.tgz`, 757,999 bytes, 434 files |
-| sha256 | `bf9fb8ac0d2d4a6e2699c5aa062aeee98c1cad752269d8f0a36be517fec33b63` |
+| Built from | `5f75318e444165cfe263dbb22584b5b409338ab9` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 758,403 bytes, 434 files |
+| sha256 | `8ff0a2cd8b5ebf04315f32fcc91eec7a0d57b983448c778fbb1bed5be1a7a0ad` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/landing-when-ready-2026-12-29.md).
