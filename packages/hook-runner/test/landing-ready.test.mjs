@@ -190,6 +190,48 @@ test("a peer's commit that a branch took in is not that branch's own work", { sk
   assert.deepEqual(landings(await state()).at(-1).files.includes("a.txt"), false);
 });
 
+test("what is committed after a session ended is not what it left", { skip: OLD_GIT }, async t => {
+  const { hook, change, stop, say } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await stop("a");
+  await hook("sessionEnd", "a");
+  const later = await change("a", "ONE\nTWO\nthree\n");
+  await change("b", "uno\ntwo\nthree\n");
+  await say("b");
+  const text = await stop("b");
+  asksAbout(text, first);
+  assert.ok(!text.includes(later));
+});
+
+test("saying it for a commit that an earlier version landed makes that commit count", { skip: OLD_GIT }, async t => {
+  const { root, side, repo, change, stop, turn, say, state } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  const now = await state(), entry = Object.values(now.sessions).find(item => item.wrote.includes(first));
+  entry.landed = [{ commit: first, at: new Date().toISOString(), commits: [first], files: ["shared.txt"], worktree: side.a,
+    branch: "refs/heads/side-a", commonDir: path.join(repo, ".git") }];
+  await writeFile(path.join(root, "landing", "state.json"), JSON.stringify(now));
+  await turn("a");
+  await say("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => [item.commit, item.ready]), [[first, true]]);
+  await change("b", "uno\ntwo\nthree\n");
+  await say("b");
+  asksAbout(await stop("b"), first);
+});
+
+test("what a branch took from the shared one is not a peer's change", async t => {
+  const { repo, git, side, write, commit, change, stop } = await local(t);
+  await writeFile(path.join(repo, "shared.txt"), "main\n");
+  await git(repo, "commit", "-qam", "main moved");
+  await git(side.b, "merge", "-q", "--ff-only", "main");
+  await change("b", "b\n", "other.txt");
+  assert.equal(await stop("b"), "");
+  await write("a", "shared.txt", "ONE\n");
+  await commit("a");
+  assert.equal(await stop("a"), "");
+});
+
 test("a session names the worktree of its branch, and only one it worked in", async t => {
   const { repo, base, side, git, hook, turn, say } = await local(t);
   assert.equal((await say("b", { cwd: base, worktree: side.b })).data.worktree, side.b);

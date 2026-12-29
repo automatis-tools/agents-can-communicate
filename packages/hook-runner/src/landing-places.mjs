@@ -15,6 +15,8 @@ const BRANCHES_A_REPOSITORY = 8;
 const LANDINGS_KEPT = 64;
 // The trial merges a session keeps a note of, oldest leaving first.
 export const CHECKED_KEPT = 64;
+// The most of a session's commits, or of a branch's, that are kept and looked at.
+export const COMMITS_KEPT = 500;
 
 // Windows names a place in any letter case.
 const fold = value => process.platform === "win32" ? value.toLowerCase() : value;
@@ -86,7 +88,7 @@ export function entryOf(item) {
       ? [{ worktree: home.checkout, commonDir: home.commonDir }] : [];
   const turn = item.turn && typeof item.turn === "object"
     ? { requests: [], ...item.turn, places: Array.isArray(item.turn.places) ? item.turn.places : [] } : null;
-  return { landed: [], wrote: [], ...item, places, checked: Array.isArray(item.checked) ? item.checked : [], turn };
+  return { landed: [], left: [], wrote: [], ...item, places, checked: Array.isArray(item.checked) ? item.checked : [], turn };
 }
 
 /** The first version's home, for its readers: a session's first place. */

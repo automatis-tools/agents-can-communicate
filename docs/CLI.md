@@ -261,7 +261,8 @@ landing on, ACC reads Git when a session ends a turn, in each worktree the turn 
 | This branch is finished, and nothing overlaps | The turn ends, and the session's own commits count as landed |
 
 A push needs no command. ACC reads it from the remote-tracking branches, which Git moves on every push, and
-never contacts the remote. Each pushed head is judged once, at the first end of a turn that finds it pushed,
+never contacts the remote. A push
+under another name counts when that remote branch is the upstream. Each pushed head is judged once, at the first end of a turn that finds it pushed,
 whoever pushed it. If the trial gave the branch a commit, the agent is told to push the branch again where
 you let it push.
 

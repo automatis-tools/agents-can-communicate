@@ -116,12 +116,18 @@ export async function seesPushes({ git }) {
   return found.split("\0").some(entry => /\n\+?refs\/heads\/\*:refs\/remotes\//.test(entry));
 }
 
-const remoteRef = async ({ git }, commit, how) => COMMIT_ID.test(commit)
-  && Boolean(line(await git.attempt("for-each-ref", "--count=1", `--${how}=${commit}`, "--format=%(refname)", "refs/remotes")));
-/** Whether a remote's branch, as this clone knows it, is at `commit`. */
-export const isPushedHead = (here, commit) => remoteRef(here, commit, "points-at");
-/** Whether a remote's branch, as this clone knows it, has `commit`. */
-export const isPushed = (here, commit) => remoteRef(here, commit, "contains");
+// The remote-tracking refs a push of `branch` moves: its push destination and its upstream, where Git is told
+// them, and the branch of the same name. A commit that someone pushed as another branch is not this one's push.
+async function onPushed({ git }, { branch, commit }, how) {
+  if (!COMMIT_ID.test(commit) || !branch?.startsWith("refs/heads/")) return false;
+  const told = await git.attempt("for-each-ref", "--format=%(push)%0a%(upstream)", branch) ?? "";
+  return Boolean(line(await git.attempt("for-each-ref", "--count=1", `--${how}=${commit}`, "--format=%(refname)",
+    `refs/remotes/*/${branch.slice("refs/heads/".length)}`, ...told.split("\n").filter(ref => ref.startsWith("refs/remotes/")))));
+}
+/** Whether the branch here is pushed as it is, as far as this clone knows. */
+export const isPushedHead = here => onPushed(here, { branch: here.branch, commit: here.head }, "points-at");
+/** Whether a push of a peer's branch brought its commit to a remote, as far as this clone knows. */
+export const isPushed = (here, item) => onPushed(here, item, "contains");
 
 /** Settings that stop `git status` from running a filter this repository itself configured. */
 async function withoutOwnFilters(git) {
@@ -222,9 +228,6 @@ export async function readBranchCommits({ git, branch }, { shared, peers, limit 
   const commits = (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit)).reverse();
   return { commits, files: commits.length === 0 ? [] : await filesOf(git, commits) };
 }
-
-/** The common ancestor of HEAD and `commit`; null without one. */
-export const mergeBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit));
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {

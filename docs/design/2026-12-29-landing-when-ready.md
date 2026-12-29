@@ -26,11 +26,15 @@ machine (2026-12-22 to 2026-12-29, Claude Code transcripts) shows what that cost
 not asked to commit or to try a merge, and its commits do not land. A session is asked only
 about a peer's branch that is finished too, so whoever finishes second makes the two merge.
 
-**Pushed.** At the end of a turn ACC looks whether a remote-tracking branch is at the worktree's HEAD. Git
-moves that ref on every push, so ACC reads no command and asks no network.
+**Pushed.** At the end of a turn ACC looks whether the remote-tracking branch that a push of this branch moves is
+at the worktree's HEAD. Git moves that ref on every push, so ACC reads no command and asks no network. It is the
+branch's push destination, its upstream or the remote branch of the same name; another branch with the same
+commit is somebody else's push.
 
 - The first end of a turn that finds a head pushed judges it, once. The push can come turns after its
   commits, after the person approved the work, and the person can push it between two turns.
+- The end of a turn also notes what the session left on its unfinished branch. When that is pushed later, a peer
+  sees it without another turn of the session.
 - What is uncommitted beside a pushed branch is the next work. Nobody is asked to commit it.
 - When the trial gives the pushed branch a new commit, the session is told to push that branch again
   where its user lets it push, without forcing.
@@ -57,7 +61,8 @@ worktree with `--worktree`.
 - When an unfinished branch and a peer's branch changed the same file, committed or not, the session is asked
   once whether its branch is ready. An agent that still works on it only ends its turn. The question comes
   once for each two branches, and ACC finds the overlap itself, without a word to the peer.
-- What a session left on its branch when it ended counts as finished, unless an open session works there now.
+- What a session left on its branch at the end of its last turn counts as finished once the session ended, unless an
+  open session works there now. What others commit there later is not its work.
 
 **A pair that was checked** is asked about again only when a later commit changes a file the other side changed
 too, as before. The branch has to be finished again first, so this no longer comes in the middle of the work.
@@ -78,6 +83,8 @@ too, as before. The branch has to be finished again first, so this no longer com
 - A session that answers the question with "not yet", and then forgets the command, is compared only after it ends.
 - Work that a session left uncommitted when it ended is not compared: there is no commit to merge.
 - With a remote, a branch that is neither pushed nor said to be ready is not compared.
+- A branch pushed under another name, without that branch as its upstream, is not seen as pushed; its session has to
+  say it is ready.
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.
 - Pi's sessions have no CLI arguments of their own, so they cannot say it; a push still counts.

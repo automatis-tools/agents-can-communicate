@@ -2,8 +2,8 @@ import { changedBetween, changedSince, contains, countMissing, filesMissingFrom,
   isSharedBranch, offersWork, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
   seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
-import { endedWork, overlapping } from "./landing-peers.mjs";
-import { canShow, isIn, samePlace } from "./landing-places.mjs";
+import { overlapping } from "./landing-peers.mjs";
+import { canShow, COMMITS_KEPT, isIn, samePlace } from "./landing-places.mjs";
 import { commitText, readyText, trialText } from "./landing-text.mjs";
 
 // What the end of a turn asks for in one of its places (landing.mjs).
@@ -17,7 +17,6 @@ import { commitText, readyText, trialText } from "./landing-text.mjs";
 // worktree of a turn gets this many, so one place never uses up another's.
 const REQUESTS_PER_PLACE = 4;
 // As many as fit in one command line on Windows; a session's oldest ones leave first.
-const COMMITS_KEPT = 500;
 const someOf = async (items, test) => { for (const item of items) if (await test(item)) return true; return false; };
 
 const withWritten = (wrote, written) => written.length === 0 ? wrote
@@ -45,18 +44,30 @@ async function alreadyTried(here, item, { mine, theirs, changed }) {
   return false;
 }
 
+/**
+ * Whether what a session landed or left on a branch is finished: it said so, a push of that branch shows it, or, where
+ * Git shows no push, the session ended and nobody is left to say it. In a worktree an open session works in now, that
+ * session says it.
+ */
+function finishedBy({ here, state, open }) {
+  let sees;
+  const taken = worktree => [...open.keys()].some(id => isIn(state.sessions[id], worktree)
+    || (state.sessions[id]?.places ?? []).some(place => samePlace(place.worktree, worktree)));
+  return async item => item.ready === true || await isPushed(here, item)
+    || (!open.has(item.id) && !taken(item.worktree) && !(sees ??= await seesPushes(here)));
+}
+
 /** The landed commit to try a merge with first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId, open, offered, ended }) {
+async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId, open, offered }) {
   const changed = new Set([...own.files, ...uncommitted]);
-  const recorded = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
-    .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing, checked: item.checked ?? [] })));
-  // What an ended session committed after it landed replaces that landing.
-  const landed = [...recorded.filter(item => !ended.some(late => late.id === item.id && late.branch === item.branch)), ...ended]
+  const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
+    .flatMap(([id, item]) => [...item.landed ?? [], ...item.left].map(record => ({ id, ...record, checked: item.checked ?? [] })))
     .filter(item => item.commonDir === here.commonDir && !samePlace(item.worktree, here.worktree)
       && item.branch !== here.branch
       // Work that was over before this session began is ordinary Git history.
       && (open.has(item.id) || Date.parse(item.at) >= Date.parse(mine.since)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const finished = finishedBy({ here, state, open });
   let shows;
   for (const item of landed) {
     // The recorded names answer for most landings without asking Git. A trial the session was asked
@@ -64,7 +75,11 @@ async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId
     // commit along under another id.
     if (!item.files.some(file => changed.has(file)) || offered.includes(item.commit)
       || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
-    if (item.ready !== true && !await isPushed(here, item.commit)) continue;
+    if (!await finished(item)) continue;
+    // The branch's newer finished work holds this one.
+    const newer = landed.filter(other => other.id === item.id && other.branch === item.branch
+      && Date.parse(other.at) > Date.parse(item.at));
+    if (await someOf(newer, finished)) continue;
     if (await alreadyTried(here, item, { mine: mine.checked ?? [], theirs: item.checked, changed })) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
@@ -108,9 +123,9 @@ async function readPeers({ here, state, open, deadlineAt }) {
   return { inside, elsewhere };
 }
 
-/** What other sessions landed on other branches of this repository: once merged here, it is still their work. */
+/** What other sessions have on other branches of this repository: once merged here, it is still their work. */
 const landedBeside = ({ here, state, sessionId }) => Object.entries(state.sessions)
-  .flatMap(([id, item]) => id === sessionId ? [] : item.landed ?? [])
+  .flatMap(([id, item]) => id === sessionId ? [] : [...item.landed ?? [], ...item.left])
   .filter(landing => landing.commonDir === here.commonDir && landing.branch !== here.branch).map(landing => landing.commit);
 
 /** The peers' branches to ask about whether this one is finished: those it overlaps with, each once. */
@@ -129,7 +144,7 @@ async function forgotten({ place, here, state, mine, wrote, sessionId, openOf })
     .map(peer => ({ commonDir: here.commonDir, branch: here.branch, peer }));
 }
 
-const NOTHING = { text: null, wrote: null, landing: null };
+const NOTHING = { text: null, wrote: null, landing: null, left: null };
 
 /**
  * What the end of a turn asks for in one place, if anything, and what it lands there. `requests` are the
@@ -146,8 +161,10 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   const declared = (turn.ready ?? []).some(item => samePlace(item.worktree, here.worktree) && item.branch === here.branch);
   // A push can come turns after the commits it brings, and by the user's hand between two turns: the first
   // end that finds this head pushed judges it.
-  const pushed = (declared || !landed) && wrote.length > 0 && await isPushedHead(here, here.head);
+  const pushed = (declared || !landed) && wrote.length > 0 && await isPushedHead(here);
   const finished = declared || pushed;
+  const recordOf = own => ({ commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch,
+    commonDir: here.commonDir });
   // A place the turn only measured has nothing new without a commit written there or a finished branch: what is
   // uncommitted there can be anybody's, so it is never asked for.
   if (place.measured && written.length === 0 && !finished) return NOTHING;
@@ -161,14 +178,17 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
     const nudged = canHold && !place.measured && canShow(here.worktree) && !turn.requests.some(hold => hold.nudged
       && samePlace(hold.worktree, here.worktree))
       ? await forgotten({ place, here, state, mine, wrote, sessionId, openOf }).catch(() => []) : [];
-    return nudged.length === 0 ? { ...NOTHING, wrote } : { text: readyText(here.worktree),
-      request: { worktree: here.worktree, commonDir: here.commonDir, nudged } };
+    if (nudged.length > 0) {
+      return { text: readyText(here.worktree), request: { worktree: here.worktree, commonDir: here.commonDir, nudged } };
+    }
+    // What the session leaves here counts once the branch is pushed or, where no push is seen, the session ended.
+    const own = written.length === 0 ? null : await readOwnCommits(here, { wrote, shared: await readShared(here) });
+    return { ...NOTHING, wrote, left: own?.commits.length > 0 ? recordOf(own) : null };
   }
   const shared = await readShared(here);
   // What is said to be ready is the branch, also what an earlier session or the user committed there.
-  const peersWork = landedBeside({ here, state, sessionId });
-  const own = (declared ? await readBranchCommits(here, { shared, peers: peersWork, limit: COMMITS_KEPT }) : null)
-    ?? await readOwnCommits(here, { wrote, shared });
+  const own = (declared ? await readBranchCommits(here, { shared, limit: COMMITS_KEPT,
+    peers: landedBeside({ here, state, sessionId }) }) : null) ?? await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
   // What is uncommitted beside a pushed branch is the next work; beside a declared one it was left behind.
   const dirty = holds && declared ? await readUncommitted(here) : null;
@@ -186,18 +206,17 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
     const commit = fresh.length > 0 && !asked.some(hold => hold.commit);
     const offered = asked.flatMap(hold => hold.merge ?? []);
     // The trial runs in a worktree of its own: nothing left in this one keeps it out.
-    const ended = await seesPushes(here) ? [] : await endedWork({ here, shared, state, sessionId, open, since: mine.since });
-    const due = await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], offered, ended });
+    const due = await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], offered });
     if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.
       return { text: due !== null ? trialText({ ...due, worktree: here.worktree, pushed }, commit) : commitText(here.worktree),
         request: { worktree: here.worktree, commonDir: here.commonDir, commit, merge: due?.commit } };
     }
   }
-  const lands = own.commits.length > 0 && !landed;
-  return { text: null, wrote,
-    landing: lands ? { commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch,
-      commonDir: here.commonDir, ...declared && { ready: true } } : null };
+  // A commit that landed without the word lands again with it.
+  const lands = own.commits.length > 0 && (!landed || (declared
+    && !mine.landed.some(item => item.commit === here.head && item.branch === here.branch && item.ready === true)));
+  return { ...NOTHING, wrote, landing: lands ? { ...recordOf(own), ...declared && { ready: true } } : null };
 }
 
 /**

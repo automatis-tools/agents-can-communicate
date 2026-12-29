@@ -155,3 +155,30 @@ test("a commit made while another session is in the worktree is not taken for th
   assert.equal(await stop("b"), "");
   assert.equal(landings(await state()).length, 1);
 });
+
+test("a peer's push between its turns counts without another turn of the peer", { skip: OLD_GIT }, async t => {
+  const { change, push, stop } = await withRemote(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  // The user pushes it, and its session takes no further turn.
+  await push("a");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+});
+
+test("a commit that somebody pushed as another branch is not this branch's push", { skip: OLD_GIT }, async t => {
+  const { git, side, change, push, stop, turn } = await withRemote(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await git(side.a, "push", "-q", "origin", "HEAD:refs/heads/theirs");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  assert.equal(await stop("b"), "", "a's own branch is not pushed");
+  // The name its own upstream has is its push.
+  await git(side.a, "branch", "-q", "--set-upstream-to=origin/theirs");
+  await turn("b");
+  await change("b", "uno\ndos\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+});
