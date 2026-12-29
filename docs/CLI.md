@@ -242,14 +242,25 @@ acc landing off
 acc landing on
 ```
 
-With landing on, ACC reads Git when a session that changed something ends its turn, in each worktree
-the turn worked in:
+Only finished work is compared. A branch is finished when it is pushed: until then its session can commit
+and end as many turns as it needs, and landing asks it nothing. With landing on, ACC reads Git when a
+session ends a turn, in each worktree the turn worked in:
 
 | What ACC finds | What happens |
 |---|---|
-| A peer landed a commit this branch lacks, and both changed the same file | The turn continues: commit, try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
-| Work this turn left uncommitted, while a peer works in another worktree of the repository | The turn continues: commit, so the peer has something to check against |
-| Neither | The turn ends, and the session's own commits count as landed |
+| This branch is not pushed, or not since its last commit | The turn ends. Nothing is asked, and peers are not asked about this branch |
+| This branch is pushed, a peer pushed a commit this branch lacks, and both changed the same file | The turn continues: try the merge in a temporary worktree, change this branch until it merges cleanly and both tasks work, taking the peer's commit only when Git cannot merge the two otherwise |
+| This branch is pushed, and nothing overlaps | The turn ends, and the session's own commits count as landed |
+
+Each pushed head is judged once, at the first end of a turn that finds it pushed, whoever pushed it. ACC
+reads that from the remote-tracking branches, which Git moves on every push, and never contacts the
+remote. If the trial gave the branch a commit, the agent is told to push the branch again where you let
+it push. A branch that is merged locally and never pushed is not compared.
+
+Some repositories cannot show a push: those without a remote, and clones that keep only one branch
+(`--single-branch`, which `--depth` implies). There the end of a turn counts as the end of the work. A
+session is asked for the trial then, and also to commit what the turn left uncommitted while a peer works
+in another worktree of the repository, so the peer has something to check against.
 
 The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
 Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is
@@ -292,9 +303,9 @@ an error or a slow Git. A held turn is another model call, so it uses the sessio
 ends, ACC asks Git, in a temporary repository of its own that reads none of the repository's
 configuration, whether the branch and the peer's commit now merge without a conflict in both orders;
 only then is the pair recorded as checked. A repository whose configuration sets a merge driver or
-another merge setting gets no such check. A checked branch is not asked about that commit again while its new
-commits leave the files both changed alone, and neither is the peer's branch that the check was made
-against. A declined trial records nothing, and either side is asked again later.
+another merge setting gets no such check. A checked branch is asked about later commits of
+that pair only when Git finds that the two no longer merge without a conflict, and so is the peer's
+branch that the check was made against. A declined trial records nothing, and either side is asked again later.
 
 Claude Code and Codex turns can be held. An agent can decline a request that contradicts its own task;
 it says so, and the branches stay as they are. Commits from every client land. If a client that cannot

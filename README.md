@@ -59,7 +59,7 @@ temporary worktree and changes its own branch until both merge cleanly and both 
 its turn ends, while it still knows its own task. Each branch keeps only its own work, so the pull
 requests merge in either order; when both tasks change the same lines, Git needs one branch to
 hold the other's change, and the agent says which to merge first. The agents make every commit and
-merge; ACC only asks, at the end of a turn. It is on by default, and `acc landing off` turns it
+merge; ACC only asks, once a branch is pushed (without a remote, at the end of a turn). It is on by default, and `acc landing off` turns it
 off for a workspace.
 
 Two Claude Code sessions (Opus 5.5) on 50 pairs of tasks that change the same code, then a

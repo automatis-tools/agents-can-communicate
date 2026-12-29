@@ -1,11 +1,15 @@
-import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isSharedBranch,
-  offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
+import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isPushed, isPushedHead,
+  isSharedBranch, offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, seesPushes,
   showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
 import { canShow, isIn, samePlace } from "./landing-places.mjs";
 import { commitText, trialText } from "./landing-text.mjs";
 
 // What the end of a turn asks for in one of its places (landing.mjs).
+//
+// Only finished work is compared (docs/design/2026-12-29-landing-when-ready.md). Where Git shows what was
+// pushed, a branch is finished when it is pushed: an end asks for nothing before that, and a peer's commit
+// counts only once pushed. Elsewhere, as without a remote, nothing but the end of a turn shows it.
 
 // A request is made once a turn: a session that ends again without doing it decided so. Each
 // worktree of a turn gets this many, so one place never uses up another's.
@@ -19,28 +23,30 @@ const withWritten = (wrote, written) => written.length === 0 ? wrote
 
 /**
  * Whether a trial merge between this branch and the landed `item` was made already, by either side. A
- * pair checked one commit of each side; it still holds while this branch's commits since leave the files
- * the peer changed alone, and the peer's commits since leave the files this side changed alone.
+ * pair checked one commit of each side. It still holds for the commits both sides added since while those
+ * leave the files the other side changed alone, or while Git merges the two without a conflict.
  */
 async function alreadyTried(here, item, { mine, theirs, changed }) {
   const theirFiles = new Set(item.files);
-  const holds = async (from, to, files) => {
+  const apart = async (from, to, files) => {
     if (from === to) return true;
-    if (!await contains(here, from, to)) return false;
     const since = await changedBetween(here, from, to);
     return since !== null && !since.some(file => files.has(file));
   };
   const pairs = [...mine.map(pair => ({ ours: pair.head, peer: pair.commit, commonDir: pair.commonDir })),
     ...theirs.map(pair => ({ ours: pair.commit, peer: pair.head, commonDir: pair.commonDir }))];
+  const has = async (from, to) => from === to || await contains(here, from, to);
+  let tried = false;
   for (const pair of pairs) {
-    if (pair.commonDir === here.commonDir && await holds(pair.ours, here.head, theirFiles)
-      && await holds(pair.peer, item.commit, changed)) return true;
+    if (pair.commonDir !== here.commonDir || !await has(pair.ours, here.head) || !await has(pair.peer, item.commit)) continue;
+    if (await apart(pair.ours, here.head, theirFiles) && await apart(pair.peer, item.commit, changed)) return true;
+    tried = true;
   }
-  return false;
+  return tried && await mergesCleanly(here, here.head, item.commit) === true;
 }
 
 /** The landed commit to try a merge with first, with how many files both sides changed; null when none is due. */
-async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId, open, offered }) {
+async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId, open, offered, byPush }) {
   const changed = new Set([...own.files, ...uncommitted]);
   const landed = Object.entries(state.sessions).filter(([id]) => id !== sessionId)
     .flatMap(([id, item]) => (item.landed ?? []).map(landing => ({ id, ...landing, checked: item.checked ?? [] })))
@@ -56,6 +62,7 @@ async function mergeDue({ here, shared, own, uncommitted, state, mine, sessionId
     // commit along under another id.
     if (!item.files.some(file => changed.has(file)) || offered.includes(item.commit)
       || await someOf(offered, async commit => await contains(here, commit, item.commit) && !await contains(here, commit, here.head))) continue;
+    if (byPush && !await isPushed(here, item.commit)) continue;
     if (await alreadyTried(here, item, { mine: mine.checked ?? [], theirs: item.checked, changed })) continue;
     // An older Git cannot show a merge without fetching, so none is asked for there.
     if (!(shows ??= await showsWithoutFetching(here))) return null;
@@ -110,14 +117,27 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   // A detached HEAD has no branch to commit on or to offer.
   if (here.branch === null) return NOTHING;
   const written = await readWritten(here, place.start.log);
-  // A place the turn only measured has nothing new without a commit written there: what is uncommitted
-  // there can be anybody's, so it is never asked for.
-  if (place.measured && written.length === 0) return NOTHING;
-  const shared = await readShared(here);
   const wrote = withWritten(mine.wrote, written);
+  const landed = mine.landed.some(item => item.commit === here.head);
+  const byPush = await seesPushes(here);
+  // A push can come turns after the commits it brings, and by the user's hand between two turns: the first
+  // end that finds this head pushed judges it.
+  const pushed = byPush && !landed && wrote.length > 0 && await isPushedHead(here, here.head);
+  // A place the turn only measured has nothing new without a commit written or pushed there: what is
+  // uncommitted there can be anybody's, so it is never asked for.
+  if (place.measured && written.length === 0 && !pushed) return NOTHING;
+  // Work that is not pushed is not finished: it is neither asked about nor offered to a peer.
+  if (byPush && !pushed) {
+    // Two sessions in one worktree: these commits can be the other's.
+    const shares = written.length > 0
+      && (await readPeers({ here, state, open: await openOf(), deadlineAt })).inside;
+    return shares ? NOTHING : { ...NOTHING, wrote };
+  }
+  const shared = await readShared(here);
   const own = await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
-  const dirty = holds ? await readUncommitted(here) : null;
+  // What is uncommitted beside a pushed branch is the next work, not a part of it.
+  const dirty = holds && !byPush ? await readUncommitted(here) : null;
   const fresh = place.start.uncommitted !== null && !place.measured
     ? changedSince(place.start.uncommitted, dirty?.marks ?? null) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, wrote };
@@ -127,19 +147,19 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   if (peers.inside) return NOTHING;
 
   const asked = turn.requests.filter(hold => samePlace(hold.worktree, here.worktree));
-  if (holds && (fresh.length > 0 || written.length > 0) && asked.length < REQUESTS_PER_PLACE) {
+  if (holds && (pushed || fresh.length > 0 || written.length > 0) && asked.length < REQUESTS_PER_PLACE) {
     // What is still uncommitted after the commit ACC asked for was left out on purpose.
     const commit = fresh.length > 0 && !asked.some(hold => hold.commit);
     const offered = asked.flatMap(hold => hold.merge ?? []);
     // The trial runs in a worktree of its own: nothing left in this one keeps it out.
-    const due = await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], offered });
+    const due = await mergeDue({ here, shared, state, mine, sessionId, open, own, uncommitted: commit ? fresh : [], offered, byPush });
     if (due !== null || (commit && peers.elsewhere)) {
       // The turn's commits become the session's only when the turn is allowed to end.
-      return { text: due !== null ? trialText({ ...due, worktree: here.worktree }, commit) : commitText(here.worktree),
+      return { text: due !== null ? trialText({ ...due, worktree: here.worktree, pushed }, commit) : commitText(here.worktree),
         request: { worktree: here.worktree, commonDir: here.commonDir, commit, merge: due?.commit } };
     }
   }
-  const lands = own.commits.length > 0 && !mine.landed.some(item => item.commit === here.head);
+  const lands = own.commits.length > 0 && !landed;
   return { text: null, wrote,
     landing: lands ? { commit: here.head, at, ...own, worktree: here.worktree, branch: here.branch,
       commonDir: here.commonDir } : null };

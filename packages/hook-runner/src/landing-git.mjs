@@ -107,6 +107,22 @@ export async function readShared({ git }) {
 export const isSharedBranch = (branch, shared) => shared === null
   || shared.names.includes(branch.replace(/^refs\/heads\//, ""));
 
+/**
+ * Whether Git shows here what was pushed: a remote whose branches it all keeps as remote-tracking ones,
+ * which a push updates. A clone of a single branch keeps only that one, so a push of another is not seen.
+ */
+export async function seesPushes({ git }) {
+  const found = await git.ask("config", "--null", "--get-regexp", "^remote\\..*\\.fetch$") ?? "";
+  return found.split("\0").some(entry => /\n\+?refs\/heads\/\*:refs\/remotes\//.test(entry));
+}
+
+const remoteRef = async ({ git }, commit, how) => COMMIT_ID.test(commit)
+  && Boolean(line(await git.attempt("for-each-ref", "--count=1", `--${how}=${commit}`, "--format=%(refname)", "refs/remotes")));
+/** Whether a remote's branch, as this clone knows it, is at `commit`. */
+export const isPushedHead = (here, commit) => remoteRef(here, commit, "points-at");
+/** Whether a remote's branch, as this clone knows it, has `commit`. */
+export const isPushed = (here, commit) => remoteRef(here, commit, "contains");
+
 /** Settings that stop `git status` from running a filter this repository itself configured. */
 async function withoutOwnFilters(git) {
   const found = (await git.ask("config", "--null", "--show-scope", "--get-regexp",

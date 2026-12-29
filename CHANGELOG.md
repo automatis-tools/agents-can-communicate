@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — landing asks only about finished work
+
+- **Landing waits until a branch is pushed.** It used to take the end of every turn for the end of the
+  work, so sessions that were still working on their branches were asked to commit and to try a merge each
+  time a peer committed. A session is now asked nothing before its branch is pushed, and only about commits
+  that a peer pushed too. ACC reads this from the remote-tracking branches. Without a remote, the end of a
+  turn still counts.
+- **A checked pair of branches is asked about again only when Git finds a conflict.** Before, any later
+  change to a common file repeated the whole trial. See [Landing](docs/CLI.md#landing).
+
 ## 0.19.0 — release candidate
 
 This release carries the work merged to main after 0.18.0: #484, #485, #486 and #487. It keeps store

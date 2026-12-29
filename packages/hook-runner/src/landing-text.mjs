@@ -6,7 +6,7 @@ const ON = "ACC landing is on for this repository: sessions that work on it at t
 // is named only when its path holds nothing but a path's characters (landing-places.mjs), and then as
 // a name a directory was given: whoever made the directory chose its words.
 export const whereText = worktree => `in your worktree at \`${worktree}\` (only a directory name)`;
-export function trialText({ commit, files, worktree }, uncommitted) {
+export function trialText({ commit, files, worktree, pushed = false }, uncommitted) {
   // The whole id: a fetched tag can have a shortened one as its name.
   return `${ON}Another session finished a different task in this repository and committed it as ${commit}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Keep your branch apart `
@@ -40,6 +40,8 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "the temporary worktree. Whenever your branch holds "
     + `that commit or needs it to work, say in your answer and in your pull request that ${commit} must be merged `
     + "before your branch. "
+    + `${pushed ? "Your branch is pushed already: if this gave it a commit, push that same branch again, without "
+      + "forcing, where your user lets you push, or say in your answer that it is not pushed. " : ""}`
     + "Do not push or change another branch for this.";
 }
 
