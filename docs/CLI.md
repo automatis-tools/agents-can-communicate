@@ -260,19 +260,19 @@ landing on, ACC reads Git when a session ends a turn, in each worktree the turn 
 | This branch was said to be ready, and the turn left its own changes uncommitted there while a peer works in another worktree of the repository | The turn continues: commit them |
 | This branch is finished, and nothing overlaps | The turn ends, and the session's own commits count as landed |
 
-A push needs no command. ACC reads it from the remote-tracking branches, which Git moves on every push, and
-never contacts the remote. A push
-under another name counts when that remote branch is the upstream. Each pushed head is judged once, at the first end of a turn that finds it pushed,
-whoever pushed it. If the trial gave the branch a commit, the agent is told to push the branch again where
-you let it push.
+A push needs no command. ACC reads it from the remote-tracking branches, which Git moves on every push,
+and never contacts the remote. A push under another name counts when that remote branch is the upstream.
+Each pushed head is judged once, at the first end of a turn that finds it pushed, whoever pushed it. If
+the trial gave the branch a commit, the agent is told to push the branch again where you let it push.
 
-`acc landing ready` is for a branch that is merged without a push, as in a local repository. The agent runs it
-in the worktree of its branch, or names that worktree, with the arguments of its ACC hook header. It counts
-for the running turn and for the whole branch, whoever made its commits; a new turn is new work. Where Git cannot show a push - without a remote, or in a clone
-that keeps only one branch (`--single-branch`, which `--depth` implies) - ACC tells a session of the command
-once, if the repository has more than one worktree. A session can still forget it, so
-it is asked once for each peer's branch that changed the same files. What a session left on its branch when it
-ended counts as finished there.
+`acc landing ready` is for a branch that is merged without a push, as in a local repository. The agent
+runs it in the worktree of its branch, or names that worktree, with the arguments of its ACC hook
+header. It counts for the running turn and for the whole branch, whoever made its commits; a new turn is
+new work. Where Git cannot show a push - without a remote, or in a clone that keeps only one branch
+(`--single-branch`, which `--depth` implies) - ACC tells a session of the command once, if the
+repository has more than one worktree. A session can still forget it, so it is asked once for each
+peer's branch that changed the same files. What a session left on its branch when it ended counts as
+finished there.
 
 The agent makes every commit, on its own branch and under its client's permissions. ACC only reads
 Git: it never commits, merges or pushes. Branches that changed different files stay apart. A session is
