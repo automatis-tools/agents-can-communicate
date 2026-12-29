@@ -145,21 +145,23 @@ async function readPeers({ here, state, open, deadlineAt }) {
 /**
  * The commits of a branch that its session said is ready, whoever made them, with their files. A commit that another
  * session made stays that session's where it came in by a merge, or where that session was seen to make it on another
- * branch: this one was then made from that branch or moved forward to it. An earlier name of this branch is this one.
+ * branch: this one was then made from that branch or moved forward to it. This branch under a name it had then is this one.
  */
-async function readDeclared({ here, shared, state, sessionId }) {
+async function readDeclared({ here, shared, state, sessionId, wrote }) {
   const all = await readBranchCommits(here, { shared });
   if (all === null) return null;
   const peers = Object.entries(state.sessions).filter(([id]) => id !== sessionId).map(([, item]) => item);
-  const made = new Set(peers.flatMap(item => item.wrote));
+  // What this session was seen to make is its own, whoever else made the same.
+  const made = new Set(peers.flatMap(item => item.wrote).filter(commit => !wrote.includes(commit)));
   let commits = all;
   if (all.some(commit => made.has(commit))) {
-    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), names = await readNames(here);
+    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), wasThis = await readNames(here);
     const onThis = new Set(), elsewhere = new Set();
-    for (const { wrote, landed, left } of peers) {
-      for (const record of [...landed, ...left].filter(item => item.commonDir === here.commonDir)) {
-        const seen = names.includes(record.branch) ? onThis : elsewhere;
-        for (const commit of record.commits) if (wrote.includes(commit)) seen.add(commit);
+    for (const peer of peers) {
+      for (const record of [...peer.landed, ...peer.left]) {
+        if (record.commonDir !== here.commonDir) continue;
+        const seen = wasThis(record.branch, Date.parse(record.at)) ? onThis : elsewhere;
+        for (const commit of record.commits) if (peer.wrote.includes(commit)) seen.add(commit);
       }
     }
     commits = all.filter(commit => !made.has(commit)
@@ -230,7 +232,7 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   }
   const shared = await readShared(here);
   // What is said to be ready is the branch, also what an earlier session or the user committed there.
-  const own = (declared ? await readDeclared({ here, shared, state, sessionId }) : null)
+  const own = (declared ? await readDeclared({ here, shared, state, sessionId, wrote }) : null)
     ?? await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
   // What is uncommitted beside a pushed branch is the next work; beside a declared one it was left behind.

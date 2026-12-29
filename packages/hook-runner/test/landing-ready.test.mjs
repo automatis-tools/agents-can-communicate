@@ -285,12 +285,14 @@ test("a peer's branch made from this one hides none of its commits", { skip: OLD
 
 test("a branch renamed after its session ended is still the branch that is said to be ready", { skip: OLD_GIT }, async t => {
   const { git, side, hook, change, stop, say, state } = await local(t);
+  // Git takes a name with a no-break space.
+  await git(side.b, "branch", "-q", "-m", "side-b", "side\u00a0b");
   const first = await change("b", "uno\ntwo\nthree\n");
   assert.equal(await stop("b"), "");
   await hook("sessionEnd", "b");
-  await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
+  await git(side.b, "branch", "-q", "-m", "side\u00a0b", "renamed");
   // Another branch can take the old name, also at the same commit.
-  await git(side.b, "branch", "-q", "side-b", first);
+  await git(side.b, "branch", "-q", "side\u00a0b", first);
   await hook("beforeTurn", "b", { sessionId: "native-next" });
   await say("b", { native: "native-next" });
   assert.equal(await stop("b", { sessionId: "native-next" }), "");
@@ -356,6 +358,37 @@ test("a peer's commit stays the peer's also when its branch moved back or was co
       assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
     });
   }
+});
+
+test("a branch a peer makes under an earlier name of this one is the peer's", { skip: OLD_GIT }, async t => {
+  const { git, side, change, stop, say, state } = await local(t);
+  await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
+  // Git's log tells the time in seconds.
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  await git(side.a, "checkout", "-q", "-b", "side-b");
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await git(side.b, "merge", "-q", "--ff-only", draft);
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()), [], "b made nothing");
+});
+
+test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
+  const { git, gitWith, side, hook, change, stop, say, state } = await local(t);
+  const own = await change("b", "uno\ntwo\nthree\n");
+  // The same tree, parent, message, names and times make the same commit.
+  const [author, committer] = (await git(side.b, "show", "-s", "--format=%ad%n%cd", "--date=raw")).trim().split("\n");
+  await writeFile(path.join(side.a, "shared.txt"), "uno\ntwo\nthree\n");
+  await git(side.a, "add", "-A");
+  const message = (await git(side.b, "show", "-s", "--format=%B")).trim();
+  await gitWith({ GIT_COMMITTER_DATE: committer })(side.a, "commit", "-q", "-m", message, "--date", author);
+  assert.equal((await git(side.a, "rev-parse", "HEAD")).trim(), own);
+  assert.equal(await stop("a"), "");
+  await hook("sessionEnd", "a");
+  await say("b");
+  await stop("b");
+  assert.ok(landings(await state()).some(item => item.branch === "refs/heads/side-b" && item.files.includes("shared.txt")));
 });
 
 test("a session names the worktree of its branch, and only one it worked in", async t => {
