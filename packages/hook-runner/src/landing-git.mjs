@@ -209,6 +209,20 @@ async function filesOf(git, commits) {
 /** Whether `commit` and HEAD have a common ancestor, without which Git merges nothing. */
 export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
 
+/**
+ * The commits of a branch that its session said is finished, whoever made them, with the files they changed:
+ * those the shared branch lacks, without those of `peers`, the commits other sessions landed. Null where the
+ * shared branch is not known: then nothing tells where this branch begins.
+ */
+export async function readBranchCommits({ git, branch }, { shared, peers, limit }) {
+  if (shared === null) return null;
+  const bases = shared.ref ? [shared.ref] : shared.names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
+  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${limit}`, "HEAD",
+    ...[...bases.filter(ref => ref !== branch), ...peers.filter(commit => COMMIT_ID.test(commit))].map(name => `^${name}`));
+  const commits = (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit)).reverse();
+  return { commits, files: commits.length === 0 ? [] : await filesOf(git, commits) };
+}
+
 /** The common ancestor of HEAD and `commit`; null without one. */
 export const mergeBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit));
 

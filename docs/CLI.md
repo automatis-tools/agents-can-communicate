@@ -267,7 +267,7 @@ you let it push.
 
 `acc landing ready` is for a branch that is merged without a push, as in a local repository. The agent runs it
 in the worktree of its branch, or names that worktree, with the arguments of its ACC hook header. It counts
-for the running turn; a new turn is new work. Where Git cannot show a push - without a remote, or in a clone
+for the running turn and for the whole branch, whoever made its commits; a new turn is new work. Where Git cannot show a push - without a remote, or in a clone
 that keeps only one branch (`--single-branch`, which `--depth` implies) - ACC tells a session of the command
 once, if the repository has more than one worktree. A session can still forget it, so
 it is asked once for each peer's branch that changed the same files. What a session left on its branch when it

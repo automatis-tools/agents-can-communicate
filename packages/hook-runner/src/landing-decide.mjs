@@ -1,6 +1,6 @@
 import { changedBetween, changedSince, contains, countMissing, filesMissingFrom, hasBase, isPushed, isPushedHead,
-  isSharedBranch, offersWork, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten, seesPushes,
-  showsWithoutFetching } from "./landing-git.mjs";
+  isSharedBranch, offersWork, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree, readWritten,
+  seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
 import { endedWork, overlapping } from "./landing-peers.mjs";
 import { canShow, isIn, samePlace } from "./landing-places.mjs";
@@ -108,6 +108,11 @@ async function readPeers({ here, state, open, deadlineAt }) {
   return { inside, elsewhere };
 }
 
+/** What other sessions landed on other branches of this repository: once merged here, it is still their work. */
+const landedBeside = ({ here, state, sessionId }) => Object.entries(state.sessions)
+  .flatMap(([id, item]) => id === sessionId ? [] : item.landed ?? [])
+  .filter(landing => landing.commonDir === here.commonDir && landing.branch !== here.branch).map(landing => landing.commit);
+
 /** The peers' branches to ask about whether this one is finished: those it overlaps with, each once. */
 async function forgotten({ place, here, state, mine, wrote, sessionId, openOf }) {
   if (await seesPushes(here)) return [];
@@ -134,7 +139,8 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
   const { turn } = mine;
   // A detached HEAD has no branch to commit on or to offer.
   if (here.branch === null) return NOTHING;
-  const written = await readWritten(here, place.start.log);
+  // A branch said to be ready is judged also where its place has no start: a hook can run out of time.
+  const written = place.start ? await readWritten(here, place.start.log) : [];
   const wrote = withWritten(mine.wrote, written);
   const landed = mine.landed.some(item => item.commit === here.head);
   const declared = (turn.ready ?? []).some(item => samePlace(item.worktree, here.worktree) && item.branch === here.branch);
@@ -159,11 +165,14 @@ export async function decide({ place, here, state, mine, sessionId, openOf, canH
       request: { worktree: here.worktree, commonDir: here.commonDir, nudged } };
   }
   const shared = await readShared(here);
-  const own = await readOwnCommits(here, { wrote, shared });
+  // What is said to be ready is the branch, also what an earlier session or the user committed there.
+  const peersWork = landedBeside({ here, state, sessionId });
+  const own = (declared ? await readBranchCommits(here, { shared, peers: peersWork, limit: COMMITS_KEPT }) : null)
+    ?? await readOwnCommits(here, { wrote, shared });
   const holds = canHold && !isSharedBranch(here.branch, shared) && canShow(here.worktree);
   // What is uncommitted beside a pushed branch is the next work; beside a declared one it was left behind.
   const dirty = holds && declared ? await readUncommitted(here) : null;
-  const fresh = place.start.uncommitted !== null && !place.measured
+  const fresh = place.start && place.start.uncommitted !== null && !place.measured
     ? changedSince(place.start.uncommitted, dirty?.marks ?? null) : [];
   if (own.commits.length === 0 && fresh.length === 0) return { ...NOTHING, wrote };
   const open = await openOf();

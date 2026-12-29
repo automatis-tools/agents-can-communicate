@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 
@@ -16,11 +17,10 @@ async function local(t) {
   const fixture = await repository(t);
   const { hook, root, side, write, commit } = fixture;
   const stop = (name, extra) => fixture.stop(name, { ...extra, finished: false });
-  const pairOf = name => loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` });
   // What `acc landing ready` runs, in the agent's shell.
-  const say = async (name, { cwd = side[name], ...options } = {}) => {
-    const { service } = await hook("observe", name);
-    const { accSessionId: session, generation } = await pairOf(name);
+  const say = async (name, { cwd = side[name], native = `native-${name}`, ...options } = {}) => {
+    const { service } = await hook("observe", name, { sessionId: native });
+    const { accSessionId: session, generation } = await loadSessionBinding({ runtimeDir: root, harnessSessionId: native });
     return runLandingReady({ options: { session, generation, ...options }, context: { paths: { root }, service }, cwd });
   };
   const change = async (name, text, file = "shared.txt") => { await write(name, file, text); return commit(name); };
@@ -144,6 +144,50 @@ test("what a session left when it ended counts as finished", { skip: OLD_GIT }, 
   asksIfReady(await stop("b"));
   await say("b");
   asksAbout(await stop("b"), first);
+});
+
+test("a branch said to be ready is judged where the turn's start could not be measured", { skip: OLD_GIT }, async t => {
+  const { root, side, change, stop, say, state } = await local(t);
+  // What a hook leaves that ran out of time before Git answered, seen when two sessions start at once.
+  const now = await state();
+  for (const { turn: running } of Object.values(now.sessions)) {
+    for (const place of running.places) Object.assign(place, { start: null, commonDir: null });
+  }
+  await writeFile(path.join(root, "landing", "state.json"), JSON.stringify(now));
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await say("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => [item.commit, item.worktree, item.files]), [[first, side.a, ["shared.txt"]]]);
+  await change("b", "uno\ntwo\nthree\n");
+  await say("b");
+  asksAbout(await stop("b"), first);
+});
+
+test("a new session finishes a branch that an earlier one worked on", { skip: OLD_GIT }, async t => {
+  const { hook, change, stop, turn, say, state } = await local(t);
+  await change("b", "uno\ntwo\nthree\n");
+  await hook("sessionEnd", "b");
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await say("a");
+  assert.equal(await stop("a"), "", "its branch is taken by a session that still works there");
+  await turn("a");
+  await say("b", { native: "native-next" });
+  asksAbout(await stop("b", { sessionId: "native-next" }), first);
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.equal(landings(await state()).length, 2);
+});
+
+test("a peer's commit that a branch took in is not that branch's own work", { skip: OLD_GIT }, async t => {
+  const { git, side, change, stop, say, state } = await local(t);
+  const first = await change("a", "a\n", "a.txt");
+  await say("a");
+  await stop("a");
+  await change("b", "b\n", "b.txt");
+  await git(side.b, "merge", "-q", "--no-edit", first);
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()).at(-1).files.includes("a.txt"), false);
 });
 
 test("a session names the worktree of its branch, and only one it worked in", async t => {

@@ -194,7 +194,7 @@ test("a commit made elsewhere that a cherry-pick only moved to is not a session'
 });
 
 test("a cherry-pick of a commit whose subject starts like a fast-forward is the session's own", async t => {
-  const { repo, side, git, turn, stop, state } = await repository(t);
+  const { repo, side, git, turn, stop, state } = await repository(t, { pushes: true });
   await writeFile(path.join(repo, "shared.txt"), "elsewhere\n");
   await git(repo, "commit", "-q", "-a", "-m", "fast-forward parser state");
   await git(side.a, "commit", "-q", "--allow-empty", "-m", "before");

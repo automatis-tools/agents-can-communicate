@@ -79,7 +79,7 @@ test("files that were uncommitted before the turn are not the session's work", {
 });
 
 test("a commit the user made between two turns is not the session's work", { skip: OLD_GIT }, async t => {
-  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  const { side, git, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await write("a", "other.txt", "changed\n");
   const first = await commit("a");
   await stop("a");
@@ -103,7 +103,7 @@ test("a commit the user made between two turns is not the session's work", { ski
 });
 
 test("commits of a turn the user interrupted are not known to be the session's", async t => {
-  const { side, hook, turn, write, commit, stop, state } = await repository(t);
+  const { side, hook, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await write("a", "other.txt", "changed\n");
   await commit("a");
   await hook("beforeTool", "a", { cwd: side.a });
@@ -116,7 +116,7 @@ test("commits of a turn the user interrupted are not known to be the session's",
 });
 
 test("commits of a held turn that the user interrupts are not known to be the session's", { skip: OLD_GIT }, async t => {
-  const { turn, write, commit, stop, state } = await repository(t);
+  const { turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await write("b", "shared.txt", "uno\n");
   await commit("b");
   await stop("b");
@@ -129,7 +129,7 @@ test("commits of a held turn that the user interrupts are not known to be the se
 });
 
 test("a commit made here just before the turn is not the session's when it switches to it", async t => {
-  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  const { side, git, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await git(side.a, "switch", "-q", "-c", "draft");
   await write("a", "shared.txt", "the user's\n");
   await commit("a");
@@ -179,7 +179,7 @@ test("a tracked file left out of the commit does not hold the turn again", async
 });
 
 test("a branch that was only checked out is nobody's work here", async t => {
-  const { repo, side, git, turn, write, commit, stop, state } = await repository(t);
+  const { repo, side, git, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await git(repo, "switch", "-q", "-c", "review");
   await writeFile(path.join(repo, "shared.txt"), "somebody's pull request\n");
   await git(repo, "commit", "-q", "-a", "-m", "review me");

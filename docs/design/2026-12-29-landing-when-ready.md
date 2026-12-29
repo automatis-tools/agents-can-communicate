@@ -41,6 +41,9 @@ worktree with `--worktree`.
 
 - The word counts for the running turn. What the trial changes in that turn is a part of the finished
   branch. The next turn is new work, and its end is silent until the session says it again.
+- It speaks of the whole branch: also of what an earlier session or the user committed there, and of a branch
+  whose turn's start no hook could measure in time. For a pushed branch ACC still counts only the commits it saw
+  the session make. A peer's landed commit that was merged into the branch stays the peer's.
 - Said again without a new commit, it compares the branch with those that were finished since.
 - When the turn left its own changes uncommitted in that worktree, the session is asked to commit them.
 - The command takes the session's own pair from the hook header, like every command of a participant.

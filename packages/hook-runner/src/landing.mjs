@@ -297,7 +297,8 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
     // Each place in the order the turn came to it, those it worked in before those it only measured;
     // the first one with something to ask holds the turn.
     for (const place of [...mine.turn.places.filter(item => !item.measured), ...mine.turn.places.filter(item => item.measured)]) {
-      if (!place.start || place.visited) continue;
+      const said = (mine.turn.ready ?? []).some(item => samePlace(item.worktree, place.worktree));
+      if ((!place.start && !said) || place.visited) continue;
       const here = await readWorktree(place.worktree, deadlineAt).catch(() => null);
       if (here === null || !samePlace(here.worktree, place.worktree)) continue;
       heads.set(place.worktree, here);

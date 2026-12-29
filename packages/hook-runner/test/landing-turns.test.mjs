@@ -26,7 +26,7 @@ test("a message that joins the running turn leaves what the turn did before it t
 });
 
 test("a message after an interrupted turn starts a new one", async t => {
-  const { turn, write, commit, stop, state } = await repository(t);
+  const { turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await turn("a", { turnId: "first" });
   await write("a", "shared.txt", "ONE\n");
   await turn("a", { turnId: "second" });
@@ -59,7 +59,7 @@ test("a turn whose start or end came without an id is judged by its start", { sk
 // Landing is off when the second turn begins, so no hook notes its start.
 for (const [first, second] of [["first", "second"], [undefined, "second"], ["first", undefined], [undefined, undefined]]) {
   test(`a turn that began with landing off is not judged by the turn before it (ids: ${first}, ${second})`, async t => {
-    const { root, hook, side, turn, write, commit, stop, state } = await repository(t);
+    const { root, hook, side, turn, write, commit, stop, state } = await repository(t, { pushes: true });
     await turn("a", { turnId: first });
     assert.equal(await stop("a", { turnId: "first" }), "");
     await writeLandingEnabled(root, false);

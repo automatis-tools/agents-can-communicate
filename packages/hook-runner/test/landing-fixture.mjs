@@ -36,7 +36,9 @@ const turnOf = async (root, sessionId) =>
 
 export const landings = state => Object.values(state.sessions).flatMap(item => item.landed);
 
-export async function repository(t, { on = true } = {}) {
+// With `pushes`, a turn's end finds the session's branches pushed and nothing is said: ACC then judges only the
+// commits it knows to be the session's. Otherwise the session says that its branches are ready.
+export async function repository(t, { on = true, pushes = false } = {}) {
   const base = await realpath(await mkdtemp(path.join(tmpdir(), "acc-landing-")));
   const dataHome = await realpath(await mkdtemp(path.join(tmpdir(), "acc-landing-data-")));
   t.after(() => Promise.all([removeFixture(base), removeFixture(dataHome)]));
@@ -51,6 +53,10 @@ export async function repository(t, { on = true } = {}) {
   await writeFile(path.join(repo, "other.txt"), "other\n");
   await git(repo, "add", "-A");
   await git(repo, "commit", "-q", "-m", "base");
+  if (pushes) {
+    await git(repo, "config", "remote.origin.url", path.join(base, "origin.git"));
+    await git(repo, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+  }
   const side = {};
   for (const name of ["a", "b"]) {
     side[name] = path.join(base, name);
@@ -91,7 +97,9 @@ export async function repository(t, { on = true } = {}) {
     const sessionId = binding.accSessionId;
     for (const place of (await turnOf(own, sessionId))?.places ?? []) {
       const branch = await git(place.worktree, "symbolic-ref", "HEAD").catch(() => null);
-      if (branch !== null) await markReady(own, { sessionId, worktree: place.worktree, branch }).catch(() => {});
+      // What a push leaves in the clone.
+      if (pushes && branch !== null) await git(place.worktree, "update-ref", branch.replace("refs/heads/", "refs/remotes/origin/"), "HEAD");
+      else if (branch !== null) await markReady(own, { sessionId, worktree: place.worktree, branch }).catch(() => {});
     }
   };
   const stop = async (name, { finished = true, ...extra } = {}) => {
