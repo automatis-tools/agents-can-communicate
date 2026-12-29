@@ -40,7 +40,7 @@ export async function overlapping({ here, shared, state, sessionId, isCurrent, k
   if (mine === null || mine.size === 0) return [];
   const shares = await Promise.all(candidates.map(async there => {
     // Without what the peer's branch took from the shared one or from this one.
-    const own = await readBranchCommits(there, { shared, except: [here.head] });
+    const own = await readBranchCommits(there, { shared, except: here.head });
     const theirs = [...own?.files ?? [], ...Object.keys((await readUncommitted(there))?.marks ?? {})];
     return theirs.some(file => mine.has(file)) ? there.branch : null;
   }));

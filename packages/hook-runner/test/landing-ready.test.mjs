@@ -289,11 +289,27 @@ test("a branch renamed after its session ended is still the branch that is said 
   assert.equal(await stop("b"), "");
   await hook("sessionEnd", "b");
   await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
+  // Another branch can take the old name.
+  await git(side.b, "branch", "-q", "side-b", "main");
   await hook("beforeTurn", "b", { sessionId: "native-next" });
   await say("b", { native: "native-next" });
   assert.equal(await stop("b", { sessionId: "native-next" }), "");
   assert.deepEqual(landings(await state()).map(item => [item.commit, item.branch, item.files]),
     [[first, "refs/heads/renamed", ["shared.txt"]]]);
+});
+
+test("a peer's merged commit stays the peer's when its branch is gone", { skip: OLD_GIT }, async t => {
+  const { repo, git, side, hook, change, stop, say, state } = await local(t);
+  const theirs = await change("a", "ONE\ntwo\nthree\n");
+  await stop("a");
+  await hook("sessionEnd", "a");
+  await change("b", "b\n", "b.txt");
+  await git(side.b, "merge", "-q", "--no-edit", theirs);
+  await git(repo, "worktree", "remove", side.a);
+  await git(repo, "branch", "-q", "-D", "side-a");
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
 });
 
 test("a session names the worktree of its branch, and only one it worked in", async t => {

@@ -118,23 +118,39 @@ export async function seesPushes({ git }) {
   return found.split("\0").some(entry => /\n\+?refs\/heads\/\*:refs\/remotes\//.test(entry));
 }
 
-// The remote-tracking refs a push of `branch` moves, those there are: its push destination, or without one that Git
-// can tell the branch of the same name on the remote it pushes to; and its upstream. A commit that someone pushed as
-// another branch or to another remote is not this one's push. `which` can ask for those at one commit.
-async function pushRefs({ git }, branch, ...which) {
+// The ref that the fetch settings `specs` of a remote give its branch `ref`; none where they leave it out.
+function trackedAs(specs, ref) {
+  for (const [from, to] of specs.filter(spec => !spec.startsWith("^")).map(spec => spec.replace(/^\+/, "").split(":"))) {
+    const [before, after] = from.split("*");
+    if (after === undefined ? from === ref : ref.startsWith(before) && ref.endsWith(after)) {
+      return after === undefined ? to : to?.replace("*", () => ref.slice(before.length, ref.length - after.length));
+    }
+  }
+  return undefined;
+}
+
+// Where a push of `branch` shows when Git can tell no destination: as the branch of the same name on the remote it
+// pushes to. A remote with push settings of its own sends it elsewhere, which this clone does not see.
+async function sameNameRef({ git }, branch, named) {
+  const remotes = named ? [named] : (await git.attempt("remote") ?? "").split("\n").filter(Boolean);
+  const remote = remotes.length === 1 ? remotes[0] : "origin";
+  const all = async key => (await git.ask("config", "--null", "--get-all", `remote.${remote}.${key}`) ?? "").split("\0").filter(Boolean);
+  return (await all("push")).length > 0 ? undefined : trackedAs(await all("fetch"), branch);
+}
+
+// The remote-tracking refs a push of `branch` moves, those there are: its push destination and its upstream. A commit
+// that someone pushed as another branch or to another remote is not this one's push. `which` can ask for those at
+// one commit.
+async function pushRefs(here, branch, ...which) {
   if (!branch?.startsWith("refs/heads/")) return [];
   // A pattern also matches what is below it, such as `topic/review`.
-  const rows = async (...args) => (await git.attempt("for-each-ref", ...args) ?? "").split("\n").map(row => row.split("\x1f"));
-  const own = (await rows("--format=%(refname)%1f%(push)%1f%(upstream)%1f%(push:remotename)", branch)).find(([ref]) => ref === branch);
+  const rows = async (...args) => (await here.git.attempt("for-each-ref", ...args) ?? "").split("\n");
+  const own = (await rows("--format=%(refname)%1f%(push)%1f%(upstream)%1f%(push:remotename)", branch))
+    .find(row => row.startsWith(`${branch}\x1f`));
   if (own === undefined) return [];
-  let [, to, upstream, remote] = own;
-  if (to === "") {
-    const remotes = remote === "" ? (await git.attempt("remote") ?? "").split("\n").filter(Boolean) : [];
-    to = `refs/remotes/${remote || (remotes.length === 1 ? remotes[0] : "origin")}/${branch.slice("refs/heads/".length)}`;
-  }
-  const wanted = [to, upstream].filter(ref => ref.startsWith("refs/remotes/"));
-  if (wanted.length === 0) return [];
-  return (await rows(...which, "--format=%(refname)", ...wanted)).map(([ref]) => ref).filter(ref => wanted.includes(ref));
+  const [, to, upstream, remote] = own.split("\x1f");
+  const wanted = [to || await sameNameRef(here, branch, remote), upstream].filter(ref => ref?.startsWith("refs/remotes/"));
+  return wanted.length === 0 ? [] : (await rows(...which, "--format=%(refname)", ...wanted)).filter(ref => wanted.includes(ref));
 }
 /** Whether the branch here is pushed as it is, as far as this clone knows. */
 export const isPushedHead = async here => (await pushRefs(here, here.branch, `--points-at=${here.head}`)).length > 0;
@@ -238,20 +254,23 @@ export const hasBase = async ({ git, head }, commit) => line(await git.attempt("
 
 /**
  * The commits of a branch that its session said is finished, newest first, whoever made them, with the files they
- * changed: those that the shared branch and `except` lack, without `others`, which other sessions made. Null where
- * the shared branch is not known: then nothing tells where this branch begins.
+ * changed: those that the shared branch and `except` lack. What came in by a merge of `others`, the commits other
+ * sessions made, stays theirs. Null where the shared branch is not known: then nothing tells where this branch begins.
  */
-export async function readBranchCommits({ git, branch }, { shared, except = [], others = new Set() }) {
+export async function readBranchCommits({ git, branch }, { shared, except, others = new Set() }) {
   if (shared === null) return null;
   const bases = shared.ref ? [shared.ref] : shared.names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
-  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`, "HEAD",
-    ...[...bases.filter(ref => ref !== branch), ...except].map(name => `^${name}`));
-  const commits = (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit) && !others.has(commit));
+  const list = async (...args) => (await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`, ...args, "HEAD",
+    ...bases.filter(ref => ref !== branch).map(ref => `^${ref}`), ...except ? [`^${except}`] : []) ?? "")
+    .split("\n").filter(commit => COMMIT_ID.test(commit));
+  let commits = await list();
+  if (commits.some(commit => others.has(commit))) {
+    // The branch's own line: a session can have made those before this one, also under another name of the branch.
+    const ownLine = new Set(await list("--first-parent"));
+    commits = commits.filter(commit => ownLine.has(commit) || !others.has(commit));
+  }
   return { commits, files: await filesOf(git, commits) };
 }
-
-/** The names of the branches there are. */
-export const readBranches = async ({ git }) => new Set((await git("for-each-ref", "--format=%(refname)", "refs/heads")).split("\n"));
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {

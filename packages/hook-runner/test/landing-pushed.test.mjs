@@ -247,3 +247,20 @@ test("a push to another remote, or of a branch under this one's name, is not thi
   await push("b");
   asksAbout(await stop("b"), first);
 });
+
+test("the remote's own fetch and push settings say where a push shows", { skip: OLD_GIT }, async t => {
+  const { repo, git, side, change, push, stop, turn } = await withRemote(t);
+  await git(repo, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/cache/*");
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await push("a");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+  // A branch that Git pushes to another name is not pushed by the branch that has its own.
+  await git(repo, "config", "remote.origin.push", "refs/heads/*:refs/review/*");
+  await turn("a");
+  await change("a", "ONE\nTWO\nthree\n");
+  await git(side.a, "push", "-q", "origin", "HEAD:refs/heads/side-a");
+  assert.equal(await stop("a"), "", "nothing shows that push");
+});
