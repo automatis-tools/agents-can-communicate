@@ -78,5 +78,6 @@ too, as before. The branch has to be finished again first, so this no longer com
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.
 - Pi's sessions have no CLI arguments of their own, so they cannot say it; a push still counts.
-- The benchmark figures were measured with 0.19.0, whose sessions were asked at the end of every turn. Its
-  repositories have no remote, so there a session now has to say it is ready. It was not run again.
+- The benchmark gives each session one task and one turn. There this landing passes 38 of 50 pairs and the one
+  that asked at every turn's end 39 (3:4 pairs, p=1), with 0 requests to commit instead of 57. It does not measure
+  sessions with many turns.

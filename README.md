@@ -59,8 +59,8 @@ temporary worktree and changes its own branch until both merge cleanly and both 
 its turn ends, while it still knows its own task. Each branch keeps only its own work, so the pull
 requests merge in either order; when both tasks change the same lines, Git needs one branch to
 hold the other's change, and the agent says which to merge first. The agents make every commit and
-merge; ACC only asks, once a branch is pushed or its session says it is ready. It is on by default, and `acc landing off` turns it
-off for a workspace.
+merge; ACC only asks, once a branch is pushed or its session says it is ready. It is on by default,
+and `acc landing off` turns it off for a workspace.
 
 Two Claude Code sessions (Opus 5.5) on 50 pairs of tasks that change the same code, then a
 plain `git merge` and the tests of both tasks:
@@ -70,13 +70,12 @@ plain `git merge` and the tests of both tasks:
 | Not aware of each other | 5 of 50 | 42 |
 | ACC 0.16.1: messages and file claims | 8 of 50 | 38 |
 | ParallACT's message channel and its sync prompt | 20 of 50 | 23 |
-| **ACC with landing** | **39 of 50** | **0** |
+| **ACC with landing** | **38 of 50** | **0** |
 | One agent with both tasks, as a ceiling | 42 of 50 | 0 |
 
-In 19 of the 50 pairs the tasks changed the same lines, so the second branch took the first one's
-commit; the other 31 pairs stayed independent. ACC 0.18.0 always merged and passed 42 of 50, a
-difference that one run per pair cannot tell from chance. These runs asked at the end of every turn, as
-0.19.0 does; the version after it waits until a branch is finished, and was not measured yet.
+In 27 of the 50 pairs one branch ended with the other's change in it; the other 23 pairs stayed
+independent. Earlier versions asked at the end of every turn: 0.19.0 passed 39 of 50 and 0.18.0, which
+always merged, 42. One run per pair cannot tell these differences from chance.
 
 [Read the benchmark](https://getacc.dev/reports/parallel-ai-coding-agents-merge-conflicts/?utm_source=github&utm_medium=referral&utm_campaign=readme_landing)
 · [Data and scripts](https://github.com/automatis-tools/acc-parallact-bench)
