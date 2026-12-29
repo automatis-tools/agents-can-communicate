@@ -182,3 +182,27 @@ test("a commit that somebody pushed as another branch is not this branch's push"
   await push("b");
   asksAbout(await stop("b"), first);
 });
+
+test("a peer's newer draft does not hide what it pushed before", { skip: OLD_GIT }, async t => {
+  const { change, push, stop, turn } = await withRemote(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await push("a");
+  await turn("a");
+  await change("a", "ONE\nTWO\nthree\n");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+});
+
+test("a commit pushed in the middle of a turn counts, and the one after it does not", { skip: OLD_GIT }, async t => {
+  const { change, push, stop } = await withRemote(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await push("a");
+  await change("a", "ONE\nTWO\nthree\n");
+  assert.equal(await stop("a"), "");
+  await change("b", "uno\ntwo\nthree\n");
+  await push("b");
+  asksAbout(await stop("b"), first);
+});

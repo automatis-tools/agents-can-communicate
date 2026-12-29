@@ -33,8 +33,8 @@ commit is somebody else's push.
 
 - The first end of a turn that finds a head pushed judges it, once. The push can come turns after its
   commits, after the person approved the work, and the person can push it between two turns.
-- The end of a turn also notes what the session left on its unfinished branch. When that is pushed later, a peer
-  sees it without another turn of the session.
+- The end of a turn also notes what the session left on its unfinished branch. A peer is asked about the newest of
+  those commits that a push brought to the remote, without another turn of the session: later drafts are left out.
 - What is uncommitted beside a pushed branch is the next work. Nobody is asked to commit it.
 - When the trial gives the pushed branch a new commit, the session is told to push that branch again
   where its user lets it push, without forcing.

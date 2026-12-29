@@ -232,6 +232,57 @@ test("what a branch took from the shared one is not a peer's change", async t =>
   assert.equal(await stop("a"), "");
 });
 
+test("a session that began before its peer closed is compared with what the peer left", { skip: OLD_GIT }, async t => {
+  const { hook, change, stop, say } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await hook("sessionEnd", "b");
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await hook("beforeTurn", "b", { sessionId: "native-late" });
+  await hook("sessionEnd", "a");
+  await change("b", "uno\ntwo\nthree\n");
+  await say("b", { native: "native-late" });
+  asksAbout(await stop("b", { sessionId: "native-late" }), first);
+});
+
+test("what a session left after it said ready keeps what it said ready", { skip: OLD_GIT }, async t => {
+  const { git, side, hook, write, change, stop, turn, say } = await local(t);
+  // The user's commit, which the session says is ready with its branch.
+  await hook("turnEnd", "a");
+  await write("a", "shared.txt", "ONE\ntwo\nthree\n");
+  await git(side.a, "commit", "-qam", "the user's");
+  await turn("a");
+  await say("a");
+  assert.equal(await stop("a"), "");
+  await turn("a");
+  const last = await change("a", "more\n", "other.txt");
+  assert.equal(await stop("a"), "");
+  await hook("sessionEnd", "a");
+  await change("b", "uno\ntwo\nthree\n");
+  await say("b");
+  asksAbout(await stop("b"), last);
+});
+
+test("a peer's branch made from this one hides none of its commits", { skip: OLD_GIT }, async t => {
+  const { git, side, change, stop, turn, say, state } = await local(t);
+  const first = await change("a", "ONE\ntwo\nthree\n");
+  await git(side.b, "merge", "-q", "--ff-only", first);
+  await change("b", "b\n", "b.txt");
+  assert.equal(await stop("b"), "");
+  await say("a");
+  assert.equal(await stop("a"), "");
+  assert.deepEqual(landings(await state()).map(item => [item.commit, item.files]), [[first, ["shared.txt"]]]);
+  // Also when the peer says its branch is ready first.
+  await turn("b");
+  await say("b");
+  await stop("b");
+  await turn("a");
+  const next = await change("a", "ONE\nTWO\nthree\n");
+  await say("a");
+  await stop("a");
+  assert.equal(landings(await state()).some(item => item.commit === next), true);
+});
+
 test("a session names the worktree of its branch, and only one it worked in", async t => {
   const { repo, base, side, git, hook, turn, say } = await local(t);
   assert.equal((await say("b", { cwd: base, worktree: side.b })).data.worktree, side.b);

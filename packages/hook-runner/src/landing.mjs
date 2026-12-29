@@ -68,6 +68,8 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
 // not one that a newer turn or an end has replaced, and whose hook began after the noted turn's hook began.
 // Without ids, only a session with no turn of this time.
 const ENDED_KEPT = 8;
+// The other sessions that were open when a turn began: work of one that ended since is still of this session's time.
+const MET_KEPT = 64;
 const startMissed = (entry, turnKey, calledAt) => !isTurn(entry?.turn, turnKey)
   && !(turnKey.turnId !== null && (entry?.ended ?? []).includes(turnKey.turnId))
   && !(entry?.turn && calledAt !== undefined && Date.parse(calledAt) <= Date.parse(entry.turn.began ?? entry.turn.at));
@@ -108,6 +110,7 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
     // A start noted at a tool call leaves a turn of this time noted meanwhile.
     change: (entry, all) => recovering && !startMissed(entry, { period, turnId }, note.calledAt) ? entry : ({ landed: [], wrote: [],
       since: at, places: [], checked: [], ...entry, at, where: dir, ended: endedOf(entry, turnId),
+      met: [...new Set([...entry?.met ?? [], ...open])].slice(-MET_KEPT),
       whereIn: first?.worktree ?? null,
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
       // over. Without both ids, nothing tells which turn a write was named in, and it stays.

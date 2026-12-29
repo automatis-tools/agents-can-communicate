@@ -28,11 +28,9 @@ const branchAt = async (worktree, here, shared) => {
 };
 
 /** The other sessions' branches, except `known`, that changed one of `files()`, committed or not. */
-export async function overlapping({ here, shared, state, sessionId, open, since, known, files }) {
+export async function overlapping({ here, shared, state, sessionId, isCurrent, known, files }) {
   const candidates = [];
-  // Work that was over before this session began is ordinary Git history.
-  const current = id => open.has(id) || Date.parse(state.sessions[id].at) >= Date.parse(since);
-  for (const worktree of placesOf({ here, state, ids: id => id !== sessionId && current(id) })) {
+  for (const worktree of placesOf({ here, state, ids: id => id !== sessionId && isCurrent(id, state.sessions[id].at) })) {
     if (candidates.length === PEERS_READ) break;
     const there = await branchAt(worktree, here, shared);
     if (there !== null && !known.includes(there.branch)) candidates.push(there);
@@ -42,10 +40,9 @@ export async function overlapping({ here, shared, state, sessionId, open, since,
   if (mine === null || mine.size === 0) return [];
   const shares = await Promise.all(candidates.map(async there => {
     // Without what the peer's branch took from the shared one or from this one.
-    const own = await readBranchCommits(there, { shared, peers: [here.head], limit: COMMITS_KEPT });
-    const theirs = [...own?.files ?? [],
-      ...Object.keys((await readUncommitted(there))?.marks ?? {})];
-    return theirs.some(file => mine.has(file));
+    const own = await readBranchCommits(there, { shared, except: [here.head], limit: COMMITS_KEPT });
+    const theirs = [...own?.files ?? [], ...Object.keys((await readUncommitted(there))?.marks ?? {})];
+    return theirs.some(file => mine.has(file)) ? there.branch : null;
   }));
-  return candidates.filter((_, index) => shares[index]).map(there => there.branch);
+  return shares.filter(branch => branch !== null);
 }
