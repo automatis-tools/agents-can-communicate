@@ -10,6 +10,15 @@
 - **A checked pair of branches is asked about again only when Git finds a conflict.** Before, any later
   change to a common file repeated the whole trial. See [Landing](docs/CLI.md#landing).
 
+| Development artifact | Value |
+|---|---|
+| Built from | `35959434b6db282a4005ae31c1c7b4f4cecb816b` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 751,246 bytes, 431 files |
+| sha256 | `7a495202ea78230cb6a89469cd3bef72186eb87eb613a891ed58f0fe6cbeb991` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing-when-ready-2026-12-29.md).
+
 ## 0.19.0 — release candidate
 
 This release carries the work merged to main after 0.18.0: #484, #485, #486 and #487. It keeps store
