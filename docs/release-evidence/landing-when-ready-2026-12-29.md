@@ -34,9 +34,9 @@ left on its unfinished branch, and it takes only a push of the branch itself for
 
 ## Development candidate
 
-- Source: clean commit `4c088bf446263bb912b9460016b2c9ad3c3f3aa4`.
-- `agents-can-communicate-0.19.0.tgz`, 758,619 bytes, 434 files.
-- SHA-256: `95f0a9efb706986b3dcdce7c54fe38825c223f95ac79925009e6c4eaf6d33bc2`.
+- Source: clean commit `39b25ed5842e1afb1eafd94334055959257879cc`.
+- `agents-can-communicate-0.19.0.tgz`, 758,667 bytes, 434 files.
+- SHA-256: `245ad11898ace3902e774a9f6c941e3bd8f90f30e771de77582bf828feb88860`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS, once for each case below. Two
