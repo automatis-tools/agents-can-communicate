@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — landing asks only about finished work
+## Unreleased — landing asks only about finished work, claims stop only where files are shared
 
 - **Landing waits until a branch is finished.** It used to take the end of every turn for the end of the
   work, so sessions that were still working on their branches were asked to commit and to try a merge each
@@ -14,15 +14,20 @@
   and a peer's changed the same file: once for each two branches, and an agent that still works on its branch
   only ends the turn. What a session left on its branch when it ended counts as finished. See
   [Landing](docs/CLI.md#landing).
+- **A file claimed in another worktree no longer stops a claim.** The same path there is another file. The claim
+  succeeds and names the peer. Sessions of one checkout, guarded claims and resources that are no files conflict
+  as before.
+- **`acc claim --wait <seconds>` claims a held resource as soon as it is released.** A session that asked for the
+  release and waited in its inbox was not told of it. See [Claims](docs/CLI.md#claims).
 
 | Development artifact | Value |
 |---|---|
-| Built from | `765f83d71dc510bfb95372adc58d326f82a68cc9` |
-| Tarball | `agents-can-communicate-0.19.0.tgz`, 758,740 bytes, 434 files |
-| sha256 | `4176919bd819b57f2eafeaaf147b5777ce66317c43bdf599256899286838ab75` |
+| Built from | `9c35b11996aa1a1d447aefae6c4d471313187434` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 761,256 bytes, 436 files |
+| sha256 | `430ab302d8bf763301b62e0813adc34e1a071975ab879b0382e8f3e67e1657eb` |
 
 The exact archive passed package verification. See
-[development evidence](docs/release-evidence/landing-when-ready-2026-12-29.md).
+[development evidence](docs/release-evidence/claims-across-checkouts-2026-12-30.md).
 
 ## 0.19.0 — release candidate
 
