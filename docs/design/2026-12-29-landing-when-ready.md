@@ -47,9 +47,9 @@ worktree with `--worktree`.
   branch. The next turn is new work, and its end is silent until the session says it again.
 - It speaks of the whole branch: also of what an earlier session or the user committed there, and of a branch
   whose turn's start no hook could measure in time. For a pushed branch ACC still counts only the commits it saw
-  the session make. A peer's commit that was
-  merged in, or that the peer was seen to make on another branch, stays the peer's. A name this branch had
-  at that time, as its reflog tells, is the same branch.
+  the session make. A commit a peer made
+  counts only where this branch's reflog tells it was made on it, also under another name. One that was merged in,
+  or that the branch was moved to, stays the peer's.
 - Said again without a new commit, it compares the branch with those that were finished since.
 - When the turn left its own changes uncommitted in that worktree, the session is asked to commit them.
 - The command takes the session's own pair from the hook header, like every command of a participant.

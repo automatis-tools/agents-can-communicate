@@ -256,23 +256,28 @@ export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   return { commits, files: await filesOf(git, commits) };
 }
 
+// How a branch's log tells that a rebase put the branch's own commits on another one.
+const REBASED = /^(?:rebase|pull)\b.*\bfinish(?:ed)?\)?: refs\/heads\/[^ ]+ onto ([0-9a-f]{40,64})$/;
+
 /**
- * Tells whether `name` was this branch's at `time`, from the renames in its own log: a branch that had
- * the name before or got it later is another one.
+ * Those of `commits` that were made on this branch, by whomever, as its own log tells: it stays with the branch when
+ * that is renamed, and tells a commit from a move to one that was made elsewhere.
  */
-export async function readNames({ git, branch }) {
-  const names = [{ name: branch, since: -Infinity, until: Infinity }];
-  const log = await git.attempt("log", "--walk-reflogs", "--date=unix", "--format=%gd%x1f%gs", branch, "--") ?? "";
-  for (const entry of log.split("\n")) {
-    const [, time, how, from, to] = /@\{(\d+)\}\x1fBranch: (renamed|copied) ([^ ]+) to ([^ ]+)$/.exec(entry) ?? [];
-    if (to !== names.at(-1).name) continue;
-    // The log has whole seconds.
-    names.at(-1).since = Number(time) * 1_000;
-    // What is older in a copy's log is the log of the branch it was copied from.
-    if (how === "copied") break;
-    names.push({ name: from, since: -Infinity, until: (Number(time) + 1) * 1_000 });
+export async function madeOnBranch({ git, branch }, commits) {
+  const log = entriesOf(await git.attempt("log", "-g", "--encoding=UTF-8", "--format=%H%x1f%gs", branch, "--") ?? "")
+    .map(entry => entry.split("\x1f"));
+  // What is older in a copy's log is the log of the branch it was copied from.
+  const copied = log.findIndex(([, what]) => what.startsWith("Branch: copied "));
+  const own = copied === -1 ? log : log.slice(0, copied), made = new Set();
+  const left = new Set(commits);
+  const take = commit => { if (left.delete(commit)) made.add(commit); };
+  for (const [commit, what] of own) if (WROTE.test(what)) take(commit);
+  for (const [commit, what] of own) {
+    const onto = REBASED.exec(what)?.[1];
+    if (left.size === 0) break;
+    if (onto !== undefined) entriesOf(await git.attempt("rev-list", "--ignore-missing", commit, `^${onto}`) ?? "").forEach(take);
   }
-  return (name, time) => names.some(item => item.name === name && time >= item.since && time < item.until);
+  return made;
 }
 
 /** The files `commits` changed; a merge counts with the files it resolved. */
@@ -286,13 +291,13 @@ export async function filesOf(git, commits) {
 export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
 
 /**
- * The commits of this branch that the shared one and `except` lack, newest first; with `ownLine` without those that
- * came in by a merge. Null where the shared branch is not known: then nothing tells where this branch begins.
+ * The commits of this branch that the shared one and `except` lack, newest first. Null where the shared branch is
+ * not known: then nothing tells where this branch begins.
  */
-export async function readBranchCommits({ git, branch }, { shared, except, ownLine = false }) {
+export async function readBranchCommits({ git, branch }, { shared, except }) {
   if (shared === null) return null;
   const bases = shared.ref ? [shared.ref] : shared.names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
-  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`, ...ownLine ? ["--first-parent"] : [],
+  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`,
     "HEAD", ...bases.filter(ref => ref !== branch).map(ref => `^${ref}`), ...except ? [`^${except}`] : []);
   return (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit));
 }

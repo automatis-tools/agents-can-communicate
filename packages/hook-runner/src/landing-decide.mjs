@@ -1,5 +1,5 @@
 import { changedBetween, changedSince, COMMITS_KEPT, contains, countMissing, filesMissingFrom, filesOf, hasBase, isPushedHead,
-  isSharedBranch, offersWork, pushedPart, readBranchCommits, readNames, readOwnCommits, readShared, readUncommitted, readWorktree,
+  isSharedBranch, madeOnBranch, offersWork, pushedPart, readBranchCommits, readOwnCommits, readShared, readUncommitted, readWorktree,
   readWritten, seesPushes, showsWithoutFetching } from "./landing-git.mjs";
 import { mergesCleanly } from "./landing-merge.mjs";
 import { overlapping } from "./landing-peers.mjs";
@@ -144,30 +144,18 @@ async function readPeers({ here, state, open, deadlineAt }) {
 
 /**
  * The commits of a branch that its session said is ready, whoever made them, with their files. A commit that another
- * session made stays that session's where it came in by a merge, or where that session was seen to make it on another
- * branch: this one was then made from that branch or moved forward to it. This branch under a name it had then is this one.
+ * session was seen to make counts only where it was made on this branch: one that came in by a merge, or that this
+ * branch was made from or moved forward to, stays that session's.
  */
 async function readDeclared({ here, shared, state, sessionId, wrote }) {
   const all = await readBranchCommits(here, { shared });
   if (all === null) return null;
-  const peers = Object.entries(state.sessions).filter(([id]) => id !== sessionId).map(([, item]) => item);
+  const peers = new Set(Object.entries(state.sessions).flatMap(([id, item]) => id === sessionId ? [] : item.wrote));
   // What this session was seen to make is its own, whoever else made the same.
-  const made = new Set(peers.flatMap(item => item.wrote));
-  for (const commit of wrote) made.delete(commit);
-  let commits = all;
-  if (all.some(commit => made.has(commit))) {
-    const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), wasThis = await readNames(here);
-    const onThis = new Set(), elsewhere = new Set();
-    for (const peer of peers) {
-      for (const record of [...peer.landed, ...peer.left]) {
-        if (record.commonDir !== here.commonDir) continue;
-        const seen = wasThis(record.branch, Date.parse(record.at)) ? onThis : elsewhere;
-        for (const commit of record.commits) if (peer.wrote.includes(commit)) seen.add(commit);
-      }
-    }
-    commits = all.filter(commit => !made.has(commit)
-      || (ownLine.has(commit) && (onThis.has(commit) || !elsewhere.has(commit))));
-  }
+  for (const commit of wrote) peers.delete(commit);
+  const theirs = all.filter(commit => peers.has(commit));
+  const onThis = theirs.length === 0 ? new Set() : await madeOnBranch(here, theirs);
+  const commits = all.filter(commit => !peers.has(commit) || onThis.has(commit));
   return { commits, files: await filesOf(here.git, commits) };
 }
 

@@ -363,8 +363,6 @@ test("a peer's commit stays the peer's also when its branch moved back or was co
 test("a branch a peer makes under an earlier name of this one is the peer's", { skip: OLD_GIT }, async t => {
   const { git, side, change, stop, say, state } = await local(t);
   await git(side.b, "branch", "-q", "-m", "side-b", "renamed");
-  // Git's log tells the time in seconds.
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   await git(side.a, "checkout", "-q", "-b", "side-b");
   const draft = await change("a", "ONE\ntwo\nthree\n");
   assert.equal(await stop("a"), "");
@@ -379,12 +377,26 @@ test("a branch that takes the name a peer's branch had does not take the peer's 
   const draft = await change("a", "ONE\ntwo\nthree\n");
   assert.equal(await stop("a"), "");
   await git(side.a, "branch", "-q", "-m", "side-a", "draft");
-  await new Promise(resolve => setTimeout(resolve, 1_100));
   await git(side.b, "branch", "-q", "-m", "side-b", "side-a");
   await git(side.b, "merge", "-q", "--ff-only", draft);
   await say("b");
   assert.equal(await stop("b"), "");
   assert.deepEqual(landings(await state()), [], "b made nothing");
+});
+
+test("what an earlier session rebased on this branch is this branch's, and what it was put on is not", { skip: OLD_GIT }, async t => {
+  const { git, side, hook, change, stop, say, state } = await local(t);
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await change("b", "b\n", "b.txt");
+  await change("b", "c\n", "c.txt");
+  await git(side.b, "rebase", "-q", draft);
+  assert.equal(await stop("b"), "");
+  await hook("sessionEnd", "b");
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  await say("b", { native: "native-next" });
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.deepEqual(landings(await state()).map(item => [...item.files].sort()), [["b.txt", "c.txt"]]);
 });
 
 test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
