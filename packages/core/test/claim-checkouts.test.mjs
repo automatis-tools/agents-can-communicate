@@ -58,12 +58,13 @@ test("one checkout, one that is not known, and what is not a file still conflict
   }
 });
 
-test("two spellings are one checkout only where the file system takes them for one", () => {
+test("two spellings of a path are one checkout only on Windows", () => {
   const at = checkoutRoot => ({ checkoutRoot }), claim = { resource: FILE, enforcement: "advisory" };
   assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "linux"), true);
-  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "darwin"), false);
-  assert.equal(isElsewhere(claim, at("C:\\work\\Repo"), at("c:/work/repo"), "win32"), false);
-  assert.equal(isElsewhere(claim, at("C:/work/a"), at("C:/work/b"), "win32"), true);
+  // A volume can tell the two apart here, and Git gives the name that is on the disk.
+  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "darwin"), true);
+  assert.equal(isElsewhere(claim, at("C:\\work\\Repo"), at("c:\\work\\repo"), "win32"), false);
+  assert.equal(isElsewhere(claim, at("C:\\work\\a"), at("C:\\work\\b"), "win32"), true);
 });
 
 test("a shared claim names who shares the file in another checkout too", async () => {

@@ -135,8 +135,8 @@ function claimConflicts(snapshot, session, now) {
     && isCurrentIntent(intent));
   if (mine === undefined) return [];
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId !== session.sessionId
-    && Date.parse(claim.expiresAt) > Date.parse(now) && !isElsewhere(claim, sessionOf(snapshot, claim.ownerSessionId), session)
-    && mine.resourceHints.some(hint => overlaps(hint, claim.resource)))
+    && Date.parse(claim.expiresAt) > Date.parse(now) && mine.resourceHints.some(hint => overlaps(hint, claim.resource))
+    && !isElsewhere(claim, sessionOf(snapshot, claim.ownerSessionId), session))
     .map(claim => ({ kind: "claim_conflict", priority: ATTENTION_PRIORITY.claim_conflict,
       sourceId: claim.claimId,
       summary: `${claim.resource} is claimed by ${claim.ownerSessionId}` }));
@@ -148,8 +148,8 @@ function claimContended(snapshot, session, now) {
     .filter(intent => intent.sessionId !== session.sessionId && isCurrentIntent(intent));
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId === session.sessionId
     && Date.parse(claim.expiresAt) > Date.parse(now)).flatMap(claim => {
-    const peer = peerIntents.find(intent => !isElsewhere(claim, session, sessionOf(snapshot, intent.sessionId))
-      && intent.resourceHints.some(hint => overlaps(hint, claim.resource)));
+    const peer = peerIntents.find(intent => intent.resourceHints.some(hint => overlaps(hint, claim.resource))
+      && !isElsewhere(claim, session, sessionOf(snapshot, intent.sessionId)));
     if (peer === undefined) return [];
     const participant = sessionOf(snapshot, peer.sessionId)?.participantId ?? "a peer";
     return [{ kind: "claim_contended", priority: ATTENTION_PRIORITY.claim_contended,
