@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { EXIT } from "@agents-can-communicate/protocol";
 
-import { isElsewhere } from "../src/claims.mjs";
+import { inOtherCheckouts } from "../src/claims.mjs";
 import { createCoordinationService } from "../src/service.mjs";
 import { createFakeClock, createFakeIds, createMemoryStore }
   from "../../../tests/helpers/memory-store.mjs";
@@ -59,12 +59,13 @@ test("one checkout, one that is not known, and what is not a file still conflict
 });
 
 test("two spellings of a path are one checkout only on Windows", () => {
-  const at = checkoutRoot => ({ checkoutRoot }), claim = { resource: FILE, enforcement: "advisory" };
-  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "linux"), true);
+  const other = (platform, one, two) => inOtherCheckouts({ checkoutRoot: one }, { checkoutRoot: two }, platform);
+  assert.equal(other("linux", "/work/Repo", "/work/repo"), true);
   // A volume can tell the two apart here, and Git gives the name that is on the disk.
-  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "darwin"), true);
-  assert.equal(isElsewhere(claim, at("C:\\work\\Repo"), at("c:\\work\\repo"), "win32"), false);
-  assert.equal(isElsewhere(claim, at("C:\\work\\a"), at("C:\\work\\b"), "win32"), true);
+  assert.equal(other("darwin", "/work/Repo", "/work/repo"), true);
+  assert.equal(other("win32", "C:\\work\\Repo", "c:\\work\\repo"), false);
+  assert.equal(other("win32", "C:\\work\\repo", "C:/work/repo"), false);
+  assert.equal(other("win32", "C:\\work\\a", "C:\\work\\b"), true);
 });
 
 test("a shared claim names who shares the file in another checkout too", async () => {

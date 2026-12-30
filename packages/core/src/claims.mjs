@@ -30,19 +30,23 @@ export function overlaps(left, right) {
   return covers(a, b) || covers(b, a);
 }
 
-// Git gives a checkout as the disk spells it, but on Windows a path can come in another case.
-const checkoutOf = (session, platform) => platform === "win32" ? session?.checkoutRoot?.toLowerCase()
-  : session?.checkoutRoot ?? undefined;
+// Git gives a checkout as the disk spells it, but on Windows a path can come in another case or with other slashes.
+const checkoutOf = (session, platform) => platform === "win32"
+  ? session?.checkoutRoot?.replaceAll("\\", "/").toLowerCase() : session?.checkoutRoot ?? undefined;
+
+/** Whether two sessions are known to work in different checkouts. */
+export function inOtherCheckouts(one, other, platform = process.platform) {
+  const first = checkoutOf(one, platform), second = checkoutOf(other, platform);
+  return first !== undefined && second !== undefined && first !== second;
+}
 
 /**
- * Whether a peer's claim is on files of another checkout than `session` works in: the same path there is another
- * file. A guarded claim was asked to stop every peer's writes, so it holds everywhere.
+ * Whether a claim is on the files of its owner's checkout only: the same path in another checkout is another file.
+ * A guarded claim was asked to stop every peer's writes, so it holds everywhere.
  */
-export function isElsewhere(claim, owner, session, platform = process.platform) {
-  if (!claim.resource.startsWith("file:") || claim.enforcement === "guarded") return false;
-  const one = checkoutOf(owner, platform), other = checkoutOf(session, platform);
-  return one !== undefined && other !== undefined && one !== other;
-}
+export const holdsInOneCheckout = claim => claim.resource.startsWith("file:") && claim.enforcement !== "guarded";
+
+export const isElsewhere = (claim, owner, session) => holdsInOneCheckout(claim) && inOtherCheckouts(owner, session);
 
 const isLive = (claim, now) => Date.parse(claim.expiresAt) > Date.parse(now);
 
