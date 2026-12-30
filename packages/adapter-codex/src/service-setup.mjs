@@ -30,6 +30,11 @@ const shapeOf = (stat, directory) => (stat.isSymbolicLink() ? "a symbolic link"
 const unsafeFacts = error => (typeof error?.unsafePath === "string"
   ? { unsafePath: error.unsafePath, unsafeWriters: error.unsafeWriters, unsafeRepair: error.unsafeRepair ?? null,
     ...(typeof error.unsafeShape === "string" ? { unsafeShape: error.unsafeShape } : {}) } : {});
+// A system call that failed without a reason of ACC's own, such as EPERM on a
+// path: which call, on what and why.
+const failedCall = error => (typeof error?.code === "string" && typeof error.syscall === "string"
+  ? { failedCall: { code: error.code, syscall: error.syscall,
+    path: typeof error.path === "string" ? error.path : null } } : {});
 // The first CLI measured installing the daemon's own package in a home that
 // has none (2026-09-26; again on 0.159.0, 2026-09-29).
 const SELF_INSTALL_MINIMUM = "0.157.1";
@@ -59,6 +64,9 @@ function report(state, reasonCode, facts = {}) {
       ? `Another account can change the Codex service file ${facts.unsafePath} (${facts.unsafeWriters.join(", ")}); `
         + (typeof facts.unsafeRepair === "string" ? `run ${facts.unsafeRepair}` : "remove that write access")
         + ", then retry acc install"
+    : facts.failedCall
+      ? `Codex service preparation failed: ${facts.failedCall.syscall} answered ${facts.failedCall.code}`
+        + `${facts.failedCall.path === null ? "" : ` for ${facts.failedCall.path}`}; check it, then retry acc install`
     : diagnostics[reasonCode] ?? `Codex service preparation could not verify ${reasonCode}; inspect the vendor service and retry acc install` };
 }
 
@@ -243,7 +251,8 @@ export function createCodexServiceSetup({ run = runMaintenanceCommand, probe = p
       return await verify(paths, facts);
     } catch (error) {
       const reason = error.reasonCode ?? "service_inspection_failed";
-      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason, unsafeFacts(error));
+      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason,
+        { ...unsafeFacts(error), ...(error.reasonCode ? {} : failedCall(error)) });
     }
   }
   async function preparePrerequisite(context, plan, consent, download) {

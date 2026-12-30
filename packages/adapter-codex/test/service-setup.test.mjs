@@ -442,3 +442,16 @@ test("a service path of the wrong kind is refused with its path and kind", async
   assert.equal(plan.unsafeShape, "not a directory");
   assert.equal(plan.diagnostic, `The Codex service path ${control} is not a directory; inspect it, then retry acc install`);
 });
+
+test("a system call that fails during inspection is named with its path and code", async t => {
+  const f = await serviceFixture(t, { binLayout: true });
+  const denied = Object.assign(new Error("EPERM: operation not permitted"),
+    { code: "EPERM", syscall: "lstat", path: f.codexHome });
+  const setup = createCodexServiceSetup({ run: f.run, probe: f.probe,
+    fs: { realpath, lstat: async file => { if (file === f.codexHome) throw denied; return lstat(file); } } });
+  const plan = await setup.inspectNativeServiceSetup(f.context);
+  assert.equal(plan.state, "blocked");
+  assert.equal(plan.reasonCode, "service_inspection_failed");
+  assert.deepEqual(plan.failedCall, { code: "EPERM", syscall: "lstat", path: f.codexHome });
+  assert.ok(plan.diagnostic.includes(`lstat answered EPERM for ${f.codexHome}`), plan.diagnostic);
+});
