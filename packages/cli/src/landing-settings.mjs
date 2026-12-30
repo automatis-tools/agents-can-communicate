@@ -7,6 +7,16 @@ import { renameReplacing, withWriterMutex } from "@agents-can-communicate/storag
 export const landingDir = root => path.join(root, "landing");
 const settingsFile = root => path.join(landingDir(root), "settings.json");
 
+export const landingStateFile = root => path.join(landingDir(root), "state.json");
+
+/** What the sessions noted for landing, as it is written; null where nothing is, or nothing that can be read. */
+export async function readLandingState(root) {
+  try { return JSON.parse(await readFile(landingStateFile(root), "utf8")); } catch (error) {
+    if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 /** A small private JSON file, replaced in one step so a reader never sees half of it. */
 export async function writeLandingFile(file, value) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });

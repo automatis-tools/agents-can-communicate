@@ -6,7 +6,7 @@ const ON = "ACC landing is on for this repository: sessions that work on it at t
 // is named only when its path holds nothing but a path's characters (landing-places.mjs), and then as
 // a name a directory was given: whoever made the directory chose its words.
 export const whereText = worktree => `in your worktree at \`${worktree}\` (only a directory name)`;
-export function trialText({ commit, files, worktree }, uncommitted) {
+export function trialText({ commit, files, worktree, pushed = false }, uncommitted) {
   // The whole id: a fetched tag can have a shortened one as its name.
   return `${ON}Another session finished a different task in this repository and committed it as ${commit}. `
     + `You both changed ${files === 1 ? "one file" : `${files} files`} ${whereText(worktree)}. Keep your branch apart `
@@ -40,8 +40,17 @@ export function trialText({ commit, files, worktree }, uncommitted) {
     + "the temporary worktree. Whenever your branch holds "
     + `that commit or needs it to work, say in your answer and in your pull request that ${commit} must be merged `
     + "before your branch. "
+    + `${pushed ? "Your branch is pushed already: if this gave it a commit, push that same branch again, without "
+      + "forcing, where your user lets you push, or say in your answer that it is not pushed. " : ""}`
     + "Do not push or change another branch for this.";
 }
+
+// Asked once for two branches, so an agent that still works on its own has nothing to do but end its turn.
+export const readyText = worktree => "ACC landing: another session changed the same files as you on a branch of its own in "
+  + `this repository. If your branch ${whereText(worktree)} is finished, commit it and run \`acc landing ready --worktree `
+  + `${worktree}\` with the arguments of your ACC hook header: ACC then checks whether the two merge. If you still work on `
+  + "it, or your user still has to check it, do nothing: end your turn without repeating your answer. ACC does not ask "
+  + "this again about these two branches.";
 
 export const commitText = worktree => `${ON}Before you finish: other sessions work in this repository on their own `
   + `tasks and will build on your result. Commit your work on your current branch ${whereText(worktree)}, without files `

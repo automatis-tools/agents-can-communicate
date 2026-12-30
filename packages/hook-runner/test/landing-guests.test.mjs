@@ -87,10 +87,11 @@ test("a session that ended before the turn began is no guest", async t => {
 });
 
 test("a guest that comes while the end of a turn is decided counts", async t => {
-  const { root, side, write, state } = await repository(t);
+  const { root, side, write, state, ready } = await repository(t);
   const [a, b] = await Promise.all(["a", "b"].map(name => loadSessionBinding({ runtimeDir: root, harnessSessionId: `native-${name}` })
     .then(binding => binding.accSessionId)));
   await write("a", "shared.txt", "a's\n");
+  await ready("a");
   const file = path.join(root, "landing", "state.json");
   const end = now => landTurn({ root, deadlineAt: Date.now() + 600_000, sessionId: a, cwd: side.a, canHold: true,
     period: Object.values(sessions)[0].turn.period, openSessions: async () => [{ sessionId: b, checkoutRoot: side.b }], clock: { now } });

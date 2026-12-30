@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — landing asks only about finished work
+
+- **Landing waits until a branch is finished.** It used to take the end of every turn for the end of the
+  work, so sessions that were still working on their branches were asked to commit and to try a merge each
+  time a peer committed. A session is now asked for neither until its branch is pushed or it says the branch is
+  ready, and only about a peer's branch that is finished too. ACC reads a push from the remote-tracking
+  branches.
+- **`acc landing ready` is for a branch that is merged without a push.** In a local repository only the session
+  knows when it is finished. ACC tells it of the command once, where the repository has several worktrees and
+  Git shows no push.
+- **A session that can have forgotten to say it is asked once.** Where Git shows no push, that is when its branch
+  and a peer's changed the same file: once for each two branches, and an agent that still works on its branch
+  only ends the turn. What a session left on its branch when it ended counts as finished. See
+  [Landing](docs/CLI.md#landing).
+
+| Development artifact | Value |
+|---|---|
+| Built from | `765f83d71dc510bfb95372adc58d326f82a68cc9` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 758,740 bytes, 434 files |
+| sha256 | `4176919bd819b57f2eafeaaf147b5777ce66317c43bdf599256899286838ab75` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/landing-when-ready-2026-12-29.md).
+
 ## 0.19.0 — release candidate
 
 This release carries the work merged to main after 0.18.0: #484, #485, #486 and #487. It keeps store

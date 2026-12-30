@@ -11,6 +11,8 @@ import { hermeticEnv, installedGit } from "@agents-can-communicate/cli/hook-supp
 // More changed files than this is a tree nobody edited by hand: an unpacked
 // archive, a build. It is not compared file by file.
 const FILES_COMPARED = 2_000;
+// The most of a session's commits, or of a branch's, that are kept and looked at.
+export const COMMITS_KEPT = 500;
 // More common files than this are not looked up one by one in the branch's history.
 const FILES_LOOKED_UP = 50;
 // Only this goes back to Git as an argument.
@@ -107,6 +109,76 @@ export async function readShared({ git }) {
 export const isSharedBranch = (branch, shared) => shared === null
   || shared.names.includes(branch.replace(/^refs\/heads\//, ""));
 
+/**
+ * Whether Git shows here what was pushed: a remote whose branches it all keeps as remote-tracking ones,
+ * which a push updates. A clone of a single branch keeps only that one, so a push of another is not seen.
+ */
+export async function seesPushes({ git }) {
+  const found = await git.ask("config", "--null", "--get-regexp", "^remote\\..*\\.fetch$") ?? "";
+  return found.split("\0").some(entry => /\n\+?refs\/heads\/\*:refs\/remotes\//.test(entry));
+}
+
+// What `*` stands for in the refspec side `pattern` where it matches `ref`: "" without one, null where it does not match.
+function starIn(pattern, ref) {
+  const [before, after] = pattern.split("*");
+  if (after === undefined) return pattern === ref ? "" : null;
+  return ref.length >= before.length + after.length && ref.startsWith(before) && ref.endsWith(after)
+    ? ref.slice(before.length, ref.length - after.length) : null;
+}
+
+// The ref that the fetch settings `specs` of a remote give its branch `ref`: undefined where they leave it out.
+function trackedAs(specs, ref) {
+  let tracked;
+  for (const spec of specs) {
+    if (spec.startsWith("^")) {
+      if (starIn(spec.slice(1), ref) !== null) return undefined;
+      continue;
+    }
+    const [from, to] = spec.replace(/^\+/, "").split(":");
+    // One without a destination only fetches.
+    const star = tracked === undefined && to ? starIn(from, ref) : null;
+    if (star !== null) tracked = to.replace("*", () => star);
+  }
+  return tracked;
+}
+
+// Where a push of `branch` shows when Git can tell no destination: as the branch of the same name on the remote it
+// pushes to. A remote with push settings of its own sends it elsewhere, which this clone does not see.
+async function sameNameRef({ git }, branch, named) {
+  const remotes = named ? [named] : (await git.attempt("remote") ?? "").split("\n").filter(Boolean);
+  const remote = remotes.length === 1 ? remotes[0] : "origin";
+  const all = async key => (await git.ask("config", "--null", "--get-all", `remote.${remote}.${key}`) ?? "").split("\0").filter(Boolean);
+  return (await all("push")).length > 0 ? undefined : trackedAs(await all("fetch"), branch);
+}
+
+// The remote-tracking refs a push of `branch` moves, those there are: its push destination and its upstream. A commit
+// that someone pushed as another branch or to another remote is not this one's push. `which` can ask for those at
+// one commit.
+async function pushRefs(here, branch, ...which) {
+  if (!branch?.startsWith("refs/heads/")) return [];
+  // A pattern also matches what is below it, such as `topic/review`.
+  const rows = async (...args) => (await here.git.attempt("for-each-ref", ...args) ?? "").split("\n");
+  const own = (await rows("--format=%(refname)%1f%(push)%1f%(upstream)%1f%(push:remotename)", branch))
+    .find(row => row.startsWith(`${branch}\x1f`));
+  if (own === undefined) return [];
+  const [, to, upstream, remote] = own.split("\x1f");
+  const wanted = [to || await sameNameRef(here, branch, remote), upstream].filter(ref => ref?.startsWith("refs/remotes/"));
+  return wanted.length === 0 ? [] : (await rows(...which, "--format=%(refname)", ...wanted)).filter(ref => wanted.includes(ref));
+}
+/** Whether the branch here is pushed as it is, as far as this clone knows. */
+export const isPushedHead = async here => (await pushRefs(here, here.branch, `--points-at=${here.head}`)).length > 0;
+
+/** What a push of a peer's branch brought to a remote of its `commit` and its older `commits`: the newest, or null. */
+export async function pushedPart({ git }, { branch, commit, commits }) {
+  const refs = await pushRefs({ git }, branch);
+  const known = [commit, ...commits].filter(id => COMMIT_ID.test(id));
+  if (refs.length === 0 || known.length === 0) return null;
+  const list = async (...args) => new Set((await git("rev-list", "--ignore-missing", ...args)).split("\n"));
+  // Git can have removed a commit that no branch holds any more.
+  const [there, lacking] = await Promise.all([list("--no-walk", ...known), list(...known, "--not", ...refs)]);
+  return known.find(id => there.has(id) && !lacking.has(id)) ?? null;
+}
+
 /** Settings that stop `git status` from running a filter this repository itself configured. */
 async function withoutOwnFilters(git) {
   const found = (await git.ask("config", "--null", "--show-scope", "--get-regexp",
@@ -184,7 +256,36 @@ export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
   return { commits, files: await filesOf(git, commits) };
 }
 
-async function filesOf(git, commits) {
+// How a branch's log tells that a rebase put the branch's own commits on another one.
+const REBASED = /^(?:rebase|pull)\b.*\bfinish(?:ed)?\)?: refs\/heads\/[^ ]+ onto ([0-9a-f]{40,64})$/;
+
+/**
+ * Those of `commits` that were made on this branch, by whomever, as its own log tells: it stays with the branch when
+ * that is renamed, and tells a commit from a move to one that was made elsewhere.
+ */
+export async function madeOnBranch({ git, branch }, commits) {
+  const log = entriesOf(await git.attempt("log", "-g", "--encoding=UTF-8", "--format=%H%x1f%gs", branch, "--") ?? "")
+    .map(entry => entry.split("\x1f"));
+  // What is older in a copy's log is the log of the branch it was copied from.
+  const copied = log.findIndex(([, what]) => what.startsWith("Branch: copied "));
+  const own = copied === -1 ? log : log.slice(0, copied), made = new Set();
+  const left = new Set(commits);
+  const take = commit => { if (left.delete(commit)) made.add(commit); };
+  for (const [commit, what] of own) if (WROTE.test(what)) take(commit);
+  for (const [index, [commit, what]] of own.entries()) {
+    const onto = REBASED.exec(what)?.[1], before = own[index + 1]?.[0];
+    if (left.size === 0) break;
+    // A rebase leaves a commit as it is where it can: what the branch had before was not made by it, nor what a
+    // merge in it brought in. Git can have dropped the older entries: then the rebase tells the most there is.
+    if (onto === undefined) continue;
+    entriesOf(await git.attempt("rev-list", "--ignore-missing", "--first-parent", commit, `^${onto}`,
+      ...before === undefined ? [] : [`^${before}`]) ?? "").forEach(take);
+  }
+  return made;
+}
+
+/** The files `commits` changed; a merge counts with the files it resolved. */
+export async function filesOf(git, commits) {
   if (commits.length === 0) return [];
   return [...new Set(names(await git("show", "--format=", "--name-only", "-z", "--no-renames",
     "--no-ext-diff", "--cc", ...commits)))];
@@ -192,6 +293,18 @@ async function filesOf(git, commits) {
 
 /** Whether `commit` and HEAD have a common ancestor, without which Git merges nothing. */
 export const hasBase = async ({ git, head }, commit) => line(await git.attempt("merge-base", head, commit)) !== null;
+
+/**
+ * The commits of this branch that the shared one and `except` lack, newest first. Null where the shared branch is
+ * not known: then nothing tells where this branch begins.
+ */
+export async function readBranchCommits({ git, branch }, { shared, except }) {
+  if (shared === null) return null;
+  const bases = shared.ref ? [shared.ref] : shared.names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
+  const text = await git.attempt("rev-list", "--ignore-missing", `--max-count=${COMMITS_KEPT}`,
+    "HEAD", ...bases.filter(ref => ref !== branch).map(ref => `^${ref}`), ...except ? [`^${except}`] : []);
+  return (text ?? "").split("\n").filter(commit => COMMIT_ID.test(commit));
+}
 
 /** The files changed by those of `commits` that `tip` has and `other` lacks. */
 export async function filesMissingFrom({ git }, commits, tip, other) {

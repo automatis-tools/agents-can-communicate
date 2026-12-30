@@ -1,7 +1,8 @@
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 
-import { landingDir, readLandingPeriod, withLandingWriter, writeLandingFile } from "@agents-can-communicate/cli/hook-support";
+import { landingStateFile, readLandingPeriod, readLandingState, withLandingWriter,
+  writeLandingFile } from "@agents-can-communicate/cli/hook-support";
 
 import { checksOf, decide } from "./landing-decide.mjs";
 import { nearestCheckout, readWorktree } from "./landing-git.mjs";
@@ -25,12 +26,8 @@ import { realDir } from "./landing-writes.mjs";
 const KEEP_MS = 30 * 24 * 3_600_000;
 const TRIES = 5;
 
-const stateFile = root => path.join(landingDir(root), "state.json");
-
-async function readState(root) {
-  let value;
-  try { value = JSON.parse(await readFile(stateFile(root), "utf8")); }
-  catch (error) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; }
+export async function readState(root) {
+  const value = await readLandingState(root);
   const sessions = value?.sessions !== null && typeof value?.sessions === "object" ? value.sessions : {};
   return { landings: Number.isSafeInteger(value?.landings) ? value.landings : 0,
     sessions: Object.fromEntries(Object.entries(sessions).map(([id, item]) => [id, entryOf(item)])) };
@@ -52,10 +49,14 @@ async function publish({ root, clock, deadlineAt, sessionId, change, visits = []
     const kept = Object.entries(state.sessions).filter(([id, item]) => id !== sessionId && Date.parse(item?.at) >= oldest)
       .map(([id, item]) => [id, visitedIn(item, visits)]);
     const sessions = { ...Object.fromEntries(kept), [sessionId]: change(state.sessions[sessionId], state.sessions) };
-    await writeLandingFile(stateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
+    await writeLandingFile(landingStateFile(root), { landings: state.landings + (landing ? 1 : 0), sessions });
     return sessions;
   }, { clock, deadlineAt });
 }
+
+/** Note that the session was told how to say its branch is ready, or that a new context has to be told again. */
+export const noteHinted = ({ root, clock, deadlineAt, sessionId, hinted }) => publish({ root, clock, deadlineAt, sessionId,
+  change: entry => entry === undefined ? entry : { ...entry, hinted } });
 
 // A start that was noted for another turn says nothing about this one. No start is noted
 // while landing is off, so one from before that is of another turn. While it is on, two ids
@@ -67,6 +68,8 @@ const isTurn = (turn, { period, turnId }) => Boolean(turn) && turn.period === pe
 // not one that a newer turn or an end has replaced, and whose hook began after the noted turn's hook began.
 // Without ids, only a session with no turn of this time.
 const ENDED_KEPT = 8;
+// The other sessions that were open when a turn began: work of one that ended since is still of this session's time.
+const MET_KEPT = 64;
 const startMissed = (entry, turnKey, calledAt) => !isTurn(entry?.turn, turnKey)
   && !(turnKey.turnId !== null && (entry?.ended ?? []).includes(turnKey.turnId))
   && !(entry?.turn && calledAt !== undefined && Date.parse(calledAt) <= Date.parse(entry.turn.began ?? entry.turn.at));
@@ -107,6 +110,7 @@ async function noteTurnStart({ turnId = null, recovering = false, ...note }) {
     // A start noted at a tool call leaves a turn of this time noted meanwhile.
     change: (entry, all) => recovering && !startMissed(entry, { period, turnId }, note.calledAt) ? entry : ({ landed: [], wrote: [],
       since: at, places: [], checked: [], ...entry, at, where: dir, ended: endedOf(entry, turnId),
+      met: [...new Set([...entry?.met ?? [], ...open])].slice(-MET_KEPT),
       whereIn: first?.worktree ?? null,
       // A new turn ends the client's turn before it, also one interrupted without an end: its calls are
       // over. Without both ids, nothing tells which turn a write was named in, and it stays.
@@ -261,6 +265,9 @@ async function noteToolCall(call) {
 
 export { noteTurnStart, noteToolCall };
 
+const ofBranch = (one, other) => one.branch === other.branch && one.commonDir === other.commonDir;
+const replacing = (records, newer) => keepLandings([...records.filter(item => !newer.some(other => ofBranch(other, item))), ...newer]);
+
 /**
  * Decide the end of a turn: the text that holds it open, or null when it may end.
  *
@@ -289,11 +296,12 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
     if (!isTurn(mine?.turn, { period, turnId }) || mine.turn.at !== began) return null;
     const at = clock.now();
     let wrote = mine.wrote, text = null, request = null;
-    const landings = [], heads = new Map();
+    const landings = [], lefts = [], heads = new Map();
     // Each place in the order the turn came to it, those it worked in before those it only measured;
     // the first one with something to ask holds the turn.
     for (const place of [...mine.turn.places.filter(item => !item.measured), ...mine.turn.places.filter(item => item.measured)]) {
-      if (!place.start || place.visited) continue;
+      const said = (mine.turn.ready ?? []).some(item => samePlace(item.worktree, place.worktree));
+      if ((!place.start && !said) || place.visited) continue;
       const here = await readWorktree(place.worktree, deadlineAt).catch(() => null);
       if (here === null || !samePlace(here.worktree, place.worktree)) continue;
       heads.set(place.worktree, here);
@@ -303,6 +311,7 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
       if (text !== null) break;
       wrote = result.wrote ?? wrote;
       if (result.landing) landings.push(result.landing);
+      if (result.left) lefts.push(result.left);
     }
     // The checks leave time to record what the turn found.
     const pairs = text !== null ? [] : await checksOf(mine.turn.requests, heads, shareOf(deadlineAt));
@@ -310,11 +319,13 @@ export async function landTurn({ root, clock, deadlineAt, sessionId, period, tur
     // allowed to end is over: a later end without a start of its own is not judged by it. The turn's
     // commits become the session's only when it may end.
     const change = known => text !== null
-      ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] } }
-      : { ...known, wrote, turn: null, ended: endedOf(known), checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
-        landed: keepLandings([...known.landed.filter(item => !landings.some(landing =>
-          landing.branch === item.branch && landing.commonDir === item.commonDir)), ...landings]) };
-    if (await publish({ root, clock, deadlineAt, sessionId, landing: landings.length > 0, decidedOn: state, period,
+      ? { ...known, turn: { ...known.turn, requests: [...known.turn.requests, request] },
+        ...request.nudged && { nudged: [...known.nudged ?? [], ...request.nudged].slice(-CHECKED_KEPT) } }
+      : { ...known, at, wrote, turn: null, ended: endedOf(known), checked: [...known.checked, ...pairs].slice(-CHECKED_KEPT),
+        landed: replacing(known.landed, landings),
+        // A branch that landed is no longer one the session left unfinished.
+        left: replacing(known.left, lefts).filter(item => !landings.some(landing => ofBranch(landing, item))) };
+    if (await publish({ root, clock, deadlineAt, sessionId, landing: landings.length + lefts.length > 0, decidedOn: state, period,
       change }) !== null) return text;
     if (await readLandingPeriod(root) !== period) return null;
   }

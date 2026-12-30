@@ -211,7 +211,8 @@ test("a hanging file ends itself before the parent deadline, and its failure is 
   `);
   let output = "";
   const result = await runTestBatch([file], { cwd: repo,
-    env: environment({ ACC_TEST_FILE_TIMEOUT_MS: "3000", ACC_TEST_FORCE_EXIT: "0" }),
+    // The file ends itself 3 s after its start, and the parent acts a minute after it.
+    env: environment({ ACC_TEST_FILE_TIMEOUT_MS: "63000", ACC_TEST_FILE_AHEAD_MS: "60000", ACC_TEST_FORCE_EXIT: "0" }),
     report: path.join(root, "timings.jsonl"),
     output: { write: chunk => { output += chunk; } }, errorOutput: { write: chunk => { output += chunk; } },
   });

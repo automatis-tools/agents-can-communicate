@@ -86,7 +86,7 @@ export function entryOf(item) {
       ? [{ worktree: home.checkout, commonDir: home.commonDir }] : [];
   const turn = item.turn && typeof item.turn === "object"
     ? { requests: [], ...item.turn, places: Array.isArray(item.turn.places) ? item.turn.places : [] } : null;
-  return { landed: [], wrote: [], ...item, places, checked: Array.isArray(item.checked) ? item.checked : [], turn };
+  return { landed: [], left: [], wrote: [], ...item, places, checked: Array.isArray(item.checked) ? item.checked : [], turn };
 }
 
 /** The first version's home, for its readers: a session's first place. */

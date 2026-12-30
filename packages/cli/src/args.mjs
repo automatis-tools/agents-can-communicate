@@ -56,8 +56,10 @@ export const COMMANDS = Object.freeze({
   // inside a handler that has already decided what to do.
   config: { required: [], optional: [], subcommands: ["init", "validate"],
     subcommandOptions: { init: { flags: ["yes", "force"] }, validate: { flags: [] } } },
-  // A person's choice for this workspace: it lets ACC hold a session's turn open.
-  landing: { required: [], optional: [], subcommands: ["on", "off", "status"] },
+  // `on` and `off` are a person's choice for this workspace: it lets ACC hold a session's turn open.
+  // `ready` is a session's own word about its branch, so it takes that session's pair.
+  landing: { required: [], optional: [], subcommands: ["on", "off", "status", "ready"],
+    subcommandOptions: { ready: { optional: ["session", "generation", "worktree"] } } },
   // No `--yes`: neither of these ever asked, so the flag agreed to nothing. It
   // was accepted and read by nobody, which is a promise that a confirmation
   // exists to be skipped.

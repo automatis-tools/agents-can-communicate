@@ -12,7 +12,7 @@ import { loadOwnership, readInstalledLivePolicyState }
   from "@agents-can-communicate/installer/hook-support";
 import { AccError, createId } from "@agents-can-communicate/protocol";
 import { openFilesystemStore } from "@agents-can-communicate/storage-filesystem";
-import { clearPin, createGitProbe, enterLandingPeriod, resolveHookWorkspace, platformDataHome,
+import { clearPin, createGitProbe, enterLandingPeriod, isLandingOn, resolveHookWorkspace, platformDataHome,
   runtimePaths, writePin as writeRuntimePin }
   from "@agents-can-communicate/cli/hook-support";
 
@@ -21,7 +21,8 @@ import { ownExecutable, probeClientVersion as defaultProbeClientVersion, probeEx
   from "./client-version.mjs";
 import { bindNative, callRelease, nativeActivationHintFor, nativeDiagnosticDeadline }
   from "./native-attempt.mjs";
-import { landTurn, noteToolCall, noteTurnStart } from "./landing.mjs";
+import { landTurn, noteHinted, noteToolCall, noteTurnStart, readState } from "./landing.mjs";
+import { landingHint } from "./landing-hint.mjs";
 import { readProcessTable as defaultReadProcessTable } from "./process-table.mjs";
 import { isNativeOwnerRetired, retiredNativeOwners, retireNativeOwner, withSessionLifecycle } from "./session-lifecycle.mjs";
 import { appendStartOwner, appendToolOwner, assertOwnerQuotable, ownerHeader, ownerOnlyOutcome }
@@ -264,7 +265,7 @@ async function openContext({ event, adapterId, dataHome, runtime, env, deadline 
 // `render` is how the projected text reaches this client: before a turn it is
 // the adapter's context envelope, at the end of one it is a continuation.
 async function projectTurn({ binding, context, adapter, adapterId, render = null,
-  activationHint = null, activationNotice = null, repeats = true }) {
+  activationHint = null, activationNotice = null, landingHint: landingLine = null, repeats = true }) {
   // One read of the store serves the whole projection. Sync and next-turn
   // delivery each read every message and receipt the workspace held, twice a
   // prompt, and nothing is written between the two (#298).
@@ -312,10 +313,14 @@ async function projectTurn({ binding, context, adapter, adapterId, render = null
     : ownerHeader(binding, context.workspaceCwd, context.workspaceRef);
   const hintFits = activationHint !== null
     && byteLength(header) + 1 + byteLength(activationHint) <= totalBudget / 2;
-  const owner = hintFits ? `${header}\n${activationHint}` : header;
+  const asked = hintFits ? `${header}\n${activationHint}` : header;
+  const landingFits = landingLine !== null && header !== ""
+    && byteLength(asked) + 1 + byteLength(landingLine) <= totalBudget / 2;
+  const owner = landingFits ? `${asked}\n${landingLine}` : asked;
   const ownerOnly = () => owner === "" ? { stdout: "" } : ownerOnlyOutcome(inject, owner, totalBudget);
   const withHint = (outcome, attached) => ({ ...outcome,
-    activationHintIncluded: attached === true && outcome.stdout !== "" });
+    activationHintIncluded: attached === true && outcome.stdout !== "",
+    landingHintIncluded: landingFits && outcome.stdout?.includes("ACC landing:") });
   // The ask's line for the user travels with its line for the model, or not
   // at all: the adapter shows it where the client shows a hook's message.
   const notice = hintFits && activationNotice !== null ? { userMessage: activationNotice } : null;
@@ -515,6 +520,20 @@ async function openBeside({ context, sessionId }) {
   const bound = new Set((await listSessionBindings({ runtimeDir: context.paths.root }))
     .map(item => item.accSessionId));
   return others.filter(item => !item.closed || bound.has(item.sessionId));
+}
+
+/** What a session is told about landing at the start of a turn; a failure tells nothing. */
+async function hintFor({ context, event, binding, deadlineAt }) {
+  try {
+    const { root } = context.paths;
+    if (event.permissionMode === "plan" || !await isLandingOn(root)) return null;
+    return await landingHint({ entry: (await readState(root)).sessions[binding.accSessionId], cwd: event.cwd, deadlineAt });
+  } catch { return null; }
+}
+
+async function forgetHint({ context, clock, binding, deadlineAt }) {
+  const { root } = context.paths, sessionId = binding.accSessionId;
+  if ((await readState(root)).sessions[sessionId]?.hinted) await noteHinted({ root, clock, deadlineAt, sessionId, hinted: false });
 }
 
 /**
@@ -989,13 +1008,15 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
         if (binding.clientPid !== launchPid || await isNativeOwnerRetired(owner)) return {};
       }
       mark("handling the event");
+      const hint = event.kind !== "beforeTurn" || binding === null || adapter.ownerArguments === false ? null
+        : await hintFor({ context, event, binding, deadlineAt: Math.min(Date.now() + budgetMs * 0.2, deadline) });
       // The raw payload goes to a handler only to be handed back to the adapter
       // that produced it; nothing in core reads it.
       const result = handler === undefined ? {} : await handler({ context, adapter, adapterId,
         event: launched ? { ...event, instance: launch.instance } : event,
         ...(launched ? { clientInstance: launch.instance, knownClientPid: clientPid, pins: false,
           prior: binding } : {}),
-        binding, bindingKey, paths: context.paths, payload,
+        binding, bindingKey, paths: context.paths, payload, landingHint: hint,
         readProcessTable, probeClientVersion, platform, deadline, tableRead, mark });
       const note = { beforeTurn: noteTurnStart, beforeTool: noteToolCall }[event.kind];
       const period = note === undefined ? null : await enterLandingPeriod(context.paths.root,
@@ -1011,7 +1032,17 @@ export async function runHook({ adapterId, payload, adapters, dataHome, env,
             deadlineAt: Math.min(Date.now() + share, deadline - share),
             sessionId: owner.accSessionId, cwd: event.cwd, targets: event.targets, turnId: event.turnId, period, calledAt,
             openSessions: () => openBeside({ context, sessionId: owner.accSessionId }) }).catch(() => {});
+          if (result.landingHintIncluded) {
+            await noteHinted({ root: context.paths.root, clock: runtime.clock, deadlineAt: Math.min(Date.now() + share, deadline),
+              sessionId: owner.accSessionId, hinted: true }).catch(() => {});
+          }
         }
+      }
+      delete result.landingHintIncluded;
+      // A start in a session known here is a new or shortened context, which no longer holds the hint.
+      if (event.kind === "sessionStart" && binding !== null) {
+        await forgetHint({ context, clock: runtime.clock, binding,
+          deadlineAt: Math.min(Date.now() + budgetMs * 0.2, deadline) }).catch(() => {});
       }
       return appendToolOwner(appendStartOwner(result, { event, context, adapter }),
         { event, binding, context, adapter });

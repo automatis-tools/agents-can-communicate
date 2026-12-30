@@ -6,7 +6,7 @@ import { landings, repository } from "./landing-fixture.mjs";
 // Which commits a session wrote is read from HEAD's log, and Git can drop any entry of it.
 
 test("an old log entry that Git drops during the turn hides no commit", async t => {
-  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  const { side, git, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await git(side.a, "commit", "-q", "--allow-empty", "-m", "before");
   await turn("a");
   const entries = async () => (await git(side.a, "log", "-g", "--format=%H", "HEAD")).split("\n").length;
@@ -20,7 +20,7 @@ test("an old log entry that Git drops during the turn hides no commit", async t 
 });
 
 test("a log whose last known entry is gone gives nobody a commit", async t => {
-  const { side, git, turn, write, commit, stop, state } = await repository(t);
+  const { side, git, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   await write("a", "shared.txt", "the user's\n");
   await commit("a");
   await git(side.a, "commit", "-q", "--allow-empty", "-m", "also the user's");
@@ -31,7 +31,7 @@ test("a log whose last known entry is gone gives nobody a commit", async t => {
 });
 
 test("entries of one second for one commit are not mistaken for each other", async t => {
-  const { side, gitWith, turn, write, commit, stop, state } = await repository(t);
+  const { side, gitWith, turn, write, commit, stop, state } = await repository(t, { pushes: true });
   const git = gitWith({ GIT_COMMITTER_DATE: "2026-12-17T01:00:00Z" });
   const log = async format => (await git(side.a, "log", "-g", "--date=raw", `--format=${format}`, "HEAD")).split("\n");
   const start = await git(side.a, "rev-parse", "HEAD");

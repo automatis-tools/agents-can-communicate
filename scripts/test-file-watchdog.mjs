@@ -9,7 +9,11 @@ if (file?.endsWith(".test.mjs")) {
   // to reporters only when the file ends, and a parent kill also loses what the
   // file printed (#323). Ending the file first keeps both: the run continues,
   // and its closing summary names the failure.
-  const ahead = Math.min(5_000, Math.floor(timeout / 10));
+  // The parent counts from before this process started, so the time ahead has to
+  // cover that start. A test of this file sets it: with a short deadline, a tenth
+  // of it does not on a busy machine.
+  const given = Number(process.env.ACC_TEST_FILE_AHEAD_MS);
+  const ahead = given > 0 && given < timeout ? given : Math.min(5_000, Math.floor(timeout / 10));
   setTimeout(() => {
     // The resource types say what to look for when the hang cannot be reproduced.
     const holders = process.getActiveResourcesInfo().join(", ") || "none reported";

@@ -185,7 +185,8 @@ user-facing distinction.
 A claim is advice before the edit. For sessions in separate worktrees, landing adds a check after it:
 a Claude Code or Codex session that finishes second makes its own branch merge cleanly with the
 overlapping work of whoever finished first, before its turn ends. It takes that work into its branch
-only when Git cannot merge the two otherwise. See [Landing](CLI.md#landing).
+only when Git cannot merge the two otherwise. A branch counts as finished when it is pushed, or
+when its session says so with `acc landing ready`. See [Landing](CLI.md#landing).
 
 ## 8. Peers recover history and explicit decision changes
 
