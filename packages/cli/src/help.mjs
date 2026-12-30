@@ -94,6 +94,8 @@ const NOTES = Object.freeze({
   work: ["Provide --summary unless using --clear. Default mode: edit; default state: active."],
   claim: ["--lease is in seconds. Default mode: exclusive; default enforcement: advisory.",
     "Repeat --resource for an atomic batch. A conflict changes no claims, including existing leases.",
+    "--wait <seconds> (1..600) claims a held resource as soon as it is released or its lease ends; exit 5 when the time is up.",
+    "A file that a peer claims in another checkout is another file: the claim succeeds and names the peer.",
     "For files, use file:src/a.mjs or file:src/**. Duplicate canonical resources are rejected."],
   release: ["Choose repeated --claim, repeated --resource, or --all. Never combine selector families.",
     "Explicit lists succeed completely or change no claims. --all releases only this session's claims and keeps it open.",

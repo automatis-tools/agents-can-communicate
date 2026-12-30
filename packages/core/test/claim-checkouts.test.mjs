@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { EXIT } from "@agents-can-communicate/protocol";
+
+import { createCoordinationService } from "../src/service.mjs";
+import { createFakeClock, createFakeIds, createMemoryStore }
+  from "../../../tests/helpers/memory-store.mjs";
+
+// The same repository path in two checkouts is two files. A session that was refused such a claim asked its
+// peer for the file and waited minutes for an answer, while nothing it could do there touched the peer's file.
+
+const WORKSPACE = "workspace_checkouts";
+const FILE = "file:src/a.mjs";
+
+function fixture() {
+  const clock = createFakeClock("2026-12-30T04:00:00.000Z");
+  const store = createMemoryStore({ clock, ids: createFakeIds(), workspaceId: WORKSPACE });
+  const service = createCoordinationService({ store, clock, ids: createFakeIds() });
+  const open = (participantId, checkoutRoot) => service.openSession({ workspaceId: WORKSPACE, participantId,
+    displayName: participantId, harness: "test", heartbeatCadenceMs: 30_000, checkoutRoot });
+  return { service, open };
+}
+
+const claiming = (session, overrides = {}) => ({ sessionId: session.sessionId, generation: session.generation,
+  resource: FILE, reason: "editing", ...overrides });
+const conflict = error => error.code === EXIT.CONFLICT;
+
+test("a file claimed in another checkout is not refused, and the claim names who has it there", async () => {
+  const { service, open } = fixture();
+  const a = await open("a", "/work/repo-a"), b = await open("b", "/work/repo-b");
+  const held = await service.acquireClaim(claiming(a, { resource: "file:src/**" }));
+  assert.equal("elsewhere" in held, false);
+
+  const claim = await service.acquireClaim(claiming(b));
+
+  assert.deepEqual(claim.elsewhere, [{ claimId: held.claimId, resource: "file:src/**",
+    ownerSessionId: a.sessionId, ownerParticipantId: "a" }]);
+  const { claims } = await service.collectStatus({});
+  assert.deepEqual(claims.map(item => item.ownerSessionId).sort(), [a.sessionId, b.sessionId].sort());
+  assert.equal(claims.some(item => "elsewhere" in item), false, "it is an answer, not a part of the record");
+  const [batch] = await service.acquireClaims({ ...claiming(b), resources: [FILE, "file:b.mjs"] });
+  assert.equal(batch.elsewhere.length, 1);
+});
+
+test("one checkout, one that is not known, and what is not a file still conflict", async () => {
+  for (const [name, mine, theirs, resource] of [
+    ["one checkout", "/work/repo", "/work/repo", FILE],
+    ["one checkout in another spelling", "C:\\work\\Repo", "c:/work/repo", FILE],
+    ["not known here", undefined, "/work/repo", FILE],
+    ["not known there", "/work/repo", undefined, FILE],
+    ["a port", "/work/repo-a", "/work/repo-b", "port:7319"],
+  ]) {
+    const { service, open } = fixture();
+    const a = await open("a", theirs), b = await open("b", mine);
+    await service.acquireClaim(claiming(a, { resource }));
+    await assert.rejects(service.acquireClaim(claiming(b, { resource })), conflict, name);
+  }
+});
+
+test("a guarded claim holds in every checkout", async () => {
+  for (const [theirs, mine] of [["guarded", "advisory"], ["advisory", "guarded"]]) {
+    const { service, open } = fixture();
+    const a = await open("a", "/work/repo-a"), b = await open("b", "/work/repo-b");
+    await service.acquireClaim(claiming(a, { enforcement: theirs }));
+    await assert.rejects(service.acquireClaim(claiming(b, { enforcement: mine })), conflict, `${theirs} ${mine}`);
+  }
+});
+
+test("a peer's claim in another checkout is no attention item on either side", async () => {
+  for (const [root, kinds] of [["/work/repo-b", [[], []]], ["/work/repo-a", [["claim_contended"], ["claim_conflict"]]]]) {
+    const { service, open } = fixture();
+    const a = await open("a", "/work/repo-a"), b = await open("b", root);
+    await service.acquireClaim(claiming(a));
+    await service.setIntent({ sessionId: b.sessionId, generation: b.generation, summary: "work", mode: "edit",
+      resourceHints: [FILE] });
+    const seen = await Promise.all([a, b].map(async session => (await service.sync({ sessionId: session.sessionId,
+      workspaceId: WORKSPACE })).attention.map(item => item.kind)));
+    assert.deepEqual(seen, kinds, root);
+  }
+});

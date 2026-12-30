@@ -74,7 +74,8 @@ export const PUBLIC_TOOLS = Object.freeze([
     name: "acc_claim",
     description: `Acquire one resource or atomically acquire a nonempty resources array; renew by claimId. `
       + `resource returns a Claim; resources returns {claims: [...]}, including one-item arrays. `
-      + `A conflicting batch acquires nothing and lists every conflicting holder in structuredContent.details.conflicts. Claims are `
+      + `A conflicting batch acquires nothing and lists every conflicting holder in structuredContent.details.conflicts. `
+      + `A file claimed in another checkout is another file: the claim succeeds and names that peer in elsewhere. Claims are `
       + `workspace-wide and advisory by default: they inform peers. enforcement "guarded" also stops `
       + `an edit in each peer whose client has a write guard. ${MUTATION_POLL}`,
     inputSchema: { ...object({

@@ -1,3 +1,4 @@
+import { createClaimWait } from "./claim-wait.mjs";
 import { createClaimService } from "./claims.mjs";
 import { createConversationService } from "./conversations.mjs";
 import { createDeliveryBindingService } from "./delivery-bindings.mjs";
@@ -33,6 +34,7 @@ export function createCoordinationService({ store, clock, ids,
   const sessions = createSessionService(ports);
   const intents = createIntentService(ports, sessions);
   const claims = createClaimService(ports, sessions);
+  const claimWait = createClaimWait(ports, sessions, claims);
   const conversations = createConversationService(ports, sessions);
   const deliveryBindings = createDeliveryBindingService(ports, sessions);
   const inbox = createInboxService(ports, sessions);
@@ -59,6 +61,7 @@ export function createCoordinationService({ store, clock, ids,
     },
     ...intents,
     ...claims,
+    ...claimWait,
     ...conversations,
     publishDeliveryBinding: deliveryBindings.publishDeliveryBinding,
     clearDeliveryBinding: deliveryBindings.clearDeliveryBinding,

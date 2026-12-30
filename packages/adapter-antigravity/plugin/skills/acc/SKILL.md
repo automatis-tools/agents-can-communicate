@@ -75,8 +75,11 @@ Repeat `--resource` for an atomic batch, or supply it once for one claim.
 Shared mode, enforcement, reason, and lease apply to every resource. Duplicate resources after
 normalization are rejected. Exit 5 means a conflict: no claim is created or
 renewed. Batch `details.conflicts` names blocked resources and their holders.
-Narrow your scope, contact the owner, or ask the human. Repeating a successful
-claim command renews your existing claims on those resources.
+Narrow your scope, contact the owner, or ask the human. To wait for a resource,
+repeat the command with `--wait 60`: it claims as soon as the holder releases. The
+inbox does not tell you of a release. A file that a peer claims in another checkout
+is another file: the claim succeeds and names the peer, so go on. Repeating a
+successful claim command renews your existing claims on those resources.
 
 Release selected claims when useful:
 

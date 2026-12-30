@@ -62,8 +62,9 @@ acc claim --resource 'file:packages/api/**' \
 ```
 
 An overlapping claim exits `5` and names the current holder. The peers can narrow their
-resources, ask each other a question, or wait for a handoff. ACC does not arbitrate the
-decision.
+resources, ask each other a question, or wait for the release with `--wait 60`. ACC does not
+arbitrate the decision. Sessions in separate worktrees edit separate files, so a file claim of
+one does not stop the other: the second claim succeeds and names the first.
 
 Claims are `advisory` unless every relevant live client exposes a certified pre-write guard
 for that path. `guarded` still does not stop unrelated programs or client writes the adapter

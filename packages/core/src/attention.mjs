@@ -1,6 +1,6 @@
 import { AccError, EXIT } from "@agents-can-communicate/protocol";
 
-import { overlaps } from "./claims.mjs";
+import { isElsewhere, overlaps } from "./claims.mjs";
 import { offerFacts } from "./receipts.mjs";
 import { classifySessionPresence } from "./sessions.mjs";
 import { decisionView, isCurrentDecision } from "./decision-state.mjs";
@@ -125,6 +125,8 @@ function expiredClaims(snapshot, session, now) {
       summary: `${claim.resource} - your claim has run out, and peers can write to it` }));
 }
 
+const sessionOf = (snapshot, sessionId) => (snapshot.sessions ?? []).find(item => item.sessionId === sessionId);
+
 function claimConflicts(snapshot, session, now) {
   // Both kinds read resourceHints as a statement of what a session means to
   // touch. Finishing that work retracts the statement, so a done record must
@@ -133,7 +135,7 @@ function claimConflicts(snapshot, session, now) {
     && isCurrentIntent(intent));
   if (mine === undefined) return [];
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId !== session.sessionId
-    && Date.parse(claim.expiresAt) > Date.parse(now)
+    && Date.parse(claim.expiresAt) > Date.parse(now) && !isElsewhere(claim, sessionOf(snapshot, claim.ownerSessionId), session)
     && mine.resourceHints.some(hint => overlaps(hint, claim.resource)))
     .map(claim => ({ kind: "claim_conflict", priority: ATTENTION_PRIORITY.claim_conflict,
       sourceId: claim.claimId,
@@ -146,11 +148,10 @@ function claimContended(snapshot, session, now) {
     .filter(intent => intent.sessionId !== session.sessionId && isCurrentIntent(intent));
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId === session.sessionId
     && Date.parse(claim.expiresAt) > Date.parse(now)).flatMap(claim => {
-    const peer = peerIntents.find(intent => intent.resourceHints
-      .some(hint => overlaps(hint, claim.resource)));
+    const peer = peerIntents.find(intent => !isElsewhere(claim, session, sessionOf(snapshot, intent.sessionId))
+      && intent.resourceHints.some(hint => overlaps(hint, claim.resource)));
     if (peer === undefined) return [];
-    const participant = (snapshot.sessions ?? [])
-      .find(item => item.sessionId === peer.sessionId)?.participantId ?? "a peer";
+    const participant = sessionOf(snapshot, peer.sessionId)?.participantId ?? "a peer";
     return [{ kind: "claim_contended", priority: ATTENTION_PRIORITY.claim_contended,
       sourceId: claim.claimId,
       summary: `${claim.resource} - ${participant} means to work on what you hold` }];

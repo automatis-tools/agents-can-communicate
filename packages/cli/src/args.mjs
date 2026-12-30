@@ -18,7 +18,7 @@ export const COMMANDS = Object.freeze({
   work: { required: [], optional: ["session", "generation", "summary", "mode",
     "state"], repeated: ["hint"], flags: ["clear"] },
   claim: { required: ["resource"],
-    optional: ["session", "generation", "mode", "enforcement", "reason", "lease"],
+    optional: ["session", "generation", "mode", "enforcement", "reason", "lease", "wait"],
     repeated: ["resource"] },
   // Neither is required on its own, because either one names the claim: an id
   // is precise, and a resource is what the caller typed to take it in the first
@@ -209,4 +209,16 @@ export function positiveNumber(value, name) {
     usage(`--${name} must be a positive number`, { value });
   }
   return parsed;
+}
+
+// Six hundred seconds is the longest a Claude Code shell command may run.
+const MAX_WAIT_SECONDS = 600;
+
+/** The milliseconds of a `--wait <seconds>`. */
+export function waitMilliseconds(value) {
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_WAIT_SECONDS) {
+    throw new AccError(EXIT.USAGE, `--wait must be a whole number of seconds from 1 to ${MAX_WAIT_SECONDS}`);
+  }
+  return seconds * 1000;
 }

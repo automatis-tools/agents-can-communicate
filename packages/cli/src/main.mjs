@@ -219,6 +219,7 @@ const HANDLERS = Object.freeze({
       heartbeatCadenceMs: options.cadence
         ? positiveNumber(options.cadence, "cadence") : DEFAULT_CADENCE_MS,
       sessionId: options.session,
+      checkoutRoot: context.descriptor.git?.worktreeRoot ?? context.descriptor.roots[0],
       descriptor: context.descriptor,
     });
     // The adapter needs both to prove ownership later, so both are printed.
