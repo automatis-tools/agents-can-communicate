@@ -1,6 +1,10 @@
 # Upgrading
 
-## Unreleased: landing asks only about finished work
+## From 0.19.0 to 0.20.0
+
+Update as usual with `acc update`, or let the automatic update run. Version 0.20.0 keeps store
+contract 8 and adds no data migration. Codex keeps trusting ACC's hooks: their plugin's files are
+unchanged, so this update asks nothing.
 
 Landing no longer asks a session to commit, or to try a merge with a peer's commit, while its branch is not
 finished. A branch is finished when it is pushed, or when its session runs the new
@@ -8,6 +12,10 @@ finished. A branch is finished when it is pushed, or when its session runs the n
 ACC tells each session of that command once, and asks it once for each peer's branch that changed the same
 files whether its own is ready. Nothing has to be changed, and `acc landing off` still turns landing
 off for a workspace. See [Landing](CLI.md#landing).
+
+A claim on a file no longer conflicts with a claim of a session in another worktree: it succeeds and names
+the peer. In one checkout, for guarded claims and for resources that are no files, a held resource is refused
+as before, and `acc claim --wait <seconds>` claims it as soon as it is released. See [Claims](CLI.md#claims).
 
 ## From 0.18.0 to 0.19.0
 
