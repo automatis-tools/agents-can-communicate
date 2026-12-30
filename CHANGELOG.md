@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — time for the Codex service inspection
+
+- **Preparing the Codex service no longer fails on a slow first start.** The inspection runs several commands in a
+  row, and all of them had the three seconds of one version probe. On Windows the first inspection took up to 4.6
+  seconds, and `acc install` then reported that the service could not be inspected. It now has ten times the probe's
+  time, and `ACC_PROBE_TIMEOUT_MS` raises both.
+- **The reason is named.** An inspection that runs out of time says so (`service_inspection_timed_out`), and a system
+  call that fails is named with its path and code.
+
+| Development artifact | Value |
+|---|---|
+| Built from | `c81a1958a5519bd9c6ff993d4e6f8226b8062562` |
+| Tarball | `agents-can-communicate-0.20.0.tgz`, 762,217 bytes, 436 files |
+| sha256 | `da92426794999852872ef04659bab1c7e4a14a9c0a68c968947e28f847aceb23` |
+
+The exact archive passed package verification. See
+[development evidence](docs/release-evidence/codex-inspection-time-2026-12-30.md).
+
 ## 0.20.0 — release candidate
 
 This release carries the work merged to main after 0.19.0: #489 and #490. It keeps store contract 8,
