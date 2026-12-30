@@ -30,15 +30,19 @@ export function overlaps(left, right) {
   return covers(a, b) || covers(b, a);
 }
 
-// Git gives a checkout one spelling, so two that differ only in case or slashes are taken for one.
-const checkoutOf = session => session?.checkoutRoot?.replaceAll("\\", "/").toLowerCase();
+// macOS and Windows take two names that differ only in case for one, and Windows two kinds of slashes.
+function checkoutOf(session, platform) {
+  const root = session?.checkoutRoot ?? undefined;
+  if (platform === "win32") return root?.replaceAll("\\", "/").toLowerCase();
+  return platform === "darwin" ? root?.toLowerCase() : root;
+}
 
 /**
  * Whether a peer's claim is on files of another checkout than `session` works in: the same path there is another
  * file. A guarded claim was asked to stop every peer's writes, so it holds everywhere.
  */
-export function isElsewhere(claim, owner, session) {
-  const [one, other] = [owner, session].map(checkoutOf);
+export function isElsewhere(claim, owner, session, platform = process.platform) {
+  const [one, other] = [owner, session].map(item => checkoutOf(item, platform));
   return claim.resource.startsWith("file:") && claim.enforcement !== "guarded"
     && one !== undefined && other !== undefined && one !== other;
 }
@@ -119,12 +123,13 @@ export function createClaimService(ports, sessions) {
       const enforcement = input.enforcement ?? "advisory";
       const known = tx.list("session"), mySession = known.find(item => item.sessionId === session.sessionId) ?? session;
       const ownerOf = claim => known.find(item => item.sessionId === claim.ownerSessionId);
-      const elsewhere = claim => enforcement !== "guarded" && isElsewhere(claim, ownerOf(claim), mySession);
-      const overlapping = resource => live.filter(claim => overlaps(claim.resource, resource)
-        && claim.ownerSessionId !== session.sessionId && (claim.mode === "exclusive" || mode === "exclusive"));
-      const conflicts = resources.flatMap(resource => overlapping(resource)
-        .filter(claim => !elsewhere(claim))
-        .map(claim => ({ requestedResource: resource, ...conflictWith(claim, session, now, known).details })));
+      const others = live.filter(claim => claim.ownerSessionId !== session.sessionId).map(claim => ({ claim,
+        elsewhere: enforcement !== "guarded" && isElsewhere(claim, ownerOf(claim), mySession) }));
+      const overlapping = new Map(resources.map(resource => [resource,
+        others.filter(({ claim }) => overlaps(claim.resource, resource))]));
+      const conflicts = resources.flatMap(resource => overlapping.get(resource)
+        .filter(({ claim, elsewhere }) => !elsewhere && (claim.mode === "exclusive" || mode === "exclusive"))
+        .map(({ claim }) => ({ requestedResource: resource, ...conflictWith(claim, session, now, known).details })));
       if (conflicts.length > 0) {
         if (!batch) {
           const { requestedResource, ...details } = conflicts[0];
@@ -165,8 +170,9 @@ export function createClaimService(ports, sessions) {
       }
       // Who has the same path in another checkout is told with the claim, and not kept in it.
       return records.map(({ record }) => {
-        const peers = overlapping(record.resource).map(claim => ({ claimId: claim.claimId, resource: claim.resource,
-          ownerSessionId: claim.ownerSessionId, ownerParticipantId: ownerOf(claim).participantId }));
+        const peers = overlapping.get(record.resource).filter(item => item.elsewhere).map(({ claim }) => ({
+          claimId: claim.claimId, resource: claim.resource, ownerSessionId: claim.ownerSessionId,
+          ownerParticipantId: ownerOf(claim).participantId }));
         return peers.length === 0 ? record : { ...record, elsewhere: peers };
       });
     }, { kinds: ["session", "claim"] });

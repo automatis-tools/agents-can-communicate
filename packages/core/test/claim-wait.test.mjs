@@ -70,6 +70,16 @@ test("a lease that ends and a session that finishes free the resource too", asyn
   }
 });
 
+test("a holder that shortens its lease is waited for no longer than that", async () => {
+  const { service, a, b, during, slept } = await fixture();
+  const held = await service.acquireClaim(claiming(a));
+  during(async count => {
+    if (count === 2) await service.renewClaim({ ...owner(a), claimId: held.claimId, leaseSeconds: 5 });
+  });
+  assert.equal((await service.acquireClaim(claiming(b, { waitMs: 60_000 }))).ownerSessionId, b.sessionId);
+  assert.ok(slept() <= 13, `${slept()} polls`);
+});
+
 test("when the time is up the refusal names who has it now", async () => {
   const { service, clock, a, b, during } = await fixture();
   const third = await service.openSession({ workspaceId: WORKSPACE, participantId: "c", displayName: "c",

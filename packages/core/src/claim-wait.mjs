@@ -2,9 +2,11 @@ import { EXIT } from "@agents-can-communicate/protocol";
 
 import { assertWait, createEventWait } from "./event-wait.mjs";
 
+const CHANGES_A_HOLD = new Set(["claim.released", "claim.force_released", "claim.renewed"]);
+
 /**
  * Claims with an optional bounded wait, `waitMs`: a refused claim is tried again once one that is in its way is
- * released or its lease ends. When the time is up the last refusal stands.
+ * released, renewed or its lease ends, and a last time when the time is up. Then the refusal stands.
  */
 export function createClaimWait(ports, sessions, claims) {
   const { clock } = ports, { headCursor, untilEvent } = createEventWait(ports);
@@ -17,16 +19,15 @@ export function createClaimWait(ports, sessions, claims) {
     let cursor = workspaceId === undefined ? null : await headCursor(workspaceId);
     const deadline = Date.parse(clock.now()) + waitMs;
     for (;;) {
-      const refused = await acquire(input).then(value => ({ value }), error => ({ error }));
-      if (refused.error === undefined) return refused.value;
-      const { code, details } = refused.error;
-      const blocking = details?.conflicts ?? (details?.claimId === undefined ? [] : [details]);
-      if (code !== EXIT.CONFLICT || blocking.length === 0 || Date.parse(clock.now()) >= deadline) throw refused.error;
-      const held = new Set(blocking.map(claim => claim.claimId));
-      ({ cursor } = await untilEvent({ workspaceId, cursor,
-        deadline: Math.min(deadline, ...blocking.map(claim => Date.parse(claim.expiresAt))),
-        wanted: event => (event.type === "claim.released" || event.type === "claim.force_released")
-          && held.has(event.payload?.claimId) }));
+      try { return await acquire(input); } catch (error) {
+        const blocking = error?.details?.conflicts ?? (error?.details?.claimId === undefined ? [] : [error.details]);
+        if (error?.code !== EXIT.CONFLICT || blocking.length === 0 || Date.parse(clock.now()) >= deadline) throw error;
+        const held = new Set(blocking.map(claim => claim.claimId));
+        // A renewal can bring the end of a lease nearer.
+        ({ cursor } = await untilEvent({ workspaceId, cursor,
+          deadline: Math.min(deadline, ...blocking.map(claim => Date.parse(claim.expiresAt))),
+          wanted: event => CHANGES_A_HOLD.has(event.type) && held.has(event.payload?.claimId) }));
+      }
     }
   };
 

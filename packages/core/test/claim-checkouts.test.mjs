@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { EXIT } from "@agents-can-communicate/protocol";
 
+import { isElsewhere } from "../src/claims.mjs";
 import { createCoordinationService } from "../src/service.mjs";
 import { createFakeClock, createFakeIds, createMemoryStore }
   from "../../../tests/helpers/memory-store.mjs";
@@ -46,7 +47,6 @@ test("a file claimed in another checkout is not refused, and the claim names who
 test("one checkout, one that is not known, and what is not a file still conflict", async () => {
   for (const [name, mine, theirs, resource] of [
     ["one checkout", "/work/repo", "/work/repo", FILE],
-    ["one checkout in another spelling", "C:\\work\\Repo", "c:/work/repo", FILE],
     ["not known here", undefined, "/work/repo", FILE],
     ["not known there", "/work/repo", undefined, FILE],
     ["a port", "/work/repo-a", "/work/repo-b", "port:7319"],
@@ -56,6 +56,22 @@ test("one checkout, one that is not known, and what is not a file still conflict
     await service.acquireClaim(claiming(a, { resource }));
     await assert.rejects(service.acquireClaim(claiming(b, { resource })), conflict, name);
   }
+});
+
+test("two spellings are one checkout only where the file system takes them for one", () => {
+  const at = checkoutRoot => ({ checkoutRoot }), claim = { resource: FILE, enforcement: "advisory" };
+  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "linux"), true);
+  assert.equal(isElsewhere(claim, at("/work/Repo"), at("/work/repo"), "darwin"), false);
+  assert.equal(isElsewhere(claim, at("C:\\work\\Repo"), at("c:/work/repo"), "win32"), false);
+  assert.equal(isElsewhere(claim, at("C:/work/a"), at("C:/work/b"), "win32"), true);
+});
+
+test("a shared claim names who shares the file in another checkout too", async () => {
+  const { service, open } = fixture();
+  const a = await open("a", "/work/repo-a"), b = await open("b", "/work/repo-b"), c = await open("c", "/work/repo-b");
+  for (const session of [a, c]) await service.acquireClaim(claiming(session, { mode: "shared" }));
+  const claim = await service.acquireClaim(claiming(b, { mode: "shared" }));
+  assert.deepEqual(claim.elsewhere.map(item => item.ownerParticipantId), ["a"]);
 });
 
 test("a guarded claim holds in every checkout", async () => {

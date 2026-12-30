@@ -209,8 +209,8 @@ lease end.
 Batch error `details.conflicts` identifies each blocked requested resource and its holders.
 
 `--wait <seconds>` (1..600) tries a refused claim again as soon as a claim that is in its way is
-released or its lease ends. It exits `5` when the time is up. Until then nothing is claimed, so
-a session that waits holds nothing back. `acc inbox --wait` ends only on a message, and a
+released or its lease ends, and a last time when the time is up. It then exits `5`. Until then
+nothing is claimed, so a session that waits holds nothing back. `acc inbox --wait` ends only on a message, and a
 release sends none.
 
 A file claimed in another checkout of the repository, such as another worktree, does not
