@@ -49,6 +49,8 @@ Batch acquisition validates a nonempty resource list before writing. Duplicate r
 after normalization are rejected. Mode, enforcement, reason, and lease apply to the whole
 batch. If any requested resource conflicts, no claim is created or renewed. Batch error
 `details.conflicts` lists the blocked requested resources and their blocking claims.
+Advisory claims on `file:` resources by sessions whose known checkouts differ do not conflict.
+The acquired claim is then returned with `elsewhere`, which is not part of the stored record.
 A successful repeated acquisition renews the owner's existing claims on those resources.
 Renewal by claim id applies only to a live claim. A lapsed claim is refused with a conflict,
 because another session may hold its resource by then; acquiring the resource again

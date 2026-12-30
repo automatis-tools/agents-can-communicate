@@ -30,6 +30,24 @@ export function overlaps(left, right) {
   return covers(a, b) || covers(b, a);
 }
 
+// Git gives a checkout as the disk spells it, but on Windows a path can come in another case or with other slashes.
+const checkoutOf = (session, platform) => platform === "win32"
+  ? session?.checkoutRoot?.replaceAll("\\", "/").toLowerCase() : session?.checkoutRoot ?? undefined;
+
+/** Whether two sessions are known to work in different checkouts. */
+export function inOtherCheckouts(one, other, platform = process.platform) {
+  const first = checkoutOf(one, platform), second = checkoutOf(other, platform);
+  return first !== undefined && second !== undefined && first !== second;
+}
+
+/**
+ * Whether a claim is on the files of its owner's checkout only: the same path in another checkout is another file.
+ * A guarded claim was asked to stop every peer's writes, so it holds everywhere.
+ */
+export const holdsInOneCheckout = claim => claim.resource.startsWith("file:") && claim.enforcement !== "guarded";
+
+export const isElsewhere = (claim, owner, session) => holdsInOneCheckout(claim) && inOtherCheckouts(owner, session);
+
 const isLive = (claim, now) => Date.parse(claim.expiresAt) > Date.parse(now);
 
 export function createClaimService(ports, sessions) {
@@ -103,12 +121,20 @@ export function createClaimService(ports, sessions) {
       const existing = tx.list("claim");
       const live = existing.filter(claim => isLive(claim, now));
       const mode = input.mode ?? "exclusive";
-      const conflicts = resources.flatMap(resource => live
-        .filter(claim => overlaps(claim.resource, resource)
-          && claim.ownerSessionId !== session.sessionId
+      const enforcement = input.enforcement ?? "advisory";
+      const known = tx.list("session"), byId = new Map(known.map(item => [item.sessionId, item]));
+      const mySession = byId.get(session.sessionId) ?? session;
+      // For each resource the peers' claims on it. One on another checkout's file has its owner here, to be named.
+      const overlapping = new Map(resources.map(resource => [resource, live
+        .filter(claim => claim.ownerSessionId !== session.sessionId && overlaps(claim.resource, resource))
+        .map(claim => {
+          const owner = byId.get(claim.ownerSessionId);
+          return { claim, elsewhereOwner: enforcement !== "guarded" && isElsewhere(claim, owner, mySession) ? owner : undefined };
+        })]));
+      const conflicts = resources.flatMap(resource => overlapping.get(resource)
+        .filter(({ claim, elsewhereOwner }) => elsewhereOwner === undefined
           && (claim.mode === "exclusive" || mode === "exclusive"))
-        .map(claim => ({ requestedResource: resource,
-          ...conflictWith(claim, session, now, tx.list("session")).details })));
+        .map(({ claim }) => ({ requestedResource: resource, ...conflictWith(claim, session, now, known).details })));
       if (conflicts.length > 0) {
         if (!batch) {
           const { requestedResource, ...details } = conflicts[0];
@@ -131,7 +157,7 @@ export function createClaimService(ports, sessions) {
           ownerSessionId: session.sessionId,
           resource,
           mode,
-          enforcement: input.enforcement ?? "advisory",
+          enforcement,
           reason: input.reason,
           // Reuse a lapsed record, but start a new period of holding it.
           acquiredAt: mine !== undefined && isLive(mine, now) ? mine.acquiredAt : now,
@@ -147,7 +173,13 @@ export function createClaimService(ports, sessions) {
             : "claim.renewed", occurredAt: now,
           payload: { claimId, resource, mode: record.mode } });
       }
-      return records.map(item => item.record);
+      // Who has the same path in another checkout is told with the claim, and not kept in it.
+      return records.map(({ record }) => {
+        const peers = overlapping.get(record.resource).filter(item => item.elsewhereOwner !== undefined)
+          .map(({ claim, elsewhereOwner }) => ({ claimId: claim.claimId, resource: claim.resource,
+            ownerSessionId: claim.ownerSessionId, ownerParticipantId: elsewhereOwner.participantId }));
+        return peers.length === 0 ? record : { ...record, elsewhere: peers };
+      });
     }, { kinds: ["session", "claim"] });
   }
 

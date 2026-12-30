@@ -1,6 +1,6 @@
 import { AccError, EXIT } from "@agents-can-communicate/protocol";
 
-import { overlaps } from "./claims.mjs";
+import { holdsInOneCheckout, inOtherCheckouts, isElsewhere, overlaps } from "./claims.mjs";
 import { offerFacts } from "./receipts.mjs";
 import { classifySessionPresence } from "./sessions.mjs";
 import { decisionView, isCurrentDecision } from "./decision-state.mjs";
@@ -125,7 +125,7 @@ function expiredClaims(snapshot, session, now) {
       summary: `${claim.resource} - your claim has run out, and peers can write to it` }));
 }
 
-function claimConflicts(snapshot, session, now) {
+function claimConflicts(snapshot, session, now, byId) {
   // Both kinds read resourceHints as a statement of what a session means to
   // touch. Finishing that work retracts the statement, so a done record must
   // not keep raising conflicts on either side of it.
@@ -133,24 +133,24 @@ function claimConflicts(snapshot, session, now) {
     && isCurrentIntent(intent));
   if (mine === undefined) return [];
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId !== session.sessionId
-    && Date.parse(claim.expiresAt) > Date.parse(now)
-    && mine.resourceHints.some(hint => overlaps(hint, claim.resource)))
+    && Date.parse(claim.expiresAt) > Date.parse(now) && mine.resourceHints.some(hint => overlaps(hint, claim.resource))
+    && !isElsewhere(claim, byId.get(claim.ownerSessionId), session))
     .map(claim => ({ kind: "claim_conflict", priority: ATTENTION_PRIORITY.claim_conflict,
       sourceId: claim.claimId,
       summary: `${claim.resource} is claimed by ${claim.ownerSessionId}` }));
 }
 
-function claimContended(snapshot, session, now) {
+function claimContended(snapshot, session, now, byId) {
   if (session == null) return [];
   const peerIntents = (snapshot.intents ?? [])
     .filter(intent => intent.sessionId !== session.sessionId && isCurrentIntent(intent));
+  const near = peerIntents.filter(intent => !inOtherCheckouts(session, byId.get(intent.sessionId)));
   return (snapshot.claims ?? []).filter(claim => claim.ownerSessionId === session.sessionId
     && Date.parse(claim.expiresAt) > Date.parse(now)).flatMap(claim => {
-    const peer = peerIntents.find(intent => intent.resourceHints
-      .some(hint => overlaps(hint, claim.resource)));
+    const peer = (holdsInOneCheckout(claim) ? near : peerIntents)
+      .find(intent => intent.resourceHints.some(hint => overlaps(hint, claim.resource)));
     if (peer === undefined) return [];
-    const participant = (snapshot.sessions ?? [])
-      .find(item => item.sessionId === peer.sessionId)?.participantId ?? "a peer";
+    const participant = byId.get(peer.sessionId)?.participantId ?? "a peer";
     return [{ kind: "claim_contended", priority: ATTENTION_PRIORITY.claim_contended,
       sourceId: claim.claimId,
       summary: `${claim.resource} - ${participant} means to work on what you hold` }];
@@ -161,13 +161,14 @@ export function computeAttention(snapshot, { session, participantId, now, pidIsA
   if (typeof pidIsAlive !== "function") {
     throw new AccError(EXIT.USAGE, "computeAttention requires a pidIsAlive probe", {});
   }
+  const byId = new Map((snapshot.sessions ?? []).map(item => [item.sessionId, item]));
   snapshot = { ...snapshot, messages: (snapshot.messages ?? [])
     .map(decisionView(snapshot.messages ?? [])).filter(isCurrentDecision) };
   return [
     ...obligationItems(snapshot, participantId),
     ...unavailableRecipients(snapshot, participantId, now, pidIsAlive),
-    ...claimConflicts(snapshot, session, now),
-    ...claimContended(snapshot, session, now),
+    ...claimConflicts(snapshot, session, now, byId),
+    ...claimContended(snapshot, session, now, byId),
     ...expiredClaims(snapshot, session, now),
     ...leftForEndedSessions(snapshot, { session, participantId, now, pidIsAlive }),
   ].sort((left, right) => left.priority - right.priority

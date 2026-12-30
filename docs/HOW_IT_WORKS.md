@@ -173,7 +173,8 @@ There is no `seen` receipt and no ACC task state such as accepted, running, or d
 
 Before changing files, an agent can publish intent and claim a narrow resource such as
 `file:packages/api/**`. Another live session attempting an overlapping claim receives exit
-code `5` with the holder, giving the peers a chance to narrow or sequence their work.
+code `5` with the holder, giving the peers a chance to narrow or sequence their work. In
+another worktree the same path is another file: there the claim succeeds and names the peer.
 
 Claims are not operating-system locks. CLI claims default to `advisory`. Explicit
 `--enforcement guarded` also requires every relevant live client to expose a captured

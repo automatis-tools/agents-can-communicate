@@ -37,7 +37,7 @@ option value remains data: `--body --help` sends the literal body `--help`.
 | `acc status` | — | `--session`, `--generation`, `--participant`, `--all` |
 | `acc sync` | — | `--session`, `--generation`, `--cursor`, `--limit`, `--scope delta|full|history`, `--type`, `--message`, `--current` |
 | `acc work` | `--summary` unless `--clear` | `--session`, `--generation`, `--mode`, `--state`, repeated `--hint`, `--clear` |
-| `acc claim` | one or more `--resource` | `--session`, `--generation`, `--mode`, `--enforcement`, `--reason`, `--lease` |
+| `acc claim` | one or more `--resource` | `--session`, `--generation`, `--mode`, `--enforcement`, `--reason`, `--lease`, `--wait` |
 | `acc release` | exactly one selector family: repeated `--claim`, repeated `--resource`, or `--all` | `--session`, `--generation`, `--authority` (`human` or `policy`, single target only), `--reason` |
 | `acc message` | `--subject`, `--body` | repeated `--to`, `--supersedes` or `--withdraws`, `--type`, `--obligation`, `--client-message-id`, owner flags |
 | `acc request` | `--to`, `--title` | `--detail`, `--client-message-id`, owner flags |
@@ -207,6 +207,20 @@ is offline, the action is to ask the user about a force release with `--authorit
 error details keep the claim id, the holder's session and participant, its presence and the
 lease end.
 Batch error `details.conflicts` identifies each blocked requested resource and its holders.
+
+`--wait <seconds>` (1..600) tries a refused claim again as soon as a claim that is in its way is
+released or its lease ends, and a last time when the time is up. It then exits `5`. Until then
+nothing is claimed, so a session that waits holds nothing back. `acc inbox --wait` ends only on a message, and a
+release sends none.
+
+A file claimed in another checkout of the repository, such as another worktree, does not
+conflict: the same path there is another file. The claim succeeds, its text names the peer, and
+its `data` lists the peer's claims in `elsewhere`. Such a claim also raises no `claim_conflict`
+or `claim_contended`. It conflicts as before when the sessions share a checkout, when ACC does
+not know the checkout of one of them, when either claim is `guarded`, and when the resource is
+not a file: there is one `port:7319` for all worktrees. A session's checkout is the one it was
+opened in, so a session that edits files in a peer's checkout has to look at who works there.
+
 Repeating a successful claim command renews this session's existing claims on those resources.
 
 Release accepts exactly one selector family: one or more `--resource`, one or more

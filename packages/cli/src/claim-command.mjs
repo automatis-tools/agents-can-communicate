@@ -1,10 +1,28 @@
 import { AccError, EXIT } from "@agents-can-communicate/protocol";
 
-import { positiveNumber } from "./args.mjs";
+import { positiveNumber, waitMilliseconds } from "./args.mjs";
 import { canonicalClaim } from "./claim-spelling.mjs";
 
 const list = value => value === undefined ? undefined : Array.isArray(value) ? value : [value];
 const owner = options => ({ sessionId: options.session, generation: options.generation });
+
+// The peers that have the same path in another checkout, as one sentence that lets the model go on.
+function elsewhereText(claims) {
+  const peers = new Set(claims.flatMap(claim => claim.elsewhere ?? [])
+    .map(item => `${item.ownerParticipantId} (session ${item.ownerSessionId}, ${item.resource})`));
+  return peers.size === 0 ? "" : `. Also claimed in another checkout by ${[...peers].join(", ")}: `
+    + "those are other files, so go on with yours";
+}
+
+// Only a command line can wait, so the refusal that a tool call gets does not speak of it.
+function withWait(error, waited) {
+  const holders = error?.details?.conflicts ?? [error?.details];
+  if (error?.code !== EXIT.CONFLICT || holders.some(item => item?.claimId === undefined)
+    || holders.some(item => item.ownerPresence === "offline")) return error;
+  return new AccError(error.code, `${error.message} ${waited === undefined
+    ? "To wait for it, add --wait 60 to this command: it claims as soon as the holder releases, and no message tells you of that."
+    : `It was not released within ${waited / 1000}s.`}`, error.details);
+}
 
 export async function runClaimCommand({ options, context }) {
   const resources = await Promise.all(list(options.resource)
@@ -12,13 +30,18 @@ export async function runClaimCommand({ options, context }) {
   const input = { ...owner(options), mode: options.mode ?? "exclusive",
     enforcement: options.enforcement ?? "advisory", reason: options.reason ?? "unspecified",
     leaseSeconds: options.lease ? positiveNumber(options.lease, "lease") : undefined,
+    waitMs: options.wait === undefined ? undefined : waitMilliseconds(options.wait),
     descriptor: context.descriptor };
-  if (resources.length === 1) {
-    const claim = await context.service.acquireClaim({ ...input, resource: resources[0] });
-    return { data: claim, text: `claimed ${claim.resource}` };
+  try {
+    if (resources.length === 1) {
+      const claim = await context.service.acquireClaim({ ...input, resource: resources[0] });
+      return { data: claim, text: `claimed ${claim.resource}${elsewhereText([claim])}` };
+    }
+    const claims = await context.service.acquireClaims({ ...input, resources });
+    return { data: { claims }, text: `claimed ${claims.length} resources${elsewhereText(claims)}` };
+  } catch (error) {
+    throw withWait(error, input.waitMs);
   }
-  const claims = await context.service.acquireClaims({ ...input, resources });
-  return { data: { claims }, text: `claimed ${claims.length} resources` };
 }
 
 // Single-item authority keeps its existing lookup and ambiguity rules.
