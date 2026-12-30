@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — landing asks only about finished work, claims stop only where files are shared
+## 0.20.0 — release candidate
+
+This release carries the work merged to main after 0.19.0: #489 and #490. It keeps store contract 8,
+adds no data migration, and Codex keeps trusting ACC's hooks across it. See
+[Upgrading](docs/UPGRADING.md#from-0190-to-0200).
 
 - **Landing waits until a branch is finished.** It used to take the end of every turn for the end of the
   work, so sessions that were still working on their branches were asked to commit and to try a merge each
@@ -13,21 +17,24 @@
 - **A session that can have forgotten to say it is asked once.** Where Git shows no push, that is when its branch
   and a peer's changed the same file: once for each two branches, and an agent that still works on its branch
   only ends the turn. What a session left on its branch when it ended counts as finished. See
-  [Landing](docs/CLI.md#landing).
+  [Landing](docs/CLI.md#landing) (#489).
 - **A file claimed in another worktree no longer stops a claim.** The same path there is another file. The claim
   succeeds and names the peer. Sessions of one checkout, guarded claims and resources that are no files conflict
-  as before.
+  as before (#490).
 - **`acc claim --wait <seconds>` claims a held resource as soon as it is released.** A session that asked for the
-  release and waited in its inbox was not told of it. See [Claims](docs/CLI.md#claims).
+  release and waited in its inbox was not told of it. See [Claims](docs/CLI.md#claims) (#490).
 
-| Development artifact | Value |
+| Candidate artifact | Value |
 |---|---|
-| Built from | `be8995aa2b67d1de1087667d6c02c7d4e0056ad0` |
-| Tarball | `agents-can-communicate-0.19.0.tgz`, 761,490 bytes, 436 files |
-| sha256 | `d8afdc8a57358ece9cc5ca2896471c54966d4a185c743b3f5cb2623e7f0bdfa3` |
+| Built from | `44710a323593ff0231b8cb19558ca270b4fec1b3` |
+| Tarball | `agents-can-communicate-0.20.0.tgz`, 761,684 bytes, 436 files |
+| sha256 | `0bf4738af0aac0caeb4a6d7795f3d79e52b8a8b4740dd3a5724c923e8eacee87` |
 
-The exact archive passed package verification. See
-[development evidence](docs/release-evidence/claims-across-checkouts-2026-12-30.md).
+The exact archive passed package verification, the managed-update checks, the upgrade from
+published 0.19.0 and runs of real Claude Code and Codex. See
+[release evidence](docs/release-evidence/v0.20.0.md) and the development evidence for
+[landing](docs/release-evidence/landing-when-ready-2026-12-29.md) and
+[claims](docs/release-evidence/claims-across-checkouts-2026-12-30.md).
 
 ## 0.19.0 — release candidate
 
