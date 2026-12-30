@@ -25,12 +25,12 @@ twice in each inspection. A first install on Windows can therefore meet the limi
 ## Tests
 
 - `packages/installer/test/service-setup-detect.test.mjs`: an inspection of 20 seconds succeeds, on a mocked clock; a
-  timeout has its own reason and names the setting.
+  timeout has its own reason and names the setting; the longest timer that Node holds is not passed.
 - `packages/adapter-codex/test/service-setup.test.mjs`: a failed system call is named with its path and code.
 
 ## Development candidate
 
-- Source: clean commit `c81a1958a5519bd9c6ff993d4e6f8226b8062562`.
-- `agents-can-communicate-0.20.0.tgz`, 762,217 bytes, 436 files.
-- SHA-256: `da92426794999852872ef04659bab1c7e4a14a9c0a68c968947e28f847aceb23`.
+- Source: clean commit `dbbed362918275ec69e47a4da45e7faf42c23ce2`.
+- `agents-can-communicate-0.20.0.tgz`, 762,259 bytes, 436 files.
+- SHA-256: `ade2fe3be7899b31df848f5f2488ac7628c8dfcb66fbe0bda96d854b7451f18f`.
 - The exact archive passed `scripts/verify-package.mjs`.
