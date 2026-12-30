@@ -22,6 +22,8 @@ const DEFAULT_PROBE_TIMEOUT_MS = 3_000;
 // for one of them is not enough for all: on windows-latest the first inspection
 // took up to 4.6 s and later ones about 1.4 s (Codex 0.165.0, 2026-12-30).
 const SERVICE_PROBES = 10;
+// A longer timer fires after 1 ms in Node.
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 // Clients print their version in their own shape: "codex-cli 0.147.0", a bare
 // "0.36.1", a banner with the number somewhere inside. The number is extracted
@@ -161,7 +163,7 @@ export async function detectInstallation({ adapters, context, probe = spawnProbe
           ? "native_delivery_unsupported" : "version_unavailable");
 
       if (entry.present && typeof adapter.inspectNativeServiceSetup === "function") {
-        const serviceTimeoutMs = probeTimeoutMs * SERVICE_PROBES;
+        const serviceTimeoutMs = Math.min(probeTimeoutMs * SERVICE_PROBES, MAX_TIMER_MS);
         try {
           entry.nativeServiceSetup = await withTimeout(Promise.resolve().then(() =>
             adapter.inspectNativeServiceSetup({ ...context, platform, clientVersion: entry.version })),

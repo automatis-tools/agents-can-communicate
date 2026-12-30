@@ -46,3 +46,10 @@ test("a service inspection of several probes gets the time of several", async t 
   }
   assert.equal((await pending)[0].nativeServiceSetup.state, "needed");
 });
+
+test("the longest probe timeout Node can hold leaves the service inspection its time", async () => {
+  const result = await detectInstallation({ adapters: [adapter("slow", () => new Promise(resolve =>
+    setTimeout(() => resolve({ state: "ready", reasonCode: null, diagnostic: "Ready" }), 50)))],
+  context: { env: { PATH: "" } }, probe: async () => "1.0.0", probeTimeoutMs: 2 ** 31 - 1 });
+  assert.equal(result[0].nativeServiceSetup.state, "ready");
+});

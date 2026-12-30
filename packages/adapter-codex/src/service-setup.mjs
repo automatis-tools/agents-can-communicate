@@ -30,11 +30,6 @@ const shapeOf = (stat, directory) => (stat.isSymbolicLink() ? "a symbolic link"
 const unsafeFacts = error => (typeof error?.unsafePath === "string"
   ? { unsafePath: error.unsafePath, unsafeWriters: error.unsafeWriters, unsafeRepair: error.unsafeRepair ?? null,
     ...(typeof error.unsafeShape === "string" ? { unsafeShape: error.unsafeShape } : {}) } : {});
-// A system call that failed without a reason of ACC's own, such as EPERM on a
-// path: which call, on what and why.
-const failedCall = error => (typeof error?.code === "string" && typeof error.syscall === "string"
-  ? { failedCall: { code: error.code, syscall: error.syscall,
-    path: typeof error.path === "string" ? error.path : null } } : {});
 // The first CLI measured installing the daemon's own package in a home that
 // has none (2026-09-26; again on 0.159.0, 2026-09-29).
 const SELF_INSTALL_MINIMUM = "0.157.1";
@@ -251,8 +246,14 @@ export function createCodexServiceSetup({ run = runMaintenanceCommand, probe = p
       return await verify(paths, facts);
     } catch (error) {
       const reason = error.reasonCode ?? "service_inspection_failed";
-      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason,
-        { ...unsafeFacts(error), ...(error.reasonCode ? {} : failedCall(error)) });
+      const facts = unsafeFacts(error);
+      // A system call that failed without a reason of ACC's own, such as EPERM
+      // on a path: which call, on what and why.
+      if (!error.reasonCode && typeof error.code === "string" && typeof error.syscall === "string") {
+        facts.failedCall = { code: error.code, syscall: error.syscall,
+          path: typeof error.path === "string" ? error.path : null };
+      }
+      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason, facts);
     }
   }
   async function preparePrerequisite(context, plan, consent, download) {
