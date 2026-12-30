@@ -87,6 +87,8 @@ too, as before. The branch has to be finished again first, so this no longer com
 - With a remote, a branch that is neither pushed nor said to be ready is not compared.
 - A branch pushed under another name or to another remote than Git is told is not seen as pushed; its session has to
   say it is ready.
+- A commit of an ended session does not count for the next one on its branch once the branch's reflog was
+  expired by hand. Git keeps those entries for 90 days, and ACC a session's commits for 30.
 - A branch that is deleted here is no longer offered, as before, also while its pull request is open.
 - After a push the request comes just after it. If the branch has to change, that is one more push.
 - A rebased branch no longer holds the commit that was checked, so it is asked about again.

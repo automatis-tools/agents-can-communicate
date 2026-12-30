@@ -399,6 +399,27 @@ test("what an earlier session rebased on this branch is this branch's, and what 
   assert.deepEqual(landings(await state()).map(item => [...item.files].sort()), [["b.txt", "c.txt"]]);
 });
 
+test("a peer's draft that a rebase kept as a merged side stays the peer's", { skip: OLD_GIT }, async t => {
+  const { repo, git, side, hook, change, stop, say, state } = await local(t);
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  // The draft is made from an older commit than this branch is: a rebase leaves such a side of a merge as it was.
+  const newer = () => git(repo, "commit", "-q", "--allow-empty", "-m", "newer");
+  await newer();
+  await git(side.b, "merge", "-q", "--ff-only", "main");
+  await change("b", "b\n", "b.txt");
+  await git(side.b, "merge", "-q", "--no-edit", draft);
+  assert.equal(await stop("b"), "");
+  await hook("sessionEnd", "b");
+  await newer();
+  await git(side.b, "rebase", "-q", "--rebase-merges", "main");
+  await git(side.b, "merge-base", "--is-ancestor", draft, "HEAD");
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  await say("b", { native: "native-next" });
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+});
+
 test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
   const { git, gitWith, side, hook, change, stop, say, state } = await local(t);
   const own = await change("b", "uno\ntwo\nthree\n");

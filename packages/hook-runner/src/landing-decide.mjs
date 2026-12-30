@@ -154,8 +154,8 @@ async function readDeclared({ here, shared, state, sessionId, wrote }) {
   // What this session was seen to make is its own, whoever else made the same.
   for (const commit of wrote) peers.delete(commit);
   const theirs = all.filter(commit => peers.has(commit));
-  const onThis = theirs.length === 0 ? new Set() : await madeOnBranch(here, theirs);
-  const commits = all.filter(commit => !peers.has(commit) || onThis.has(commit));
+  const onThis = theirs.length === 0 ? null : await madeOnBranch(here, theirs);
+  const commits = onThis === null ? all : all.filter(commit => !peers.has(commit) || onThis.has(commit));
   return { commits, files: await filesOf(here.git, commits) };
 }
 

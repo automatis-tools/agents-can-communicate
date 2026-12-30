@@ -275,7 +275,10 @@ export async function madeOnBranch({ git, branch }, commits) {
   for (const [commit, what] of own) {
     const onto = REBASED.exec(what)?.[1];
     if (left.size === 0) break;
-    if (onto !== undefined) entriesOf(await git.attempt("rev-list", "--ignore-missing", commit, `^${onto}`) ?? "").forEach(take);
+    // What a merge brought in can have been left as it was.
+    if (onto !== undefined) {
+      entriesOf(await git.attempt("rev-list", "--ignore-missing", "--first-parent", commit, `^${onto}`) ?? "").forEach(take);
+    }
   }
   return made;
 }
