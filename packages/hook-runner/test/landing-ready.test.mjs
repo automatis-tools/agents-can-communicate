@@ -455,6 +455,22 @@ test("a peer's draft that was merged in during a rebase stays the peer's", { ski
   assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
 });
 
+test("what was rebased here counts also when Git dropped what the branch's log had before", { skip: OLD_GIT }, async t => {
+  const { repo, git, side, hook, change, stop, say, state } = await local(t);
+  await change("b", "b\n", "b.txt");
+  await git(repo, "commit", "-q", "--allow-empty", "-m", "newer");
+  await git(side.b, "rebase", "-q", "main");
+  assert.equal(await stop("b"), "");
+  await hook("sessionEnd", "b");
+  const log = async () => (await git(side.b, "log", "-g", "--format=%gs", "side-b")).split("\n");
+  while ((await log()).length > 1) await git(side.b, "reflog", "delete", "refs/heads/side-b@{1}");
+  assert.match((await log())[0], /^rebase/);
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  await say("b", { native: "native-next" });
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+});
+
 test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
   const { git, gitWith, side, hook, change, stop, say, state } = await local(t);
   const own = await change("b", "uno\ntwo\nthree\n");

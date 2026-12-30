@@ -276,10 +276,10 @@ export async function madeOnBranch({ git, branch }, commits) {
     const onto = REBASED.exec(what)?.[1], before = own[index + 1]?.[0];
     if (left.size === 0) break;
     // A rebase leaves a commit as it is where it can: what the branch had before was not made by it, nor what a
-    // merge in it brought in.
-    if (onto === undefined || before === undefined) continue;
-    entriesOf(await git.attempt("rev-list", "--ignore-missing", "--first-parent", commit, `^${onto}`, `^${before}`) ?? "")
-      .forEach(take);
+    // merge in it brought in. Git can have dropped the older entries: then the rebase tells the most there is.
+    if (onto === undefined) continue;
+    entriesOf(await git.attempt("rev-list", "--ignore-missing", "--first-parent", commit, `^${onto}`,
+      ...before === undefined ? [] : [`^${before}`]) ?? "").forEach(take);
   }
   return made;
 }
