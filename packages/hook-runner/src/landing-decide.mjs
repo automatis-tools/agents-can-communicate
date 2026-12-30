@@ -152,7 +152,8 @@ async function readDeclared({ here, shared, state, sessionId, wrote }) {
   if (all === null) return null;
   const peers = Object.entries(state.sessions).filter(([id]) => id !== sessionId).map(([, item]) => item);
   // What this session was seen to make is its own, whoever else made the same.
-  const made = new Set(peers.flatMap(item => item.wrote).filter(commit => !wrote.includes(commit)));
+  const made = new Set(peers.flatMap(item => item.wrote));
+  for (const commit of wrote) made.delete(commit);
   let commits = all;
   if (all.some(commit => made.has(commit))) {
     const ownLine = new Set(await readBranchCommits(here, { shared, ownLine: true })), wasThis = await readNames(here);

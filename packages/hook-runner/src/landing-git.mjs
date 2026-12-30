@@ -257,21 +257,22 @@ export async function readOwnCommits({ git, head }, { wrote: noted, shared }) {
 }
 
 /**
- * Tells whether `name` was this branch's at `time`, from the renames in its own log: a branch that got an old name of
- * it later is another one.
+ * Tells whether `name` was this branch's at `time`, from the renames in its own log: a branch that had
+ * the name before or got it later is another one.
  */
 export async function readNames({ git, branch }) {
-  const names = [{ name: branch, until: Infinity }];
+  const names = [{ name: branch, since: -Infinity, until: Infinity }];
   const log = await git.attempt("log", "--walk-reflogs", "--date=unix", "--format=%gd%x1f%gs", branch, "--") ?? "";
   for (const entry of log.split("\n")) {
     const [, time, how, from, to] = /@\{(\d+)\}\x1fBranch: (renamed|copied) ([^ ]+) to ([^ ]+)$/.exec(entry) ?? [];
     if (to !== names.at(-1).name) continue;
+    // The log has whole seconds.
+    names.at(-1).since = Number(time) * 1_000;
     // What is older in a copy's log is the log of the branch it was copied from.
     if (how === "copied") break;
-    // The log has whole seconds.
-    names.push({ name: from, until: (Number(time) + 1) * 1_000 });
+    names.push({ name: from, since: -Infinity, until: (Number(time) + 1) * 1_000 });
   }
-  return (name, time) => names.some(item => item.name === name && time < item.until);
+  return (name, time) => names.some(item => item.name === name && time >= item.since && time < item.until);
 }
 
 /** The files `commits` changed; a merge counts with the files it resolved. */

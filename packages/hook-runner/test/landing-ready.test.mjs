@@ -374,6 +374,19 @@ test("a branch a peer makes under an earlier name of this one is the peer's", { 
   assert.deepEqual(landings(await state()), [], "b made nothing");
 });
 
+test("a branch that takes the name a peer's branch had does not take the peer's commits", { skip: OLD_GIT }, async t => {
+  const { git, side, change, stop, say, state } = await local(t);
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await git(side.a, "branch", "-q", "-m", "side-a", "draft");
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  await git(side.b, "branch", "-q", "-m", "side-b", "side-a");
+  await git(side.b, "merge", "-q", "--ff-only", draft);
+  await say("b");
+  assert.equal(await stop("b"), "");
+  assert.deepEqual(landings(await state()), [], "b made nothing");
+});
+
 test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
   const { git, gitWith, side, hook, change, stop, say, state } = await local(t);
   const own = await change("b", "uno\ntwo\nthree\n");
