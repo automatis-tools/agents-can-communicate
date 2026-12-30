@@ -59,6 +59,9 @@ function report(state, reasonCode, facts = {}) {
       ? `Another account can change the Codex service file ${facts.unsafePath} (${facts.unsafeWriters.join(", ")}); `
         + (typeof facts.unsafeRepair === "string" ? `run ${facts.unsafeRepair}` : "remove that write access")
         + ", then retry acc install"
+    : facts.failedCall
+      ? `Codex service preparation failed: ${facts.failedCall.syscall} answered ${facts.failedCall.code}`
+        + `${facts.failedCall.path === null ? "" : ` for ${facts.failedCall.path}`}; check it, then retry acc install`
     : diagnostics[reasonCode] ?? `Codex service preparation could not verify ${reasonCode}; inspect the vendor service and retry acc install` };
 }
 
@@ -243,7 +246,14 @@ export function createCodexServiceSetup({ run = runMaintenanceCommand, probe = p
       return await verify(paths, facts);
     } catch (error) {
       const reason = error.reasonCode ?? "service_inspection_failed";
-      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason, unsafeFacts(error));
+      const facts = unsafeFacts(error);
+      // A system call that failed without a reason of ACC's own, such as EPERM
+      // on a path: which call, on what and why.
+      if (!error.reasonCode && typeof error.code === "string" && typeof error.syscall === "string") {
+        facts.failedCall = { code: error.code, syscall: error.syscall,
+          path: typeof error.path === "string" ? error.path : null };
+      }
+      return report(reason.endsWith("_unsupported") ? "unsupported" : "blocked", reason, facts);
     }
   }
   async function preparePrerequisite(context, plan, consent, download) {
