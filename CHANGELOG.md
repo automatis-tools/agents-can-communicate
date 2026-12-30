@@ -22,9 +22,9 @@
 
 | Development artifact | Value |
 |---|---|
-| Built from | `0b1c8d061079cd10ad4d9e573ae0c0518dc92f25` |
-| Tarball | `agents-can-communicate-0.19.0.tgz`, 761,332 bytes, 436 files |
-| sha256 | `3ab0ce002b9a77bfcd9b08b3cf26e1af117441ad1bc0f486352329e3c499688a` |
+| Built from | `b8cf0c2345a0cb3c854c14dcbf5b2165e516b794` |
+| Tarball | `agents-can-communicate-0.19.0.tgz`, 761,403 bytes, 436 files |
+| sha256 | `67d6de4c4a1df7526b72faf8fc9035af3fb6dc605397429c5b5493aef8abe09a` |
 
 The exact archive passed package verification. See
 [development evidence](docs/release-evidence/claims-across-checkouts-2026-12-30.md).

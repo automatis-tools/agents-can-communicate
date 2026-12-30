@@ -15,9 +15,9 @@ The candidate also has the landing change of
 
 ## Development candidate
 
-- Source: clean commit `0b1c8d061079cd10ad4d9e573ae0c0518dc92f25`.
-- `agents-can-communicate-0.19.0.tgz`, 761,332 bytes, 436 files.
-- SHA-256: `3ab0ce002b9a77bfcd9b08b3cf26e1af117441ad1bc0f486352329e3c499688a`.
+- Source: clean commit `b8cf0c2345a0cb3c854c14dcbf5b2165e516b794`.
+- `agents-can-communicate-0.19.0.tgz`, 761,403 bytes, 436 files.
+- SHA-256: `67d6de4c4a1df7526b72faf8fc9035af3fb6dc605397429c5b5493aef8abe09a`.
 - The exact archive passed `scripts/verify-package.mjs`.
 
 The exact archive was installed with an isolated home and data home on macOS, with Claude Code (Sonnet, print mode).
