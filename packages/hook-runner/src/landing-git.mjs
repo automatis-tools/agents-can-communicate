@@ -272,13 +272,12 @@ export async function madeOnBranch({ git, branch }, commits) {
   const left = new Set(commits);
   const take = commit => { if (left.delete(commit)) made.add(commit); };
   for (const [commit, what] of own) if (WROTE.test(what)) take(commit);
-  for (const [commit, what] of own) {
-    const onto = REBASED.exec(what)?.[1];
+  for (const [index, [commit, what]] of own.entries()) {
+    const onto = REBASED.exec(what)?.[1], before = own[index + 1]?.[0];
     if (left.size === 0) break;
-    // What a merge brought in can have been left as it was.
-    if (onto !== undefined) {
-      entriesOf(await git.attempt("rev-list", "--ignore-missing", "--first-parent", commit, `^${onto}`) ?? "").forEach(take);
-    }
+    // A rebase leaves a commit as it is where it can: what the branch had before was not made by it.
+    if (onto === undefined || before === undefined) continue;
+    entriesOf(await git.attempt("rev-list", "--ignore-missing", commit, `^${onto}`, `^${before}`) ?? "").forEach(take);
   }
   return made;
 }

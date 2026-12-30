@@ -420,6 +420,26 @@ test("a peer's draft that a rebase kept as a merged side stays the peer's", { sk
   assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
 });
 
+test("a peer's draft that a rebase passed over stays the peer's", { skip: OLD_GIT }, async t => {
+  const { git, side, hook, change, stop, say, state } = await local(t);
+  const draft = await change("a", "ONE\ntwo\nthree\n");
+  assert.equal(await stop("a"), "");
+  await git(side.b, "merge", "-q", "--ff-only", draft);
+  await change("b", "b\n", "b.txt");
+  await git(side.b, "commit", "-q", "--amend", "-m", "b's own");
+  await writeFile(path.join(side.b, "b.txt"), "b\nb\n");
+  await git(side.b, "commit", "-q", "-a", "--fixup", "HEAD");
+  assert.equal(await stop("b"), "");
+  await hook("sessionEnd", "b");
+  // Only what comes after the draft is written anew.
+  await git(side.b, "-c", "sequence.editor=true", "rebase", "-q", "-i", "--autosquash", "main");
+  assert.equal((await git(side.b, "rev-parse", "HEAD~1")).trim(), draft);
+  await hook("beforeTurn", "b", { sessionId: "native-next" });
+  await say("b", { native: "native-next" });
+  assert.equal(await stop("b", { sessionId: "native-next" }), "");
+  assert.deepEqual(landings(await state()).map(item => item.files), [["b.txt"]]);
+});
+
 test("a session's own commit is its own also where a peer has made the same one", { skip: OLD_GIT }, async t => {
   const { git, gitWith, side, hook, change, stop, say, state } = await local(t);
   const own = await change("b", "uno\ntwo\nthree\n");
